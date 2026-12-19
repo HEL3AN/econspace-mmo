@@ -36,6 +36,7 @@ struct GpuFrame
     int      phase[MAX_MARKS] = {};  // which phase the gap *ending* at this mark belongs to
     int      used = 0;
     bool     pending = false;
+    int      sample = -1;  // where this frame's Sample is, when samples are being recorded
 };
 
 bool g_enabled = false;
@@ -54,6 +55,11 @@ int                 g_gpuSlot = 0;
 // The window being collected, and the last one closed.
 Summary g_sum;
 Summary g_last;
+
+// Frames one by one (RecordSamples), and the frame being built.
+bool                g_record = false;
+std::vector<Sample> g_samples;
+Sample              g_cur;
 
 double NowMs()
 {
@@ -99,14 +105,23 @@ void GpuCollect(GpuFrame& f)
         return;
     f.pending = false;
     unsigned long long prev = 0;
+    Sample*            own =
+        f.sample >= 0 && f.sample < (int)g_samples.size() ? &g_samples[(size_t)f.sample] : nullptr;
     for (int i = 0; i < f.used; i++)
     {
         unsigned long long t = 0;
         g_getQuery(f.queries[i], GL_QUERY_RESULT_, &t);
         if (i > 0 && f.phase[i] >= 0 && t >= prev)
+        {
             g_sum.gpuMs[f.phase[i]] += (double)(t - prev) / 1.0e6;
+            if (own != nullptr)
+                own->gpuMs[f.phase[i]] += (double)(t - prev) / 1.0e6;
+        }
         prev = t;
     }
+    if (own != nullptr)
+        own->gpu = true;
+    f.sample = -1;
     g_sum.gpuFrames++;
 }
 }  // namespace
@@ -184,9 +199,12 @@ void BeginFrame()
         GpuFrame& f = g_gpuFrames[g_gpuSlot];
         GpuCollect(f);
         f.used = 0;
+        f.sample = -1;
         GpuMark(-1);  // the start: no gap ends here
     }
     g_frameStart = g_lastMark = NowMs();
+    if (g_record)
+        g_cur = Sample{};
 }
 
 void Mark(Phase p)
@@ -196,6 +214,7 @@ void Mark(Phase p)
     GpuMark((int)p);
     const double now = NowMs();
     g_sum.phaseMs[(int)p] += now - g_lastMark;
+    g_cur.cpuMs[(int)p] += now - g_lastMark;
     g_lastMark = now;
 }
 
@@ -205,6 +224,13 @@ void EndFrame()
         return;
     g_sum.frameMs += NowMs() - g_frameStart;
     g_sum.frames++;
+    if (g_record)
+    {
+        g_cur.frameMs = NowMs() - g_frameStart;
+        g_samples.push_back(g_cur);
+        if (g_gpu)
+            g_gpuFrames[g_gpuSlot].sample = (int)g_samples.size() - 1;
+    }
     if (g_gpu)
         g_gpuFrames[g_gpuSlot].pending = true;
 }
@@ -222,7 +248,43 @@ Scope::Scope(Section s) : s_(s), start_(g_enabled ? NowMs() : 0.0)
 Scope::~Scope()
 {
     if (g_enabled)
-        g_sum.sectionMs[(int)s_] += NowMs() - start_;
+    {
+        const double ms = NowMs() - start_;
+        g_sum.sectionMs[(int)s_] += ms;
+        if (s_ == Section::Solid)
+            g_cur.solidMs += ms;
+    }
+}
+
+void RecordSamples(bool on)
+{
+    g_record = on;
+    g_samples.clear();
+}
+
+const std::vector<Sample>& Samples()
+{
+    return g_samples;
+}
+
+GpuName Gpu()
+{
+    GpuName out;
+    if (!IsWindowReady())
+        return out;
+    using GetString = const unsigned char*(PERF_GLAPI*)(unsigned);
+    auto get = (GetString)glfwGetProcAddress("glGetString");
+    if (get == nullptr)
+        return out;
+    auto text = [&](unsigned name)
+    {
+        const unsigned char* p = get(name);
+        return p != nullptr ? std::string((const char*)p) : std::string();
+    };
+    out.vendor = text(0x1F00);    // GL_VENDOR
+    out.renderer = text(0x1F01);  // GL_RENDERER
+    out.version = text(0x1F02);   // GL_VERSION
+    return out;
 }
 
 const Summary& Last()

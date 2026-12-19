@@ -93,6 +93,7 @@ cmake --build build-release
 ./build/bin/game/econspace.exe connect 127.0.0.1 50800 pilot hunter2 --start random --dock --shot d.png --frames 900  # ...or is given one, then docks
 ./build/bin/game/econspace.exe connect 127.0.0.1 50800 pilot hunter2 --shot f.png --frames 120  # save frame 120, exit (--nohud: world only)
 ./build/bin/game/econspace.exe connect 127.0.0.1 50800 pilot hunter2 --perf --frames 240  # CPU+GPU ms per phase to stderr (F9 in game; --notreat, --size W H; --treated puts a shot through the treatment)
+python tools/bench.py ./build-release/bin   # fixed scenes (station gate battle crowd hud), a line of JSON each and a table: CPU+GPU p50/p95/p99 per phase, the GPU's name; docs/performance.md (#363)
 ./build/bin/editor/worldeditor.exe gallery shapes perf frames 200   # the same for the editor (`time T` freezes the clock, `treated` shot)
 ./build/bin/game/econspace.exe connect 127.0.0.1 50800 pilot hunter2 --sensor 2000000 --shot s.png  # the sensor screen (V), 2M across
 ./build/bin/game/econspace.exe connect 127.0.0.1 50800 pilot hunter2 --theme glass --blur --open settings --click 565 141 60 --shot t.png --frames 90  # a UI theme for one run; a click played into raylib's input on frame 60

@@ -7,6 +7,7 @@
 #include "core/Game.h"
 #include "ui/Drag.h"
 #include "render/Perf.h"
+#include "core/GameBench.h"
 #include "sim/NamingRule.h"
 #include "sim/Observation.h"
 #include "sim/PlayerStep.h"
@@ -166,7 +167,7 @@ void Game::Run()
         // The frame just drawn, for the governor of built objects' look (#618): it takes the look
         // down a step if solids in view are what the frame cannot afford. Not while a picture
         // or a measurement is being taken, which a slow machine would otherwise change.
-        shapeBackend_.SetGovernor(shotPath_.empty() && perfFrames_ < 0);
+        shapeBackend_.SetGovernor(shotPath_.empty() && perfFrames_ < 0 && !bench_);
         shapeBackend_.NoteFrame(dt);
         PlayScriptedClicks();
 
@@ -255,6 +256,10 @@ void Game::Run()
         {
             // nothing to fly yet: the start screen takes the clicks as it is drawn
         }
+        else if (bench_)
+        {
+            // no input: the bench is the same frames on every run
+        }
         else if (mode_ == GameMode::Flying)
             HandleInput(dt);
         else
@@ -295,6 +300,8 @@ void Game::Run()
         // econserver and the client picks it up here. We build the snapshot both in
         // flight and while docked; proxy-world reconciliation only in flight.
         BuildClientSnapshot();
+        if (bench_)
+            BenchWorld();
         // The server said goodbye, or the link is gone without a word: either way there is
         // nothing more to play, and the reason is shown rather than the last snapshot frozen
         // (#400). A Bye was read above, before the end of the socket behind it.
@@ -324,6 +331,8 @@ void Game::Run()
             // The camera follows the ship as drawn, or the ship shudders against it.
             rig_.Update(dt, shipDrawPos_, playerShip_->IsWarping());
             camera_ = rig_.Camera();
+            if (bench_)
+                BenchView();
             BuildNetworkBeams();  // combat beams — from the snapshot (server computes combat)
 
             // Mining beam: the server reports mining in the snapshot — draw a beam to the nearest
@@ -448,6 +457,8 @@ void Game::Run()
         desk_.Persist();  // a window moved, opened or closed: the layout is written now
         Render::Perf::Mark(Render::Perf::Phase::Present);
         Render::Perf::EndFrame();
+        if (bench_ && BenchAfterFrame())
+            break;
 
         // The overlay averages over a second; --perf over the second half of its run.
         if (perfOverlay_ && perfFrames_ < 0 && GetTime() - perfRolled_ >= 1.0)
@@ -603,6 +614,11 @@ void Game::PlayScriptedClicks()
             SendAction(Proto::Act::Fire{ weaponOn_ });
         }
     frameIndex_++;
+}
+
+double Game::WorldNow()
+{
+    return bench_ ? BenchTime() : worldClock_.Now(GetTime());
 }
 
 void Game::MeasurePerf(int frames)

@@ -176,6 +176,10 @@ public:
     // and the averages over the second half of `frames` printed to stderr before exiting --
     // the first half is the connection settling. With --shot the shot frame ends the run.
     void MeasurePerf(int frames);
+    // The bench (--bench SCENE|all, #363, core/GameBench.h): a fixed scene stands in for the
+    // world, the camera and the clock are frozen, and per-phase CPU and GPU times for
+    // `frames` frames after `warm` of warming up are printed as one line of JSON per scene.
+    void StartBench(const std::string& scene, int warm, int frames, int builtLook);
     // Start the screen treatment off (--notreat) without touching look.json: for measuring
     // what the passes cost.
     void DisableTreatment() { treatment_.Config().enabled = false; }
@@ -510,6 +514,17 @@ private:
     bool            perfOverlay_ = false;  // F9: the frame's cost on screen
     double          perfRolled_ = 0.0;     // when the overlay last closed a window
     void            DrawPerfOverlay();
+
+    // The bench (#363). Null when not benchmarking.
+    struct BenchRun;
+    std::shared_ptr<BenchRun> bench_;  // shared: the type is complete only in GameBench.cpp
+    bool                      BenchActive() const;
+    double                    BenchTime() const;  // the frozen world clock
+    void                      BenchWorld();       // the scene, in place of the world
+    void                      BenchView();        // the camera, the ship and the selection
+    bool                      BenchAfterFrame();  // true when the run is over
+    // The world's time as drawn: the server's clock, eased, or the bench's frozen one.
+    double WorldNow();
 
     // How the world is presented (#35): the generated look is the only one (#123). Glyphs
     // live on in the sensor screen, which draws its own grid rather than through a backend.
