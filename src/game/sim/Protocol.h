@@ -587,7 +587,7 @@ struct EntitySnapshot
     // Where a field with a life is in it (#617 slice 3): "arriving" (an omen, nothing to mine
     // yet), "fresh", "mature" or "scattered"; empty for a belt. Read by CompleteFromLayout off
     // the archetype the layout names, so it is not on the wire.
-    std::string phase;
+    std::string phase{};
     // Another pilot under the law (#431 slice 10): flagged a criminal -- anyone may shoot them
     // without a crime -- and their security status, -10..+10.
     bool  criminal = false;
@@ -653,9 +653,9 @@ struct SignatureView
     // A field's (#617 slice 3): what it is made of, shown once a pass has resolved enough of it
     // (before the rest, as a signature's type is); then how far along it is, and how rich -- a
     // word, never the number.
-    std::string matter;    // "Iron"
-    std::string phase;     // resolved: "arriving", "fresh", "mature", "scattered"
-    std::string richness;  // resolved: "thin", "fair", "rich"...
+    std::string matter{};    // "Iron"
+    std::string phase{};     // resolved: "arriving", "fresh", "mature", "scattered"
+    std::string richness{};  // resolved: "thin", "fair", "rich"...
 };
 // The ship's scanner (#346): a pass under way until `until` (world time; 0 -- none), and the
 // signatures of the system the ship is in, by code.
