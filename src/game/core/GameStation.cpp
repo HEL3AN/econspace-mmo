@@ -9,6 +9,7 @@
 // Part of the Game class; see Game.cpp.
 #include "render/Material.h"
 #include "core/Game.h"
+#include "core/Modules.h"
 
 #include "core/Actions.h"
 #include "core/Archetype.h"
@@ -1002,6 +1003,51 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
             }
         }
         line("Guns", q.before.damage, q.after.damage, "%.0f");
+        // Weapon groups (#619 slice 3): the guns of the ship as it flies now, a group each. A
+        // click moves a gun to the next group; Space fires group 1, and the module bar's
+        // digits and the `module` tool switch any. The groups are kept with the design, so one
+        // applied from the library comes back as it was left.
+        {
+            const std::vector<Proto::ModuleView>& mods = snapshot_.player.modules;
+            bool                                  any = false;
+            for (const Proto::ModuleView& m : mods)
+                any = any || m.kind == (int)Ships::ModuleKind::Weapon;
+            if (any)
+            {
+                L.Divider();
+                L.Text("Weapon groups  (Space fires group 1)",
+                       TextStyle::Small().Tint(t.colors.dim));
+                for (size_t k = 0; k < mods.size(); ++k)
+                {
+                    const Proto::ModuleView& m = mods[k];
+                    if (m.kind != (int)Ships::ModuleKind::Weapon)
+                        continue;
+                    L.Row(Box().GrowX().Gap(t.metrics.gap),
+                          [&]
+                          {
+                              L.Row(Box().Width(Size::Percent(0.6f)),
+                                    [&]
+                                    {
+                                        L.Text(TextFormat("%d  %s", (int)k + 1, m.id.c_str()),
+                                               TextStyle::Body());
+                                    });
+                              if (L.Button("grp" + std::to_string(k),
+                                           TextFormat("Group %d", m.group)))
+                                  SendAction(Proto::Act::Module{
+                                      (int)k + 1, m.group % Ships::MAX_GROUPS + 1, 0, true });
+                          });
+                }
+                const std::vector<Ships::FitLine> flown = Ships::PlayerLines(*now);
+                bool                              same = flown.size() == fitDraft_.size();
+                for (size_t k = 0; same && k < flown.size(); ++k)
+                    same = flown[k].module == fitDraft_[k].module &&
+                           flown[k].in == fitDraft_[k].in && flown[k].on == fitDraft_[k].on &&
+                           flown[k].count == fitDraft_[k].count;
+                if (!same)
+                    L.Text("Groups are of the fit being flown; apply a refit to group its guns.",
+                           TextStyle::Small().Tint(t.colors.dim));
+            }
+        }
         // ...and what the guns are made of: a share of the volley for each damage type, the
         // rest the base gun's, which is untyped and does the same to every layer.
         {

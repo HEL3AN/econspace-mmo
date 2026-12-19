@@ -172,3 +172,52 @@ std::vector<Proto::LockedByView> Simulation::LockedByOf(const ClientSession& s,
     }
     return out;
 }
+
+bool Simulation::ApplyModule(ClientSession& s, const Proto::Act::Module& a)
+{
+    auto refuse = [&](const std::string& why)
+    {
+        s.RecordEvent(Ev::Kind::Notice, "Module: " + why);
+        return false;
+    };
+    if (!s.ship)
+        return false;
+    Ships::ModuleRuntime& mods = s.Mods();
+    if (a.slot > 0 && (size_t)a.slot > mods.Size())
+        return refuse("no slot " + std::to_string(a.slot) + " (the ship has " +
+                      std::to_string(mods.Size()) + ")");
+    if (a.regroup)
+    {
+        if (a.slot <= 0 || a.group < 1 || a.group > Ships::MAX_GROUPS)
+            return refuse("regroup needs a slot and a group 1-" +
+                          std::to_string(Ships::MAX_GROUPS));
+        if (mods.Spec((size_t)a.slot - 1).kind != Ships::ModuleKind::Weapon)
+            return refuse("only weapons are in groups");
+        mods.SetGroup((size_t)a.slot - 1, a.group);
+        s.moduleGroups[s.ship->GetStats().design] = mods.Groups();  // rides with the design
+        return true;
+    }
+    if (s.IsDocked())  // the groups are set at a station too; the guns are switched in space
+        return refuse("undock first");
+    if (a.slot > 0)
+    {
+        const size_t             i = (size_t)a.slot - 1;
+        const Ships::ModuleSpec& spec = mods.Spec(i);
+        const bool               now = spec.mines ? s.ship->IsMiningOn() : mods.State(i).on;
+        const bool               want = a.on < 0 ? !now : a.on != 0;
+        if (spec.mines)
+            s.ship->SetMiningOn(want);  // a mining laser's on is the ship's mining (`M`)
+        else
+            mods.SetOn(i, want);
+        return true;
+    }
+    if (a.group >= 1 && a.group <= Ships::MAX_GROUPS)
+    {
+        const bool want = a.on < 0 ? !mods.GroupOn(a.group) : a.on != 0;
+        if (!mods.SetGroupOn(a.group, want))
+            return refuse("no weapon in group " + std::to_string(a.group));
+        return true;
+    }
+    return refuse("name a slot (1-" + std::to_string(mods.Size()) + ") or a group (1-" +
+                  std::to_string(Ships::MAX_GROUPS) + ")");
+}

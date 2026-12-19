@@ -408,6 +408,18 @@ that speaks it), the client **`econspace`**, the server **`econserver`**, the MC
   stay at quality 1 (a stationary target at optimal range). The client's hit figure and the
   overview's rad/s are estimates from the interpolated snapshot; the beam is drawn from the
   server's `FireEvent::quality`.
+  **Modules are slots with one runtime** (slice 3): a design lists its active modules
+  (`Stats::modules`, base gun first, one per fitted count; `kind` weapon/repair/hardener/sensor/
+  utility, derived for guns and the mining laser, said in data for the rest) and
+  `Ships::ModuleRuntime` (`core/Modules.h`) holds on/group/cycle/why per slot for a session
+  (`ClientSession::Mods()`, rebuilt when the design changes) and an `NpcShip` alike. **A cycle
+  completes**: off only stops the next run. A weapon fires when on, between runs and the lock is
+  inside *its own* reach (`FireReady`), all the guns that fire in a tick as one shot of the hit
+  rule. The verb is `Act::Module` (`ApplyModule`: a slot, a group, or regroup a slot; `Act::Fire`
+  stays the master switch); groups are kept per design id in the account (`moduleGroups`), so
+  they ride with the design library. Every weapon cycles at `PLAYER_FIRE_INTERVAL`, so `Dps`,
+  sieges and the cold pass are unchanged; a module's `energy` is carried and spent nowhere until
+  slice 4, and repair/hardener/sensor have no effect until slice 6.
 - **Per-player state lives in `ClientSession`, not in `Simulation`** (#3). The ship, the
   account, the missions, the standing order and the event journal belong to a session, and
   every player verb takes the session it acts for. There is no "active system" either: a

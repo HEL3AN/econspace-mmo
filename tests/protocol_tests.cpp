@@ -124,6 +124,7 @@ TEST_CASE("every verb round-trips as an action (#354)")
     all.emplace_back(Proto::Act::Unlock{ 12 });
     all.emplace_back(Proto::Act::SetActive{ 13 });
     all.emplace_back(Proto::Act::Fire{ true });
+    all.emplace_back(Proto::Act::Module{ 3, 2, 1, true });
 
     // One of every alternative, so a verb added to the variant and not here fails this.
     REQUIRE(all.size() == std::variant_size_v<Proto::Action>);
@@ -199,6 +200,11 @@ TEST_CASE("every verb round-trips as an action (#354)")
     CHECK(As<Proto::Act::SetActive>(r).id == 13);
     REQUIRE(RoundTrip(all[37], r));
     CHECK(As<Proto::Act::Fire>(r).on);
+    REQUIRE(RoundTrip(all[38], r));
+    CHECK(As<Proto::Act::Module>(r).slot == 3);
+    CHECK(As<Proto::Act::Module>(r).group == 2);
+    CHECK(As<Proto::Act::Module>(r).on == 1);
+    CHECK(As<Proto::Act::Module>(r).regroup);
 
     // It is its own message type, and a command is not an action.
     CHECK(Proto::MessageType(Proto::EncodeAction(all[0])) == "act");
@@ -325,6 +331,7 @@ TEST_CASE("snapshot round-trips through JSON")
     s.player.hull = 80.0f;
     s.player.maxHull = 100.0f;
     s.player.weaponOn = true;
+    s.player.modules.push_back({ "weapons.laser", 0, true, 2, 0.5f, 0.25f, "out of range" });
     s.player.cargoByType = { 1, 2, 3 };
     s.player.warpPhase = 1;
     s.player.warpAlign = 0.9f;
@@ -379,6 +386,12 @@ TEST_CASE("snapshot round-trips through JSON")
     CHECK(r.time == 604800.125);  // a double on the wire: a float would be 0.06 s coarse
     CHECK(r.player.hull == doctest::Approx(80.0f));
     CHECK(r.player.weaponOn);
+    REQUIRE(r.player.modules.size() == 1);
+    CHECK(r.player.modules[0].id == "weapons.laser");
+    CHECK(r.player.modules[0].on);
+    CHECK(r.player.modules[0].group == 2);
+    CHECK(r.player.modules[0].left == doctest::Approx(0.25f));
+    CHECK(r.player.modules[0].why == "out of range");
     REQUIRE(r.entities.size() == 1);
     CHECK(r.entities[0].id == 5);
     CHECK(r.entities[0].faction == Fac::Pirates());

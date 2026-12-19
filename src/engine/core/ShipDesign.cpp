@@ -1,6 +1,7 @@
 #include "core/ShipDesign.h"
 
 #include "core/Faction.h"
+#include "core/Fitting.h"
 #include "core/JsonKeys.h"
 #include "render/Modules.h"
 #include <algorithm>
@@ -169,10 +170,43 @@ bool ReadGunSpec(const json& j, Ships::GunSpec& g, std::string& err)
     return true;
 }
 
+}  // namespace
+
+namespace Ships
+{
+const char* KindName(ModuleKind k)
+{
+    switch (k)
+    {
+        case ModuleKind::Weapon: return "weapon";
+        case ModuleKind::Repair: return "repair";
+        case ModuleKind::Hardener: return "hardener";
+        case ModuleKind::Sensor: return "sensor";
+        case ModuleKind::Utility: return "utility";
+    }
+    return "utility";
+}
+
+bool KindFromName(const std::string& s, ModuleKind& out)
+{
+    for (ModuleKind k : { ModuleKind::Weapon, ModuleKind::Repair, ModuleKind::Hardener,
+                          ModuleKind::Sensor, ModuleKind::Utility })
+        if (s == KindName(k))
+        {
+            out = k;
+            return true;
+        }
+    return false;
+}
+}  // namespace Ships
+
+namespace
+{
 bool ParseModule(const json& j, Ships::ModulePart& m, std::string& err)
 {
     if (!j.is_object() ||
-        !OnlyKnownKeys(j, { "id", "mass", "provides", "cost", "look", "gun" }, err))
+        !OnlyKnownKeys(
+            j, { "id", "mass", "provides", "cost", "look", "gun", "kind", "cycle", "energy" }, err))
     {
         if (err.empty())
             err = "not an object";
@@ -191,6 +225,57 @@ bool ParseModule(const json& j, Ships::ModulePart& m, std::string& err)
         if (!ReadGunSpec(j["gun"], m.gun, err))
             return false;
         m.hasGun = true;
+    }
+    // Whether it is a slot on the module bar, and of what kind (#619 slice 3): a weapon by its
+    // damage, a mining laser by its mining, any other by saying `kind`. A weapon cycles at the
+    // one rate of every ship's guns (PLAYER_FIRE_INTERVAL), so it says no cycle of its own.
+    if (j.contains("kind"))
+    {
+        std::string name;
+        if (!ReadString(j, "kind", name, err))
+            return false;
+        if (!Ships::KindFromName(name, m.kind))
+        {
+            err = "module '" + m.id + "': kind '" + name +
+                  "' is not weapon, repair, hardener, sensor or utility";
+            return false;
+        }
+        m.active = true;
+    }
+    else if (m.provides.damage > 0.0f)
+    {
+        m.kind = Ships::ModuleKind::Weapon;
+        m.active = true;
+    }
+    else if (m.provides.mining > 0.0f)
+    {
+        m.kind = Ships::ModuleKind::Utility;
+        m.active = true;
+    }
+    for (const char* key : { "cycle", "energy" })
+        if (j.contains(key))
+        {
+            float v = 0.0f;
+            if (!ReadNumber(j, key, v, err))
+                return false;
+            if (v < 0.0f || !m.active)
+            {
+                err = std::string("module '") + m.id + "': '" + key +
+                      (m.active ? "' is below zero" : "' on a passive part");
+                return false;
+            }
+            (std::string(key) == "cycle" ? m.cycle : m.energy) = v;
+        }
+    if (m.active && m.kind != Ships::ModuleKind::Weapon && m.kind != Ships::ModuleKind::Utility &&
+        m.cycle <= 0.0f)
+    {
+        err = "module '" + m.id + "': a " + Ships::KindName(m.kind) + " needs a 'cycle'";
+        return false;
+    }
+    if (m.kind == Ships::ModuleKind::Weapon && m.active && m.cycle > 0.0f)
+    {
+        err = "module '" + m.id + "': a weapon cycles as every gun does and takes no 'cycle'";
+        return false;
     }
     if (j.contains("look"))
     {
@@ -1056,17 +1141,41 @@ bool Derive(const Catalogue& c, const Design& d, Stats& out, std::string& error)
         base.spec = r.gun;
         out.guns.push_back(base);
     }
+    out.modules.clear();
+    {
+        ModuleSpec base;
+        base.id = "base.gun";
+        base.kind = ModuleKind::Weapon;
+        base.cycle = PLAYER_FIRE_INTERVAL;
+        base.gun = 0;
+        out.modules.push_back(base);
+    }
     for (const FitLine& line : d.fit)
     {
         const ModulePart* m = c.FindModule(line.module);
-        if (m == nullptr || m->provides.damage <= 0.0f)
+        if (m == nullptr || !m->active)
             continue;
-        Gun g;
-        g.damage = m->provides.damage * (float)line.count;
-        g.spec = m->hasGun ? m->gun : r.gun;
-        if (const Family* fam = c.FamilyOfModule(line.module); fam != nullptr)
-            g.mix = fam->damage;
-        out.guns.push_back(g);
+        // One slot, and one gun, for each module fitted: the bar and the groups address them.
+        for (int n = 0; n < line.count; ++n)
+        {
+            ModuleSpec spec;
+            spec.id = m->id;
+            spec.kind = m->kind;
+            spec.cycle = m->kind == ModuleKind::Weapon ? PLAYER_FIRE_INTERVAL : m->cycle;
+            spec.energy = m->energy;
+            spec.mines = m->provides.mining > 0.0f;
+            if (m->kind == ModuleKind::Weapon && m->provides.damage > 0.0f)
+            {
+                Gun g;
+                g.damage = m->provides.damage;
+                g.spec = m->hasGun ? m->gun : r.gun;
+                if (const Family* fam = c.FamilyOfModule(line.module); fam != nullptr)
+                    g.mix = fam->damage;
+                spec.gun = (int)out.guns.size();
+                out.guns.push_back(g);
+            }
+            out.modules.push_back(spec);
+        }
     }
     // What the volley is made of: each gun's damage in its family's types, the rest -- the
     // base gun -- untyped. And the shift of the hull line this design is a variant of.

@@ -5,6 +5,7 @@
 #include "sim/Orders.h"
 
 #include "core/Lock.h"
+#include "core/Modules.h"
 #include "core/WorldLoader.h"
 #include "economy/Inventory.h"
 #include "entities/ShipType.h"
@@ -151,11 +152,23 @@ struct ClientSession
     // Verb state the client is not allowed to own, because two copies drift apart on any
     // dropped or duplicated command: the client sends an intent and reads the truth back
     // from the snapshot.
-    void ToggleWeapon() { weaponOn = !weaponOn; }
     bool HasRunningOrder() const { return orderStatus == Orders::Status::Running; }
     bool IsDocked() const { return dockedStationId != 0; }
 
-    bool weaponOn = false;
+    // The ship's active modules (#619 slice 3): the runtime keeps the state, the design the
+    // slots. `Mods()` is the runtime made for the ship flown now -- built the first time it is
+    // asked after the ship or its design changed, in the groups the account keeps for that
+    // design -- so nothing that refits or replaces a ship has to remember to rebuild it.
+    Ships::ModuleRuntime& Mods() const;
+    // The guns, as the one master switch a pilot and an order reach for: on or off for every
+    // weapon module at once. `WeaponsOn` is whether any is on.
+    void                         ArmWeapons(bool on);
+    mutable Ships::ModuleRuntime modules_;     // read through Mods()
+    mutable std::string          modulesFor_;  // the design it was made for
+    bool                         WeaponsOn() const;
+    // The groups a pilot set for a design (by slot): kept in the account beside the design
+    // library, so they ride with the design (#279). Absent -- every weapon in group 1.
+    std::map<std::string, std::vector<int>> moduleGroups;
     // Targeting (#619): the locks forming or held, at most what the ship's sensors allow, and the
     // one the guns address. Not saved: a login starts with no locks, as a ship does after a jump.
     std::vector<Ships::Lock> locks;
@@ -177,7 +190,6 @@ struct ClientSession
     // every snapshot wherever it is, because a target on the far list would be a target
     // seen once a second.
     int   selectedId = 0;
-    float fireTimer = 0.0f;       // weapon cooldown
     float miningProgress = 0.0f;  // accumulator of ore-unit fractions
     int   dockedStationId = 0;    // 0 means in flight
     // Which side of the station the ship is berthed on, as a unit vector from its centre,

@@ -461,9 +461,9 @@ TEST_CASE("a hidden base that fires on a pilot is revealed to them, and to nobod
     CHECK_FALSE(InLayout(sim.BuildLayoutFor(other, a), base));
     CHECK(other.known.empty());
     CHECK(sim.BeamHiddenFrom(other, a, fires[0]));
-    other.weaponOn = true;
+    other.ArmWeapons(true);
     CHECK_FALSE(sim.StepPlayerFire(other, *sim.SystemById(a), base, 1.0f / 60.0f, nullptr));
-    victim.weaponOn = true;
+    victim.ArmWeapons(true);
     CHECK(sim.StepPlayerFire(victim, *sim.SystemById(a), base, 1.0f / 60.0f, nullptr));
 
     // Found once: the next volley tells nobody anything new.

@@ -1581,6 +1581,26 @@ std::string Describe(const View& view, Detail detail)
                p.stabilizer ? "on" : "off", p.weaponOn ? "ARMED" : "off", p.mining ? "on" : "off",
                p.autopilot ? "  autopilot engaged" : "");
     out += "       livery " + DescribeLivery(p.livery) + "\n";
+    // The module bar (#619 slice 3): every active module by its slot, as the `module` tool
+    // numbers them -- on or off, its weapon group, the run in progress, and why an idle one is.
+    if (!p.modules.empty())
+    {
+        out += "MODULES (the module tool switches a slot or a group; a cycle always completes)\n";
+        for (size_t i = 0; i < p.modules.size(); ++i)
+        {
+            const Proto::ModuleView& m = p.modules[i];
+            out += Fmt("       %d  %s  %s  %s", (int)i + 1, m.id.c_str(),
+                       Ships::KindName((Ships::ModuleKind)m.kind), m.on ? "ON" : "off");
+            if (m.kind == (int)Ships::ModuleKind::Weapon)
+                out += Fmt("  group %d", m.group);
+            if (m.cycle > 0.0f)
+                out += Fmt("  cycle %.1fs%s", m.cycle,
+                           m.left > 0.0f ? Fmt(" (%.1fs left)", m.left).c_str() : "");
+            if (!m.why.empty())
+                out += "  waiting: " + m.why;
+            out += "\n";
+        }
+    }
     out += DescribeTrade(p.trade);  // (#473)
     if (!p.board.empty())
         out += Fmt("CONTRACTS  %d exchange contract%s here or yours: the deals tool lists them\n",

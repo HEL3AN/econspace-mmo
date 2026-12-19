@@ -98,14 +98,14 @@ TEST_CASE("the player only fires at a target in range, with the weapon on")
 
     SUBCASE("weapon on and in range hits")
     {
-        f.s.ToggleWeapon();
+        f.s.ArmWeapons(true);
         CHECK(f.sim.StepPlayerFire(f.s, f.World(), 77, dt, &ev));
         CHECK(target->GetHull() < target->GetMaxHull());
     }
 
     SUBCASE("out of range is not a hit")
     {
-        f.s.ToggleWeapon();
+        f.s.ArmWeapons(true);
         target->SetPosition({ Ships::ProfileOf(f.s.ship->GetGuns()).reach * 1.5f, 0.0f });
         CHECK_FALSE(f.sim.StepPlayerFire(f.s, f.World(), 77, dt, &ev));
         CHECK(target->GetHull() == doctest::Approx(target->GetMaxHull()));
@@ -113,7 +113,7 @@ TEST_CASE("the player only fires at a target in range, with the weapon on")
 
     SUBCASE("a cooldown separates shots")
     {
-        f.s.ToggleWeapon();
+        f.s.ArmWeapons(true);
         REQUIRE(f.sim.StepPlayerFire(f.s, f.World(), 77, dt, &ev));
         // The very next tick is inside the cooldown, so the second shot must not land.
         CHECK_FALSE(f.sim.StepPlayerFire(f.s, f.World(), 77, dt, &ev));
@@ -121,7 +121,7 @@ TEST_CASE("the player only fires at a target in range, with the weapon on")
 
     SUBCASE("no target means no shot")
     {
-        f.s.ToggleWeapon();
+        f.s.ArmWeapons(true);
         CHECK_FALSE(f.sim.StepPlayerFire(f.s, f.World(), 0, dt, &ev));
     }
 }

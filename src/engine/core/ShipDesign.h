@@ -93,6 +93,37 @@ struct Gun
     GunSpec    spec;
 };
 
+// What an active module is for (#619 slice 3, documents/combat_and_flight.md 3.5). A passive part
+// (armour, rcs, cargo) is the hull's and always on; an active one is a slot on the module bar.
+// Only `Weapon` and the mining `Utility` have an effect yet: a repairer, a hardener and a sensor
+// run their cycles and say why they idle, and the effect of each is slice 6's.
+enum class ModuleKind
+{
+    Weapon,
+    Repair,
+    Hardener,
+    Sensor,
+    Utility
+};
+const char* KindName(ModuleKind k);  // "weapon", "repair", ...
+bool        KindFromName(const std::string& s, ModuleKind& out);
+
+// One active module of a design, in the order the module bar shows them (the base gun first,
+// then the fit's, one per fitted count). A pure function of the design, so a pilot's client and
+// the server -- and an NPC -- list the same slots. `gun` is the index in Stats::guns for a
+// weapon, else -1; `cycle` is seconds a run of it takes (0: continuous, as a mining laser);
+// `energy` is the cost a cycle will take from the capacitor, which slice 4 builds: carried here,
+// spent nowhere yet.
+struct ModuleSpec
+{
+    std::string id;  // the part's id, "weapons.laser"; "base.gun" for the gun every ship has
+    ModuleKind  kind = ModuleKind::Weapon;
+    float       cycle = 0.0f;
+    float       energy = 0.0f;
+    int         gun = -1;
+    bool        mines = false;  // a mining laser: its `on` is the ship's mining, which `M` toggles
+};
+
 // What a module does, whichever of its variants is drawn. `id` is the module's id in the
 // render library ("hull.engine").
 struct ModulePart
@@ -103,6 +134,13 @@ struct ModulePart
     Cost        cost;
     GunSpec     gun;  // how it aims, if it has guns (provides.damage); the rules' otherwise
     bool        hasGun = false;
+    // An active module (#619 slice 3): a weapon is one by its damage and a mining laser by its
+    // mining; any other says `kind` in data, with the `cycle` of a run and the `energy` it
+    // costs. A part that says none is passive.
+    bool       active = false;
+    ModuleKind kind = ModuleKind::Utility;
+    float      cycle = 0.0f;
+    float      energy = 0.0f;
     // How it meets each kind of socket when a design is drawn: socket kind -> the kit line's
     // look ({ "mount", "turn", "scale", "z" }). An engine stands out of the stern, turned aft
     // and under the hull; that is true of every design that fits one, so it is said once.
@@ -343,9 +381,11 @@ struct Stats
     // Its guns, the base gun first (#619 slice 2): what a shot takes off at what range and
     // against what crossing speed. Their damage adds up to `volley`.
     std::vector<Gun> guns;
-    Cost             cost;       // every part's, summed, in ResourceType order
-    int              parts = 0;  // frame, sections and every fitted module counted once each
-    float            buildSeconds = 0.0f;
+    // Its active modules (#619 slice 3): the slots of the module bar, base gun first.
+    std::vector<ModuleSpec> modules;
+    Cost                    cost;       // every part's, summed, in ResourceType order
+    int                     parts = 0;  // frame, sections and every fitted module counted once each
+    float                   buildSeconds = 0.0f;
 };
 
 // Reads a catalogue. Every design in it is validated, so a catalogue that loads holds only

@@ -262,13 +262,13 @@ TEST_CASE("docked, only an undock order can run; any other is refused")
 TEST_CASE("the fire verb arms and disarms the guns, and a command does neither (#619)")
 {
     Fixture f;
-    CHECK_FALSE(f.s.weaponOn);
+    CHECK_FALSE(f.s.WeaponsOn());
     f.Act(Proto::Act::Fire{ true });
-    CHECK(f.s.weaponOn);
+    CHECK(f.s.WeaponsOn());
     f.Apply(Proto::Command{});
-    CHECK(f.s.weaponOn);
+    CHECK(f.s.WeaponsOn());
     f.Act(Proto::Act::Fire{ false });
-    CHECK_FALSE(f.s.weaponOn);
+    CHECK_FALSE(f.s.WeaponsOn());
 }
 
 TEST_CASE("a refused verb is said in the journal, not dropped without a word")

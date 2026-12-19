@@ -802,11 +802,31 @@ void Game::HandleInput(float dt)
     if (key(KEY_M))
         cmd_.toggleMining = true;
 
-    // The guns, on or off (#619): they fire only at the active lock, once it is held.
+    // The guns, on or off (#619): they fire only at the active lock, once it is held. Shift+F
+    // stops every gun (the cycles under way finish).
     if (key(KEY_F))
     {
-        weaponOn_ = !weaponOn_;  // optimistic: the snapshot confirms it
+        const bool stop = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        weaponOn_ = stop ? false : !weaponOn_;  // optimistic: the snapshot confirms it
         SendAction(Proto::Act::Fire{ weaponOn_ });
+    }
+    // The module bar (#619 slice 3): 1-8 switch a slot, Space holds group 1 on for as long as it
+    // is down. The same verb an agent sends with `module`.
+    if (!typing && !IsKeyDown(KEY_LEFT_CONTROL) && !IsKeyDown(KEY_RIGHT_CONTROL))
+    {
+        for (int d = 0; d < 8; ++d)
+            if (IsKeyPressed(KEY_ONE + d))
+                SendAction(Proto::Act::Module{ d + 1, 0, -1, false });
+        if (IsKeyPressed(KEY_SPACE))
+        {
+            SendAction(Proto::Act::Module{ 0, 1, 1, false });
+            holdingFire_ = true;
+        }
+    }
+    if (holdingFire_ && (typing || !IsKeyDown(KEY_SPACE)))
+    {
+        SendAction(Proto::Act::Module{ 0, 1, 0, false });
+        holdingFire_ = false;
     }
     // Next ship to look at, hostile first; L commits to the one selected, Shift+L lets go.
     if (key(KEY_TAB))

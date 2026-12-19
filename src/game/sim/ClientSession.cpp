@@ -46,3 +46,29 @@ std::string ClientSession::DesignOf(int catalogIndex) const
     return hull >= 0 && hull < (int)catalog.size() ? catalog[(size_t)hull].stats.design
                                                    : std::string();
 }
+
+Ships::ModuleRuntime& ClientSession::Mods() const
+{
+    // No ship, no slots. A ship's design names its slots; the same design after a loss or a
+    // refit back to it keeps its runtime, which the callers that mean a fresh ship Halt.
+    const std::string design = ship ? ship->GetStats().design : std::string();
+    if (design != modulesFor_ || (ship && modules_.Size() != ship->GetStats().modules.size()))
+    {
+        const auto it = moduleGroups.find(design);
+        modules_.Reset(ship ? ship->GetStats().modules : std::vector<Ships::ModuleSpec>(),
+                       it != moduleGroups.end() ? it->second : std::vector<int>());
+        modulesFor_ = design;
+    }
+    return modules_;
+}
+
+void ClientSession::ArmWeapons(bool on)
+{
+    if (ship)
+        Mods().SetAllOn(Ships::ModuleKind::Weapon, on);
+}
+
+bool ClientSession::WeaponsOn() const
+{
+    return ship && Mods().AnyOn(Ships::ModuleKind::Weapon);
+}

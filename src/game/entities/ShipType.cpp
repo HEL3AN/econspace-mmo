@@ -60,6 +60,7 @@ bool PlayerStats(const Ships::Design& d, ShipStats& out, std::string& error)
     out.lockRange = s.lockRange;
     out.scanRes = s.scanRes;
     out.guns = s.guns;
+    out.modules = s.modules;
     out.design = d.id;
     return true;
 }

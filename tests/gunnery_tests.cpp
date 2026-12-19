@@ -113,7 +113,7 @@ TEST_CASE("a design's guns are its base gun and each fitted one, and they add up
     REQUIRE(Ships::Derive(cat, *cat.FindDesign("raider"), raider, why));
     REQUIRE(Ships::Derive(cat, *cat.FindDesign("cutter"), cutter, why));
     REQUIRE(raider.guns.size() == 2);
-    REQUIRE(cutter.guns.size() == 2);
+    REQUIRE(cutter.guns.size() == 3);  // the base gun, and a gun for each of two lasers
     CHECK(raider.guns[1].spec.optimal > cutter.guns[1].spec.optimal);
     CHECK(raider.guns[1].spec.tracking < cutter.guns[1].spec.tracking);
 }
@@ -200,7 +200,7 @@ TEST_CASE("a shot's damage is the guns' damage times the quality, and the beam c
     for (int i = 0; i < 600; i++)
         f.sim.StepPlayerLocks(*f.a, f.World(), DT);
     REQUIRE(f.a->HeldTarget() == f.b->ship->GetId());
-    f.a->weaponOn = true;
+    f.a->ArmWeapons(true);
 
     auto lost = [&](ClientSession& s)
     {
@@ -213,7 +213,7 @@ TEST_CASE("a shot's damage is the guns' damage times the quality, and the beam c
     {
         f.b->ship->Teleport({ pf.optimal * 0.5f, 0.0f });
         f.a->ship->Teleport({ 0.0f, 0.0f });
-        f.a->fireTimer = 0.0f;
+        f.a->Mods().ClearCycles();
         REQUIRE(f.sim.StepPlayerFire(*f.a, f.World(), f.b->ship->GetId(), DT, &ev));
         CHECK(ev.quality == doctest::Approx(1.0f));
         CHECK(lost(*f.b) == doctest::Approx(f.a->ship->GetDamage()));
@@ -222,7 +222,7 @@ TEST_CASE("a shot's damage is the guns' damage times the quality, and the beam c
     {
         f.b->ship->Teleport({ pf.optimal + pf.falloff, 0.0f });
         f.a->ship->Teleport({ 0.0f, 0.0f });
-        f.a->fireTimer = 0.0f;
+        f.a->Mods().ClearCycles();
         REQUIRE(f.sim.StepPlayerFire(*f.a, f.World(), f.b->ship->GetId(), DT, &ev));
         CHECK(ev.quality == doctest::Approx(0.5f).epsilon(0.05));
         CHECK(lost(*f.b) < f.a->ship->GetDamage() * 0.6f);
@@ -231,7 +231,7 @@ TEST_CASE("a shot's damage is the guns' damage times the quality, and the beam c
     SUBCASE("beyond every gun's reach there is no shot")
     {
         f.b->ship->Teleport({ pf.reach + 50.0f, 0.0f });
-        f.a->fireTimer = 0.0f;
+        f.a->Mods().ClearCycles();
         CHECK_FALSE(f.sim.StepPlayerFire(*f.a, f.World(), f.b->ship->GetId(), DT, &ev));
         CHECK(lost(*f.b) == doctest::Approx(0.0f));
     }
@@ -240,7 +240,7 @@ TEST_CASE("a shot's damage is the guns' damage times the quality, and the beam c
         f.b->ship->Teleport({ pf.optimal * 0.5f, 0.0f });
         f.a->ship->Teleport({ 0.0f, 0.0f });
         f.b->ship->ApplyView(f.b->ship->GetPosition(), 0.0f, { 0.0f, 600.0f }, 1000.0f, 0.0f);
-        f.a->fireTimer = 0.0f;
+        f.a->Mods().ClearCycles();
         REQUIRE(f.sim.StepPlayerFire(*f.a, f.World(), f.b->ship->GetId(), DT, &ev));
         CHECK(ev.quality < 0.5f);
     }
@@ -270,7 +270,10 @@ TEST_CASE("an NPC's shots meet the same rule: a design's guns, from where both a
     f.sim.StepNpcCombat(f.World(), { pr }, &shots, DT);
     CHECK(shots.empty());
 
-    pirate->SetPosition({ pf.optimal + pf.falloff, 0.0f });
+    // A gun fires only inside its own reach (#619 slice 3): one base-gun falloff past its optimal
+    // the base gun lands at half, while the longer gun is still at full effect.
+    const Ships::GunSpec& shortGun = pirate->GetGuns()[0].spec;
+    pirate->SetPosition({ shortGun.optimal + shortGun.falloff, 0.0f });
     pirate->TargetLock().Begin(f.a->ship->GetId(), 0.0f);  // let go of it out of reach, again
     f.sim.StepNpcCombat(f.World(), { pr }, &shots, DT);
     REQUIRE_FALSE(shots.empty());
@@ -321,7 +324,8 @@ DuelResult Duel(float range, bool still)
     b.ship->Teleport({ range, 0.0f });
     f.sim.LockTarget(a, b.ship->GetId());
     f.sim.LockTarget(b, a.ship->GetId());
-    a.weaponOn = b.weaponOn = true;
+    a.ArmWeapons(true);
+    b.ArmWeapons(true);
     DuelResult r;
     float      qsum = 0.0f;
     auto       whole = [](const ClientSession& s)

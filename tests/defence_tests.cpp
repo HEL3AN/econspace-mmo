@@ -78,8 +78,8 @@ Vector2 FreeSpot(Simulation& sim, ClientSession& s, float from = 0.0f)
 
 bool Shoot(Simulation& sim, ClientSession& s, int id)
 {
-    s.weaponOn = true;
-    s.fireTimer = 0.0f;
+    s.ArmWeapons(true);
+    s.Mods().ClearCycles();
     Simulation::PlayerCombatEvents ev;
     return sim.StepPlayerFire(s, *sim.SystemOf(s), id, 0.5f, &ev);
 }
