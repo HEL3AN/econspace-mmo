@@ -146,6 +146,10 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
         p.maxShields = s.ship->GetMaxShields();
         p.armour = s.ship->GetArmour();
         p.maxArmour = s.ship->GetMaxArmour();
+        p.shieldWait = s.ship->GetShieldWait();
+        p.energy = s.Mods().Energy();
+        p.maxEnergy = s.Mods().Capacity();
+        p.recharge = s.Mods().RechargeRate();
         p.ownedShips = s.ownedShips;
         p.shipIndex = s.currentShip;
         p.livery = s.livery;
@@ -208,6 +212,8 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
                 v.cycle = mods.Spec(i).cycle;
                 v.left = mods.State(i).cycleLeft;
                 v.why = Ships::WhyName(mods.State(i).why);
+                v.energy = mods.Spec(i).energy;
+                v.ammo = s.AmmoLeft(i);
                 p.modules.push_back(std::move(v));
             }
         }

@@ -38,7 +38,10 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    99;  // 99: the first ten minutes (#649): a StartOption's `about`, what to choose a start by,
+    100;  // 100: energy and ammunition (#619 slice 4): a PlayerView's `en` (capacitor), `maxEn`,
+         // `rch` (refill rate) and `shw` (seconds the shield waits after a hit), and a module's
+         // energy cost and shots left;
+         // 99: the first ten minutes (#649): a StartOption's `about`, what to choose a start by,
          // and a MissionView's `mv`, what a goods job's goods would sell for where it is handed in;
          // 98: ships and structures in a bundle (#473 slice 5): a bundle carries `ships` and
          // `structs`, a trade side and a contract describe each (`as`, `gas`: title, lines and
@@ -660,6 +663,10 @@ struct ModuleView
     float       cycle = 0.0f;  // seconds a run takes; 0 -- continuous
     float       left = 0.0f;   // seconds left of the run in progress
     std::string why;
+    // The capacitor and the hold (#619 slice 4): what a run costs in energy, and the shots left
+    // for a gun that fires from the hold -- loaded and in the hold -- or -1 for one that does not.
+    float energy = 0.0f;
+    int   ammo = -1;
 };
 
 // One entry of a player's design library: their name for it, and the design's id.
@@ -906,6 +913,10 @@ struct PlayerView
     float   heading = 0.0f;
     float   hull = 0.0f, maxHull = 0.0f, shields = 0.0f, maxShields = 0.0f;
     float   armour = 0.0f, maxArmour = 0.0f;  // the layer between them (#464, slice 8)
+    // The shield waits `shieldWait` seconds after a hit before it refills (#619 slice 4); the
+    // capacitor every active module draws on, what is in it, what it holds and what it refills.
+    float   shieldWait = 0.0f;
+    float   energy = 0.0f, maxEnergy = 0.0f, recharge = 0.0f;
     int     cargoUsed = 0, cargoCap = 0;
     int     oreCap = 0;           // of cargoCap, the room only mined goods may fill (#572)
     int     dockedStationId = 0;  // docked station id (0 — in flight); server-authoritative

@@ -514,6 +514,10 @@ std::string Provides(const Ships::Provides& p)
     add("mining", p.mining);
     add("hull", p.hull);
     add("damage", p.damage);
+    add("capacitor", p.energy);  // (#619 slice 4)
+    add("recharge", p.recharge);
+    add("shield", p.shield);
+    add("shield refill", p.shieldRegen);
     return out.empty() ? std::string("nothing") : out;
 }
 }  // namespace
@@ -615,6 +619,19 @@ std::string DescribeQuote(const FitQuote& q)
     row("armour", q.before.armour, q.after.armour, "%.0f");
     row("hull", q.before.hull, q.after.hull, "%.0f");
     row("guns", q.before.damage, q.after.damage, "%.0f");
+    // What the guns keep up (#619 slice 4): the burst is every gun while the capacitor lasts.
+    row("burst dps", q.before.damage / Ships::PLAYER_FIRE_INTERVAL,
+        q.after.damage / Ships::PLAYER_FIRE_INTERVAL, "%.0f");
+    row("sustained dps", q.before.sustained / Ships::PLAYER_FIRE_INTERVAL,
+        q.after.sustained / Ships::PLAYER_FIRE_INTERVAL, "%.0f");
+    row("capacitor", q.before.energy, q.after.energy, "%.0f");
+    row("recharge", q.before.recharge, q.after.recharge, "%.0f");
+    row("shield", q.before.shield, q.after.shield, "%.0f");
+    if (const float draw = Ships::EnergyDraw(q.after.modules); draw > q.after.recharge)
+        out += Fmt("  warning  the guns draw %.0f energy a second flat out and the ship refills "
+                   "%.0f: they empty the capacitor in about %.0f s, then fire at %.0f%%\n",
+                   draw, q.after.recharge, q.after.energy / (draw - q.after.recharge),
+                   100.0f * q.after.recharge / draw);
     // What the guns are made of (#464, slice 8): lasers' energy is better against shields,
     // railguns' kinetic against armour, and nothing is useless anywhere.
     const std::vector<std::string>& types = Archetypes::ShipCatalogue().damageTypes;
@@ -664,8 +681,15 @@ std::string DescribeFitting(const View& view)
     for (const Ships::ModulePart& m : ships.modules)
     {
         const ModuleStock k = StockOf(view, m);
-        out += Fmt("  %-16s mass %g; %s; you have %d/%d; market %d at %.0f cr\n", m.id.c_str(),
-                   (double)m.mass, Provides(m.provides).c_str(), k.hangar, k.hold, k.shelf, k.ask);
+        // What it costs to run, where it does: energy a cycle, and the good a gun fires (#619 s4).
+        std::string runs;
+        if (m.energy > 0.0f)
+            runs += Fmt(" [%g energy a shot]", (double)m.energy);
+        if (!m.ammo.empty())
+            runs += Fmt(" [fires %s from the hold, %d shots a unit]", m.ammo.c_str(), m.rounds);
+        out += Fmt("  %-16s mass %g; %s%s; you have %d/%d; market %d at %.0f cr\n", m.id.c_str(),
+                   (double)m.mass, Provides(m.provides).c_str(), runs.c_str(), k.hangar, k.hold,
+                   k.shelf, k.ask);
     }
     out += "Side and edge sockets take modules in pairs; drives go in the stern; a ship keeps a "
            "drive.\n";
@@ -1665,6 +1689,13 @@ std::string Describe(const View& view, Detail detail)
                "money %.0f cr\n",
                p.hull, p.maxHull, p.armour, p.maxArmour, p.shields, p.maxShields,
                InventoryList::HoldLine(p.cargoUsed, p.cargoCap).c_str(), p.money);
+    // The capacitor every active module draws on, and the shield's wait after a hit (#619 slice 4).
+    if (p.maxEnergy > 0.0f)
+        out += Fmt("       capacitor %.0f/%.0f (refills %.0f/s)%s\n", p.energy, p.maxEnergy,
+                   p.recharge,
+                   p.shieldWait > 0.05f && p.shields < p.maxShields
+                       ? Fmt("  shield refills in %.0fs", std::ceil(p.shieldWait)).c_str()
+                       : "");
     if (p.oreCap > 0)
         out += Fmt("       ore hold: %d of the hold's m3 takes mined goods only\n", p.oreCap);
     out += Fmt("       %s  stabilizer %s  weapons %s  mining %s%s\n", mode,
@@ -1686,6 +1717,10 @@ std::string Describe(const View& view, Detail detail)
             if (m.cycle > 0.0f)
                 out += Fmt("  cycle %.1fs%s", m.cycle,
                            m.left > 0.0f ? Fmt(" (%.1fs left)", m.left).c_str() : "");
+            if (m.energy > 0.0f)
+                out += Fmt("  %.1f energy a cycle", m.energy);
+            if (m.ammo >= 0)
+                out += Fmt("  ammo %d", m.ammo);
             if (!m.why.empty())
                 out += "  waiting: " + m.why;
             out += "\n";

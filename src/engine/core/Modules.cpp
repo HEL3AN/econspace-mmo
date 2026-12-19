@@ -11,6 +11,8 @@ const char* WhyName(Why w)
         case Why::None: return "";
         case Why::NoLock: return "no lock";
         case Why::OutOfRange: return "out of range";
+        case Why::NoEnergy: return "no energy";
+        case Why::NoAmmo: return "no ammo";
         case Why::NoEffect: return "no effect yet";
     }
     return "";
@@ -25,8 +27,16 @@ void ModuleRuntime::Reset(const std::vector<ModuleSpec>& specs, const std::vecto
             state_[i].group = groups[i];
 }
 
+void ModuleRuntime::SetCapacitor(float capacity, float recharge)
+{
+    capacity_ = std::max(0.0f, capacity);
+    recharge_ = std::max(0.0f, recharge);
+    energy_ = capacity_;
+}
+
 void ModuleRuntime::Advance(float dt)
 {
+    energy_ = std::min(capacity_, energy_ + recharge_ * dt);
     for (ModuleState& m : state_)
         if (m.cycleLeft > 0.0f)
             m.cycleLeft = std::max(0.0f, m.cycleLeft - dt);
@@ -96,7 +106,7 @@ void ModuleRuntime::RunEffectless()
             continue;
         state_[i].why = Why::NoEffect;
         if (state_[i].cycleLeft <= 0.0f)
-            Begin(i);
+            state_[i].cycleLeft = spec.cycle;  // runs, and costs nothing until it does something
     }
 }
 

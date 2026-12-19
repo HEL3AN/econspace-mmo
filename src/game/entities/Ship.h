@@ -129,6 +129,7 @@ public:
         hull_ = maxHull_;
         armour_ = stats_.armour;
         shields_ = maxShields_;
+        shieldWait_ = 0.0f;
     }
     void Teleport(Vector2 pos)
     {
@@ -147,6 +148,9 @@ public:
     float GetMaxArmour() const { return stats_.armour; }
     void  SetArmour(float a) { armour_ = a; }  // a proxy's, from the snapshot
     float GetMaxShields() const { return maxShields_; }
+    // Seconds left before the shield starts to refill: reset by a hit, counted down by Update
+    // (#619 slice 4). Sent in the snapshot, so a client's prediction waits as long as the server.
+    float GetShieldWait() const { return shieldWait_; }
 
     void ToggleMining() { miningOn_ = !miningOn_; }
     bool IsMiningOn() const { return miningOn_; }
@@ -190,7 +194,7 @@ public:
     // the HUD reading this object reflect what the server says rather than what the client
     // predicted.
     void ApplyView(Vector2 pos, float heading, Vector2 vel, float hull, float shields,
-                   float armour = 0.0f);
+                   float armour = 0.0f, float shieldWait = 0.0f);
     // Network client (M4e): apply the authoritative navigation state (warp/
     // autopilot) from the server. Warp/AP are server-authoritative — the client has
     // no spin-up timer of its own, it mirrors the server's; this way "bar ready" and
@@ -230,9 +234,9 @@ private:
     float maxHull_ = 100.0f;
     float hull_ = 100.0f;
     float armour_ = 0.0f;
-    float maxShields_ = 60.0f;
+    float maxShields_ = 60.0f;  // the design's (Refit)
     float shields_ = 60.0f;
-    float shieldRegen_ = 8.0f;  // shield regen per second
+    float shieldWait_ = 0.0f;  // seconds until the shield starts to refill (#619 slice 4)
 
     float   heading_;   // heading in radians
     Vector2 velocity_;  // velocity, units/sec

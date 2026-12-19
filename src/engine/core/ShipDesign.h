@@ -42,6 +42,13 @@ struct Provides
     float damage = 0.0f;     // what one volley of its guns takes off a ship
     float locks = 0.0f;      // how many targets it can hold locked at once (#619)
     float lockRange = 0.0f;  // what it adds to the rules' lock range (#619)
+    // The capacitor and the shield (#619 slice 4): what a part adds to the pool every active
+    // module draws on and to the rate it refills, and to the shield the rules give every hull
+    // and the rate that refills once its delay has passed.
+    float energy = 0.0f;
+    float recharge = 0.0f;
+    float shield = 0.0f;
+    float shieldRegen = 0.0f;
 };
 
 // Damage types and layers (#464, slice 8; documents/npc_fits_living_world.md section 10). Every
@@ -122,6 +129,10 @@ struct ModuleSpec
     float       energy = 0.0f;
     int         gun = -1;
     bool        mines = false;  // a mining laser: its `on` is the ship's mining, which `M` toggles
+    // What a cycle uses up of a good from the hold (#619 slice 4): a railgun's `ammo` is the good
+    // `Ammunition`, one unit of which loads `rounds` shots. Empty: nothing but energy.
+    std::string ammo;
+    int         rounds = 0;
 };
 
 // What a module does, whichever of its variants is drawn. `id` is the module's id in the
@@ -141,6 +152,9 @@ struct ModulePart
     ModuleKind kind = ModuleKind::Utility;
     float      cycle = 0.0f;
     float      energy = 0.0f;
+    // A good it fires from the hold, and how many shots one unit of it is (#619 slice 4).
+    std::string ammo;
+    int         rounds = 0;
     // How it meets each kind of socket when a design is drawn: socket kind -> the kit line's
     // look ({ "mount", "turn", "scale", "z" }). An engine stands out of the stern, turned aft
     // and under the hull; that is true of every design that fits one, so it is said once.
@@ -238,6 +252,14 @@ struct Rules
     // The base gun every ship has (`baseGun` a shot) aims as this; a module with guns says its
     // own (#619 slice 2).
     GunSpec gun;
+    // What every ship has beyond what its parts give (#619 slice 4, as baseHull and baseGun are):
+    // a capacitor of `energy` refilling `recharge` a second, and a shield of `shield` points that
+    // starts to refill `shieldRegen` a second once `shieldDelay` seconds have passed without a hit.
+    float energy = 40.0f;
+    float recharge = 8.0f;
+    float shield = 60.0f;
+    float shieldRegen = 8.0f;
+    float shieldDelay = 4.0f;
 };
 
 // A hull a station sells to players (#279 step 5). An account owns hulls by their place in
@@ -383,10 +405,29 @@ struct Stats
     std::vector<Gun> guns;
     // Its active modules (#619 slice 3): the slots of the module bar, base gun first.
     std::vector<ModuleSpec> modules;
-    Cost                    cost;       // every part's, summed, in ResourceType order
-    int                     parts = 0;  // frame, sections and every fitted module counted once each
-    float                   buildSeconds = 0.0f;
+    // The capacitor and the shield (#619 slice 4): what a ship's active modules draw on, and the
+    // layer outside its armour. `sustained` is the volley its guns keep up once the capacitor has
+    // been drawn down -- the base gun is free, a gun that costs energy is held to what `recharge`
+    // pays for (Ships::SustainedVolley); the dps every siege and cold fight reckons is that.
+    float energy = 0.0f;
+    float recharge = 0.0f;
+    float shield = 0.0f;
+    float shieldRegen = 0.0f;
+    float shieldDelay = 0.0f;
+    float sustained = 0.0f;
+    Cost  cost;       // every part's, summed, in ResourceType order
+    int   parts = 0;  // frame, sections and every fitted module counted once each
+    float buildSeconds = 0.0f;
 };
+
+// The energy a design's guns draw in a second when all are firing (a gun that costs none draws
+// none), and the volley they keep up with a capacitor that refills `recharge` a second: a gun is
+// held to the share of its fire that recharge pays for, and the rest -- the base gun, a railgun --
+// fire at full. One rule, read by the Fit tab, by Derive's `sustained` and so by every dps a
+// siege or a cold fight reckons (#619 slice 4).
+float EnergyDraw(const std::vector<ModuleSpec>& modules);
+float SustainedVolley(const std::vector<Gun>& guns, const std::vector<ModuleSpec>& modules,
+                      float recharge);
 
 // Reads a catalogue. Every design in it is validated, so a catalogue that loads holds only
 // designs that derive. Any unknown field, anywhere, is an error (#191).

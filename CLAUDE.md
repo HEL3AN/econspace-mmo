@@ -462,6 +462,17 @@ that speaks it), the client **`econspace`**, the server **`econserver`**, the MC
   `title` through `FieldEvents::TitleOf` and an omen's arrival time from the layout's
   `completesAt`; a vent runs its curve in cycles (`FieldCurve::period`), `taken` being of one
   cycle (`takenCycle`).
+- **A cycle is paid for, from one capacitor and the hold** (#619 slice 4,
+  `documents/combat_and_flight.md`, "Slice 4 as built"). `Ships::ModuleRuntime` keeps the capacitor
+  (`Stats::energy`, `recharge`, from `rules` and parts that `provide` them) for a pilot's ship and
+  an NPC's alike; a module's `energy` is spent when a cycle begins and a gun that cannot pay waits
+  with `Why::NoEnergy`. A weapon's `ammo` is a good fired from the pilot's *hold* (`FireReady`
+  loads a unit's `rounds`); an NPC's is its faction's stock, counted by the macro simulation and
+  never per shot. **The dps a siege or a cold fight reckons is `Ships::Dps` = `Stats::sustained`**,
+  what the capacitor keeps up -- never a hand-set multiplier -- and every stock design is inside its
+  capacitor's means, so a new gun or reactor in data must keep that true (a test pins it). The
+  shield is derived (`rules.shield` plus `hull.shield`) and refills only `shieldDelay` after a hit;
+  the wait rides in the snapshot (`shw`) so prediction (`Ship::Update`, which both sides run) agrees.
 - **Anything that moves is `f(time, seed)`** (#136), never integrated per frame. A part
   whose angle accumulated would drift between clients and two players would see the same
   station turned differently; as written nothing about motion crosses the wire. The turn is

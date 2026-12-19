@@ -95,14 +95,18 @@ bool ReadProvides(const json& j, Ships::Provides& p, std::string& err)
     // before that, they would be numbers nothing uses.
     if (!OnlyKnownKeys(pj,
                        { "thrust", "rcs", "cargo", "ore", "mining", "hull", "armour", "damage",
-                         "scan", "locks", "lockRange" },
+                         "scan", "locks", "lockRange", "energy", "recharge", "shield",
+                         "shieldRegen" },
                        err) ||
         !ReadNumber(pj, "thrust", p.thrust, err) || !ReadNumber(pj, "rcs", p.rcs, err) ||
         !ReadNumber(pj, "cargo", p.cargo, err) || !ReadNumber(pj, "ore", p.ore, err) ||
         !ReadNumber(pj, "mining", p.mining, err) || !ReadNumber(pj, "hull", p.hull, err) ||
         !ReadNumber(pj, "armour", p.armour, err) || !ReadNumber(pj, "damage", p.damage, err) ||
         !ReadNumber(pj, "scan", p.scan, err) || !ReadNumber(pj, "locks", p.locks, err) ||
-        !ReadNumber(pj, "lockRange", p.lockRange, err))
+        !ReadNumber(pj, "lockRange", p.lockRange, err) ||
+        !ReadNumber(pj, "energy", p.energy, err) || !ReadNumber(pj, "recharge", p.recharge, err) ||
+        !ReadNumber(pj, "shield", p.shield, err) ||
+        !ReadNumber(pj, "shieldRegen", p.shieldRegen, err))
     {
         err = "provides: " + err;
         return false;
@@ -204,9 +208,10 @@ namespace
 {
 bool ParseModule(const json& j, Ships::ModulePart& m, std::string& err)
 {
-    if (!j.is_object() ||
-        !OnlyKnownKeys(
-            j, { "id", "mass", "provides", "cost", "look", "gun", "kind", "cycle", "energy" }, err))
+    if (!j.is_object() || !OnlyKnownKeys(j,
+                                         { "id", "mass", "provides", "cost", "look", "gun", "kind",
+                                           "cycle", "energy", "ammo" },
+                                         err))
     {
         if (err.empty())
             err = "not an object";
@@ -266,6 +271,28 @@ bool ParseModule(const json& j, Ships::ModulePart& m, std::string& err)
             }
             (std::string(key) == "cycle" ? m.cycle : m.energy) = v;
         }
+    // A weapon that fires from the hold (#619 slice 4): { "good": "Ammunition", "rounds": 20 } --
+    // one unit of the good is that many shots. The good must exist, so a typo is a load error.
+    if (j.contains("ammo"))
+    {
+        const json& aj = j["ammo"];
+        if (!m.active || m.kind != Ships::ModuleKind::Weapon)
+        {
+            err = "module '" + m.id + "': 'ammo' on a part that is not a weapon";
+            return false;
+        }
+        ResourceType good;
+        if (!aj.is_object() || !OnlyKnownKeys(aj, { "good", "rounds" }, err) ||
+            !ReadString(aj, "good", m.ammo, err) || !aj.contains("rounds") ||
+            !aj["rounds"].is_number_integer() || aj["rounds"].get<int>() <= 0 ||
+            !Goods::Find(m.ammo, good))
+        {
+            err = "module '" + m.id +
+                  "': 'ammo' is { \"good\": a good, \"rounds\": shots one unit of it is, above 0 }";
+            return false;
+        }
+        m.rounds = aj["rounds"].get<int>();
+    }
     if (m.active && m.kind != Ships::ModuleKind::Weapon && m.kind != Ships::ModuleKind::Utility &&
         m.cycle <= 0.0f)
     {
@@ -559,6 +586,10 @@ void Add(Ships::Provides& sum, const Ships::Provides& p, float times = 1.0f)
     sum.damage += p.damage * times;
     sum.locks += p.locks * times;
     sum.lockRange += p.lockRange * times;
+    sum.energy += p.energy * times;
+    sum.recharge += p.recharge * times;
+    sum.shield += p.shield * times;
+    sum.shieldRegen += p.shieldRegen * times;
 }
 
 void Add(std::vector<int>& sum, const Ships::Cost& c, int times = 1)
@@ -1076,6 +1107,31 @@ bool ShapeOf(const Catalogue& c, const Design& d, json& out, std::string& error)
     return true;
 }
 
+float EnergyDraw(const std::vector<ModuleSpec>& modules)
+{
+    float draw = 0.0f;
+    for (const ModuleSpec& m : modules)
+        if (m.kind == ModuleKind::Weapon && m.gun >= 0 && m.energy > 0.0f && m.cycle > 0.0f)
+            draw += m.energy / m.cycle;
+    return draw;
+}
+
+float SustainedVolley(const std::vector<Gun>& guns, const std::vector<ModuleSpec>& modules,
+                      float recharge)
+{
+    float             unmetered = 0.0f, costly = 0.0f;
+    std::vector<bool> paid(guns.size(), false);
+    for (const ModuleSpec& m : modules)
+        if (m.kind == ModuleKind::Weapon && m.gun >= 0 && (size_t)m.gun < guns.size() &&
+            m.energy > 0.0f)
+            paid[(size_t)m.gun] = true;
+    for (size_t i = 0; i < guns.size(); ++i)
+        (paid[i] ? costly : unmetered) += guns[i].damage;
+    const float draw = EnergyDraw(modules);
+    const float keep = draw <= recharge || draw <= 0.0f ? 1.0f : std::max(0.0f, recharge / draw);
+    return unmetered + costly * keep;
+}
+
 bool Derive(const Catalogue& c, const Design& d, Stats& out, std::string& error)
 {
     if (!Validate(c, d, error))
@@ -1132,6 +1188,11 @@ bool Derive(const Catalogue& c, const Design& d, Stats& out, std::string& error)
     out.locks = std::max(1, (int)(sum.locks + 0.5f));
     out.lockRange = r.lockRange + sum.lockRange;
     out.scanRes = r.scanRes;
+    out.energy = r.energy + sum.energy;
+    out.recharge = r.recharge + sum.recharge;
+    out.shield = r.shield + sum.shield;
+    out.shieldRegen = r.shieldRegen + sum.shieldRegen;
+    out.shieldDelay = r.shieldDelay;
     // Its guns: the base gun every ship has, then each fitted one with its own aim (or the base
     // gun's, for a module that says none). Their damage adds up to the volley.
     out.guns.clear();
@@ -1163,6 +1224,8 @@ bool Derive(const Catalogue& c, const Design& d, Stats& out, std::string& error)
             spec.kind = m->kind;
             spec.cycle = m->kind == ModuleKind::Weapon ? PLAYER_FIRE_INTERVAL : m->cycle;
             spec.energy = m->energy;
+            spec.ammo = m->ammo;
+            spec.rounds = m->rounds;
             spec.mines = m->provides.mining > 0.0f;
             if (m->kind == ModuleKind::Weapon && m->provides.damage > 0.0f)
             {
@@ -1195,6 +1258,7 @@ bool Derive(const Catalogue& c, const Design& d, Stats& out, std::string& error)
     for (ResourceType t : AllResourceTypes())
         if (cost[(size_t)t.Index()] > 0)
             out.cost.emplace_back(t, cost[(size_t)t.Index()]);
+    out.sustained = SustainedVolley(out.guns, out.modules, out.recharge);
     out.parts = parts;
     out.buildSeconds = r.buildSecondsPerMass * mass + r.buildSecondsPerPart * (float)parts;
     return true;
@@ -1653,10 +1717,29 @@ bool Parse(const json& j, Catalogue& out, std::string& error)
     }
     const json& rj = j["rules"];
     if (!OnlyKnownKeys(rj,
-                       { "speedBase", "speedPerAccel", "rcsPerTurn", "buildSecondsPerMass",
-                         "buildSecondsPerPart", "plain", "cruise", "baseHull", "baseGun",
-                         "minEffect", "lockRange", "lockBase", "lockRef", "lockMin", "lockMax",
-                         "lockGrace", "scanRes", "gun" },
+                       { "speedBase",
+                         "speedPerAccel",
+                         "rcsPerTurn",
+                         "buildSecondsPerMass",
+                         "buildSecondsPerPart",
+                         "plain",
+                         "cruise",
+                         "baseHull",
+                         "baseGun",
+                         "minEffect",
+                         "lockRange",
+                         "lockBase",
+                         "lockRef",
+                         "lockMin",
+                         "lockMax",
+                         "lockGrace",
+                         "scanRes",
+                         "gun",
+                         "energy",
+                         "recharge",
+                         "shield",
+                         "shieldRegen",
+                         "shieldDelay" },
                        error))
     {
         error = "rules: " + error;
@@ -1693,7 +1776,12 @@ bool Parse(const json& j, Catalogue& out, std::string& error)
                                { "lockMin", &c.rules.lockMin },
                                { "lockMax", &c.rules.lockMax },
                                { "lockGrace", &c.rules.lockGrace },
-                               { "scanRes", &c.rules.scanRes } })
+                               { "scanRes", &c.rules.scanRes },
+                               { "energy", &c.rules.energy },
+                               { "recharge", &c.rules.recharge },
+                               { "shield", &c.rules.shield },
+                               { "shieldRegen", &c.rules.shieldRegen },
+                               { "shieldDelay", &c.rules.shieldDelay } })
         if (rj.contains(key) && !ReadNumber(rj, key, *field, error))
         {
             error = "rules: " + error;
@@ -1708,6 +1796,12 @@ bool Parse(const json& j, Catalogue& out, std::string& error)
         c.rules.lockMax < c.rules.lockMin)
     {
         error = "rules: the lock numbers must be positive, with lockMax at least lockMin";
+        return false;
+    }
+    if (c.rules.energy < 0.0f || c.rules.recharge < 0.0f || c.rules.shield < 0.0f ||
+        c.rules.shieldRegen < 0.0f || c.rules.shieldDelay < 0.0f)
+    {
+        error = "rules: the capacitor and shield numbers may not be below zero";
         return false;
     }
     if (c.rules.rcsPerTurn <= 0.0f)

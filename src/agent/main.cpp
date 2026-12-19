@@ -1988,7 +1988,8 @@ std::vector<Tool> BuildTools()
     tools.push_back(
         { "preview_fit",
           "What a fit would make of the ship you fly, without paying: speed, turn, cargo, "
-          "mining, hull and guns before and after, the price here, and whether the server "
+          "mining, hull and guns before and after -- with the dps they keep up once the capacitor "
+          "is drawn down, the capacitor and shield -- the price here, and whether the server "
           "would take it. Pass the whole fit, not a change to it.",
           Obj({ { "fit", FitSchema() } }, { "fit" }), [](const Rpc::Json& args)
           {
@@ -3061,8 +3062,11 @@ std::vector<Tool> BuildTools()
           "group (kept with the design; also allowed docked). A weapon fires at your active "
           "lock once it is held, each module at its own cycle and reach -- one out of range "
           "waits and says so in MODULES -- and switching a module off never cuts a cycle "
-          "already begun. With nothing given it only lists. 'fire' remains the master switch "
-          "of every gun.",
+          "already begun. Every cycle of a laser costs energy from the one capacitor (observe's "
+          "SHIP line and MODULES say how much is left); a gun that cannot pay waits 'no energy' "
+          "and fires again as it refills, and a railgun fires rounds from the Ammunition in your "
+          "hold (20 a unit) and waits 'no ammo' when there is none. With nothing given it only "
+          "lists. 'fire' remains the master switch of every gun.",
           Obj({ { "slot", Num("a module's slot from observe's MODULES (1-based)") },
                 { "group", Num("a weapon group, 1-4") },
                 { "on", Bool("true switches on, false off; default toggles") },
@@ -3109,9 +3113,17 @@ std::vector<Tool> BuildTools()
                          Ships::KindName((Ships::ModuleKind)v.kind) + (v.on ? " ON" : " off");
                   if (v.kind == (int)Ships::ModuleKind::Weapon)
                       out += " group " + std::to_string(v.group);
+                  if (v.energy > 0.0f)
+                      out += " energy/cycle " + std::to_string((int)std::lround(v.energy));
+                  if (v.ammo >= 0)
+                      out += " ammo " + std::to_string(v.ammo);
                   if (!v.why.empty())
                       out += " waiting: " + v.why;
               }
+              const Proto::PlayerView& pv = g_session.Snapshot().player;
+              if (pv.maxEnergy > 0.0f)
+                  out += "\ncapacitor " + std::to_string((int)pv.energy) + "/" +
+                         std::to_string((int)pv.maxEnergy);
               return out + "\n(the snapshot may lag a tick; observe has the truth)";
           } });
 

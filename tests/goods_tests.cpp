@@ -478,6 +478,16 @@ TEST_CASE("modules are goods: made by a yard's recipe, scarce everywhere else (#
         for (const auto& out : r.out)
             makesLaser = makesLaser || out.first == laser;
     CHECK(makesLaser);
+    // A bare shelf has no Crystal to share among every part the yard makes: the laser's own
+    // recipe is what is stepped here.
+    {
+        std::vector<Recipe> mine;
+        for (const Recipe& r : rates.recipes)
+            for (const auto& out : r.out)
+                if (out.first == laser)
+                    mine.push_back(r);
+        rates.recipes = mine;
+    }
     m.Step(rates, 10.0);
     CHECK(m.Stock(laser) > 0.0);
     for (int i = 0; i < 200; i++)

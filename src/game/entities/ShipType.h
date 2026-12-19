@@ -28,6 +28,13 @@ struct ShipStats
     int               locks = 1;                       // targets it holds locked at once (#619)
     float             lockRange = 20000.0f;            // how far it reaches for a lock
     float             scanRes = 1.0f;                  // how fast its sensors resolve a target
+    // The capacitor and the shield (#619 slice 4): what the design's parts and the rules give.
+    float energy = 0.0f;                  // capacity of the pool every active module draws on
+    float recharge = 0.0f;                // what it refills a second
+    float shield = 60.0f;                 // the layer outside the armour
+    float shieldRegen = 8.0f;             // refilled this much a second once the delay has passed
+    float shieldDelay = 4.0f;             // seconds after the last hit before it starts
+    float sustained = 0.0f;               // the volley its guns keep up (Ships::Stats::sustained)
     std::vector<Ships::Gun>        guns;  // how its shots reach and aim, the base gun first (#619)
     std::vector<Ships::ModuleSpec> modules;  // the slots of its module bar, base gun first (#619)
     std::string                    design;  // what it is and what it looks like, in data/ships.json

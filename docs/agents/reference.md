@@ -302,7 +302,7 @@ No arguments.
 
 ### `preview_fit`
 
-What a fit would make of the ship you fly, without paying: speed, turn, cargo, mining, hull and guns before and after, the price here, and whether the server would take it. Pass the whole fit, not a change to it.
+What a fit would make of the ship you fly, without paying: speed, turn, cargo, mining, hull and guns before and after -- with the dps they keep up once the capacitor is drawn down, the capacitor and shield -- the price here, and whether the server would take it. Pass the whole fit, not a change to it.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -491,7 +491,7 @@ Commit to a target: lock a ship -- an NPC's or another player's -- or a structur
 
 ### `module`
 
-Work the ship's modules, the keys of the module bar. observe's MODULES lists every active module by its slot (1 is the base gun every ship has, then the fit's weapons and mining laser). Give 'slot' to switch one -- on true/false, else it toggles -- or 'group' (1-4) to switch every weapon in that group; weapons all start in group 1, which is what Space fires. 'move_to_group' with 'slot' puts a weapon in another group (kept with the design; also allowed docked). A weapon fires at your active lock once it is held, each module at its own cycle and reach -- one out of range waits and says so in MODULES -- and switching a module off never cuts a cycle already begun. With nothing given it only lists. 'fire' remains the master switch of every gun.
+Work the ship's modules, the keys of the module bar. observe's MODULES lists every active module by its slot (1 is the base gun every ship has, then the fit's weapons and mining laser). Give 'slot' to switch one -- on true/false, else it toggles -- or 'group' (1-4) to switch every weapon in that group; weapons all start in group 1, which is what Space fires. 'move_to_group' with 'slot' puts a weapon in another group (kept with the design; also allowed docked). A weapon fires at your active lock once it is held, each module at its own cycle and reach -- one out of range waits and says so in MODULES -- and switching a module off never cuts a cycle already begun. Every cycle of a laser costs energy from the one capacitor (observe's SHIP line and MODULES say how much is left); a gun that cannot pay waits 'no energy' and fires again as it refills, and a railgun fires rounds from the Ammunition in your hold (20 a unit) and waits 'no ammo' when there is none. With nothing given it only lists. 'fire' remains the master switch of every gun.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|

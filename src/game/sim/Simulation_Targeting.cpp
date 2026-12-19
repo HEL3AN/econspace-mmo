@@ -209,6 +209,12 @@ bool Simulation::ApplyModule(ClientSession& s, const Proto::Act::Module& a)
             s.ship->SetMiningOn(want);  // a mining laser's on is the ship's mining (`M`)
         else
             mods.SetOn(i, want);
+        // Switched on with nothing to fire (#619 slice 4): it is on and will say why it waits, but
+        // the pilot is told now, once, rather than found out in the middle of a fight.
+        if (want && !spec.ammo.empty() && s.AmmoLeft(i) == 0)
+            s.RecordEvent(Ev::Kind::Notice, "Module note: slot " + std::to_string(a.slot) +
+                                                " is out of " + spec.ammo +
+                                                " -- buy some and carry it, or it will not fire");
         return true;
     }
     if (a.group >= 1 && a.group <= Ships::MAX_GROUPS)
