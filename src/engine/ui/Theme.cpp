@@ -20,6 +20,7 @@ float           g_displayOverride = 0.0f;
 std::string     g_theme = DEFAULT_THEME;
 bool            g_blur = false;
 bool            g_brackets = true;
+bool            g_sharePerf = true;
 bool            g_colourBlind = false;
 Theme::Standing g_themeStanding;  // the theme in use's own, under the palette
 bool            g_goal = true;
@@ -510,6 +511,8 @@ bool LoadUiSettings(const std::string& path, std::string& error)
         g_blur = j["blur"].get<bool>();
     if (j.contains("brackets") && j["brackets"].is_boolean())
         g_brackets = j["brackets"].get<bool>();
+    if (j.contains("sharePerf") && j["sharePerf"].is_boolean())
+        g_sharePerf = j["sharePerf"].get<bool>();
     if (j.contains("colourBlind") && j["colourBlind"].is_boolean())
         SetColourBlindSetting(j["colourBlind"].get<bool>());
     if (j.contains("paintBudget") && j["paintBudget"].is_number())
@@ -642,6 +645,16 @@ void SetBracketSetting(bool on)
     g_brackets = on;
 }
 
+bool SharePerfSetting()
+{
+    return g_sharePerf;
+}
+
+void SetSharePerfSetting(bool on)
+{
+    g_sharePerf = on;
+}
+
 bool GoalSetting()
 {
     return g_goal;
@@ -681,6 +694,7 @@ bool SaveUiSettings(const std::string& path)
     j["theme"] = g_theme;
     j["blur"] = g_blur;
     j["brackets"] = g_brackets;
+    j["sharePerf"] = g_sharePerf;
     j["colourBlind"] = g_colourBlind;
     if (g_paintBudget > 0.0f)
         j["paintBudget"] = g_paintBudget;

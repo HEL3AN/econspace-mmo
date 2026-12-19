@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Perf.h"
 #include "sim/Protocol.h"
 #include <string>
 #include <vector>
@@ -33,6 +34,10 @@ namespace Bench
 const std::vector<std::string>& SceneNames();
 // A scene by name; false -- there is none.
 bool Build(const std::string& name, BenchScene& out);
+
+// What a window of frames came to, as the wire carries it (Proto::PerfReport): the percentiles
+// of the first `n` samples per phase. The settings and the GPU's names are the caller's.
+Proto::PerfReport ReportOf(const std::vector<Render::Perf::Sample>& samples, size_t n);
 
 // Mean, median, 95th and 99th percentile of a series (it is sorted in place).
 struct Stat

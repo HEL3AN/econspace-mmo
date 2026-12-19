@@ -523,6 +523,18 @@ private:
     void                      BenchWorld();       // the scene, in place of the world
     void                      BenchView();        // the camera, the ship and the selection
     bool                      BenchAfterFrame();  // true when the run is over
+    // Frame-time telemetry (#363): every few minutes a window of frames is timed and reported to
+    // the server, if the player has not turned it off. Perf is on only while a window runs.
+    int    telemetryState_ = 0;  // 0 waiting, 1 timing a window, 2 letting the GPU's figures arrive
+    int    telemetryFrames_ = 0;
+    double telemetryNext_ = 60.0;  // seconds of the clock (GetTime)
+    void   TelemetryAfterFrame();
+
+public:
+    // The first report this many seconds after start (--report-after), to see one without waiting.
+    void SetFirstReportAfter(double seconds) { telemetryNext_ = seconds; }
+
+private:
     // The world's time as drawn: the server's clock, eased, or the bench's frozen one.
     double WorldNow();
 

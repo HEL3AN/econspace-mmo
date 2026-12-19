@@ -114,7 +114,8 @@ int main(int argc, char** argv)
     int               frames = 60;
     bool              nohud = false;
     bool              perf = false;
-    std::string       bench;  // --bench SCENE|all (#363)
+    double            reportAfter = -1.0;  // --report-after SECONDS
+    std::string       bench;               // --bench SCENE|all (#363)
     int               benchWarm = 120, benchLook = -1;
     bool              notreat = false;
     bool              treated = false;
@@ -181,6 +182,8 @@ int main(int argc, char** argv)
             nohud = true;
         else if (std::strcmp(argv[i], "--perf") == 0)
             perf = true;
+        else if (std::strcmp(argv[i], "--report-after") == 0 && i + 1 < argc)
+            reportAfter = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--bench") == 0 && i + 1 < argc)
             bench = argv[++i];
         else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc)
@@ -353,6 +356,8 @@ int main(int argc, char** argv)
             game.DisableTreatment();
         if (perf)
             game.MeasurePerf(frames);
+        if (reportAfter >= 0.0)
+            game.SetFirstReportAfter(reportAfter);
         if (!bench.empty())
             game.StartBench(bench, benchWarm, frames == 60 ? 300 : frames, benchLook);
         game.Run();

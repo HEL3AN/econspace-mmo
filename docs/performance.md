@@ -78,6 +78,22 @@ the same scene: Intel GPA (frame analyzer and its experiments) on an integrated 
 (per-draw cost, overdraw) anywhere, NVIDIA Nsight on a discrete card. In the game, F9 shows the
 same phases live, with counters (objects, material binds, passes, scissor changes) and sections.
 
+## Data from players' machines
+
+The client reports to the server it plays on, every five minutes while flying: it times 600
+frames, then sends the GPU and driver names, the window size, the settings that decide a frame's
+cost (built look, treatment, theme) and the median, 95th and 99th percentile of CPU and GPU time
+per phase (update, world, treatment, hud, present, total). The server logs one line, at most one a
+minute per pilot, and keeps nothing else:
+
+```
+perf: pilot gpu="Intel(R) UHD Graphics 770" vendor="Intel" driver="4.6.0 - Build ..." res=1920x1080 look=2 treat=1 theme="fleet" frames=600 update=0.10/0.20/0.40(gpu ...) world=... total=8.30/9.10/14.00(gpu ...)
+```
+
+(each phase: CPU p50/p95/p99 in ms, then the GPU's in brackets). After a playtest, `grep "perf:"`
+the server log. The player can turn it off in Settings ("Share performance data with the
+server"); it is on by default for the playtest. `econagent` sends nothing.
+
 ## Reference integrated GPU
 
 The gate for a release is the bench on a desktop's integrated GPU (Intel UHD 770; Windows

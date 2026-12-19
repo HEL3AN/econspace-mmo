@@ -929,6 +929,24 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                         hint("A mark on your ship, and on every ship in view one in the colour "
                              "of its standing toward you.",
                              t.colors.dim);
+                        // What the playtest learns its machines from (#363).
+                        const bool shareOn = Ui::SharePerfSetting();
+                        L.FormRow("Share performance data with the server",
+                                  [&]
+                                  {
+                                      if (L.Button("shareperf", shareOn ? "On" : "Off", shareOn))
+                                      {
+                                          Ui::SetSharePerfSetting(!shareOn);
+                                          if (uiSettingsWritable_ &&
+                                              !Ui::SaveUiSettings(uiSettingsPath_))
+                                              TraceLog(LOG_WARNING, "UI settings: cannot write %s",
+                                                       uiSettingsPath_.c_str());
+                                      }
+                                  });
+                        hint("Every few minutes: your graphics card and driver, the window size, "
+                             "these settings and frame times, sent to the server you play on. "
+                             "Nothing else about your computer.",
+                             t.colors.dim);
                         // Orange and blue for the standings, over any theme (#362).
                         const bool cbOn = Ui::ColourBlindSetting();
                         L.FormRow("Colour-blind palette",

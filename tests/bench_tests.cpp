@@ -2,6 +2,7 @@
 
 #include "core/GameBench.h"
 #include <set>
+#include <vector>
 
 // The bench's scenes and its statistics (#363). What is drawn and timed needs a window; what a
 // scene is made of, and what is done to the times, does not.
@@ -72,4 +73,25 @@ TEST_CASE("the statistics are the ones they say")
     CHECK(Bench::Summarise(none).mean == 0.0);
     std::vector<double> one = { 7.0 };
     CHECK(Bench::Summarise(one).p99 == 7.0);
+}
+
+TEST_CASE("a report of frames is their percentiles, in hundredths of a millisecond")
+{
+    std::vector<Render::Perf::Sample> frames(100);
+    for (int i = 0; i < 100; i++)
+    {
+        frames[(size_t)i].frameMs = (double)(i + 1);  // 1..100 ms
+        frames[(size_t)i].cpuMs[(int)Render::Perf::Phase::Hud] = 2.0;
+        frames[(size_t)i].gpu = i % 2 == 0;
+        frames[(size_t)i].gpuMs[(int)Render::Perf::Phase::Treatment] = 0.5;
+    }
+    const Proto::PerfReport r = Bench::ReportOf(frames, 100);
+    CHECK(r.frames == 100);
+    CHECK(r.cpu[5][0] == 5000);  // total p50
+    CHECK(r.cpu[5][2] == 9900);  // total p99
+    CHECK(r.cpu[3][1] == 200);   // hud
+    CHECK(r.hasGpu);
+    CHECK(r.gpu[2][0] == 50);  // treatment, from the frames that have it
+    CHECK(Bench::ReportOf(frames, 1000).frames == 100);
+    CHECK_FALSE(Bench::ReportOf({}, 10).hasGpu);
 }

@@ -2460,6 +2460,136 @@ bool DecodeAck(const std::string& s, Ack& out)
     return true;
 }
 
+// Read by the server from anyone: every field is what it must be, clamped, or the report is
+// refused. The strings are cut short; what is logged from them is the logger's to make safe.
+static std::string PerfText(const json& j, const char* key)
+{
+    std::string t = TextOf(j, key);
+    if (t.size() > 120)
+        t.resize(120);
+    return t;
+}
+
+std::string EncodePerfReport(const PerfReport& r)
+{
+    json j;
+    Stamp(j, "perf");
+    j["gpu"] = { r.renderer, r.vendor, r.version };
+    j["res"] = { r.width, r.height };
+    j["look"] = r.builtLook;
+    j["treat"] = r.treatment;
+    j["theme"] = r.theme;
+    j["n"] = r.frames;
+    json cpu = json::array(), gpu = json::array();
+    for (int p = 0; p < PerfReport::PHASES; p++)
+        for (int k = 0; k < PerfReport::STATS; k++)
+        {
+            cpu.push_back(r.cpu[p][k]);
+            gpu.push_back(r.gpu[p][k]);
+        }
+    j["cpu"] = cpu;
+    if (r.hasGpu)
+        j["gms"] = gpu;
+    return j.dump();
+}
+
+bool DecodePerfReport(const std::string& s, PerfReport& out)
+{
+    json j;
+    if (!OpenEnvelope(s, j) || TypeOf(j) != "perf")
+        return false;
+    try
+    {
+        constexpr int N = PerfReport::PHASES * PerfReport::STATS;
+        auto          read = [&](const char* key, int (*dst)[PerfReport::STATS])
+        {
+            if (!j.contains(key) || !j[key].is_array() || (int)j[key].size() != N)
+                return false;
+            for (int i = 0; i < N; i++)
+            {
+                if (!j[key][(size_t)i].is_number_integer())
+                    return false;
+                const long long v = j[key][(size_t)i].get<long long>();
+                dst[i / PerfReport::STATS][i % PerfReport::STATS] =
+                    (int)std::max(0LL, std::min(v, 6000000LL));  // a minute is a bound
+            }
+            return true;
+        };
+        PerfReport r;
+        if (!j.contains("gpu") || !j["gpu"].is_array() || j["gpu"].size() != 3)
+            return false;
+        auto str = [&](size_t i)
+        {
+            const json& e = j["gpu"][i];
+            std::string t = e.is_string() ? e.get<std::string>() : std::string();
+            if (t.size() > 120)
+                t.resize(120);
+            return t;
+        };
+        r.renderer = str(0);
+        r.vendor = str(1);
+        r.version = str(2);
+        if (!j.contains("res") || !j["res"].is_array() || j["res"].size() != 2)
+            return false;
+        r.width = j["res"][0].is_number_integer()
+                      ? (int)std::clamp(j["res"][0].get<long long>(), 0LL, 100000LL)
+                      : 0;
+        r.height = j["res"][1].is_number_integer()
+                       ? (int)std::clamp(j["res"][1].get<long long>(), 0LL, 100000LL)
+                       : 0;
+        r.builtLook = (int)std::clamp(IntOf(j, "look", 0), 0LL, 4LL);
+        r.treatment = j.contains("treat") && j["treat"].is_boolean() && j["treat"].get<bool>();
+        r.theme = PerfText(j, "theme");
+        r.frames = (int)std::clamp(IntOf(j, "n", 0), 0LL, 1000000LL);
+        if (!read("cpu", r.cpu))
+            return false;
+        r.hasGpu = j.contains("gms");
+        if (r.hasGpu && !read("gms", r.gpu))
+            return false;
+        out = r;
+        return true;
+    }
+    catch (const json::exception&)
+    {
+        return false;
+    }
+}
+
+std::string PerfLogLine(const std::string& pilot, const PerfReport& r)
+{
+    auto clean = [](const std::string& in)
+    {
+        std::string out;
+        for (unsigned char c : in)
+            out += (c < 0x20 || c == 0x7f || c == '"' || c == '\\') ? '?' : (char)c;
+        return out;
+    };
+    static const char* const NAMES[PerfReport::PHASES] = { "update", "world",   "treatment",
+                                                           "hud",    "present", "total" };
+    char                     buf[160];
+    std::string line = "perf: " + clean(pilot) + " gpu=\"" + clean(r.renderer) + "\" vendor=\"" +
+                       clean(r.vendor) + "\" driver=\"" + clean(r.version) + "\"";
+    std::snprintf(buf, sizeof buf, " res=%dx%d look=%d treat=%d theme=\"", r.width, r.height,
+                  r.builtLook, r.treatment ? 1 : 0);
+    line += buf;
+    line += clean(r.theme);
+    std::snprintf(buf, sizeof buf, "\" frames=%d", r.frames);
+    line += buf;
+    for (int p = 0; p < PerfReport::PHASES; p++)
+    {
+        std::snprintf(buf, sizeof buf, " %s=%.2f/%.2f/%.2f", NAMES[p], r.cpu[p][0] / 100.0,
+                      r.cpu[p][1] / 100.0, r.cpu[p][2] / 100.0);
+        line += buf;
+        if (r.hasGpu)
+        {
+            std::snprintf(buf, sizeof buf, "(gpu %.2f/%.2f/%.2f)", r.gpu[p][0] / 100.0,
+                          r.gpu[p][1] / 100.0, r.gpu[p][2] / 100.0);
+            line += buf;
+        }
+    }
+    return line;
+}
+
 // Whether two entities have the same wire form: every field WireOf reads.
 static bool SameWire(const EntitySnapshot& a, const EntitySnapshot& b)
 {
