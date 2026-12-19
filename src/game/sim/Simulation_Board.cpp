@@ -22,6 +22,8 @@
 #include "core/Faction.h"
 #include "entities/Entity.h"
 #include "entities/Ship.h"
+#include "entities/ShipType.h"
+#include "entities/Structure.h"
 #include "sim/WorldRules.h"
 
 #include <nlohmann/json.hpp>
@@ -112,6 +114,19 @@ double Simulation::DealValue(const SystemState& st, const Inventory& goods, long
     return v;
 }
 
+double Simulation::AssetValue(const Contract& c, const SystemState& st) const
+{
+    double v = 0.0;
+    for (const ShipCopy& copy : c.giveShips)
+        v += ShipCopyValue(copy, st);
+    for (const std::string& key : c.giveStructures)
+        for (const auto& kv : st.keys)
+            if (kv.second == key)
+                if (const Structure* t = StructureOfId(st, kv.first))
+                    v += StructureValue(st, *t);
+    return v;
+}
+
 void Simulation::PayAccount(const std::string& account, double amount)
 {
     if (account.empty() || !(amount > 0.0))
@@ -184,6 +199,20 @@ std::string Simulation::DealProblem(const ClientSession& s, const Contract& c, b
     const SystemState* st = SystemOf(s);
     if (station == nullptr || st == nullptr || HangarKey(*st, *station) != c.place)
         return "dock at " + c.placeName + " to take it";
+    // Ships and structures (slice 5): a ship is a pilot's, so a corporation cannot take one; a
+    // structure's own rules -- siege, licence for the new party -- are told before taking.
+    if (forCorp && !c.giveShips.empty())
+        return "a ship is a pilot's: take it for yourself, not for the corporation";
+    if (!c.giveStructures.empty())
+    {
+        std::string        takeAs = s.accountName;
+        const Corps::Corp* tc = forCorp ? corps_.Of(s.accountName) : nullptr;
+        if (forCorp)
+            takeAs = tc != nullptr ? Corps::OwnerOf(tc->id) : std::string();
+        const std::string why = AssetProblem(c, takeAs);
+        if (!why.empty())
+            return why;
+    }
     if (c.IsCourier())
     {
         if (forCorp)
@@ -298,14 +327,17 @@ std::vector<Proto::DealView> Simulation::BoardFor(const ClientSession& s) const
         d.askCredits = c.asking.credits;
         for (const ChartCopy& copy : c.giveCharts)
             d.giveCharts.push_back(ChartGiftText(ChartGiftOfCopy(copy, s)));
+        if (!c.giveShips.empty() || !c.giveStructures.empty())
+            d.giveAssets = AssetOffers(c, s, mine, s.accountName);
         if (const SystemState* st = SystemById(c.system))
         {
-            const double vg = DealValue(*st, c.giveGoods, c.giveCredits);
+            const double vg = DealValue(*st, c.giveGoods, c.giveCredits) + AssetValue(c, *st);
             const double va = DealValue(*st, ToInventory(c.asking.goods), c.asking.credits);
             if (const Entity* station = OfficeStation(c.place))
                 d.fee = FeeAt(*st, *station).rate * std::max(vg, va);
             // A price far from the market's: a typo is a scam as much as a deal.
-            if (c.giveCharts.empty() && vg > 0.0 && va > 0.0)
+            if (c.giveCharts.empty() && c.giveShips.empty() && c.giveStructures.empty() &&
+                vg > 0.0 && va > 0.0)
             {
                 if (va > rules.warnRatio * vg)
                     d.note = "asks " + std::to_string((int)std::lround(va / vg)) +
@@ -395,7 +427,8 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
             return refuse("a courier contract carries goods: put some up");
         if (a.giving.credits <= 0)
             return refuse("a courier is paid a reward: give some credits");
-        if (!a.giving.charts.empty() || !a.asking.Empty())
+        if (!a.giving.charts.empty() || !a.giving.ships.empty() || !a.giving.structures.empty() ||
+            !a.asking.Empty())
             return refuse("a courier contract carries goods for a reward and asks for nothing");
         std::string whyNot;
         dest = FindDestination(s, a.dest, whyNot);
@@ -404,10 +437,10 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
         if (dest == place)
             return refuse("it is already at " + PlaceName(dest) + ": name another station");
     }
-    else if (a.giving.goods.empty() && a.giving.credits <= 0 && a.giving.charts.empty())
+    else if (a.giving.Empty())
         return refuse("it gives nothing: put something up");
-    if (!a.asking.charts.empty())
-        return refuse("a contract may ask for goods and credits, not charts");
+    if (!a.asking.charts.empty() || !a.asking.ships.empty() || !a.asking.structures.empty())
+        return refuse("a contract may ask for goods and credits, not charts, ships or structures");
     for (const Exchange::GoodLine& g : a.giving.goods)
         if (g.type < 0 || g.type >= Goods::Count() || g.amount <= 0)
             return refuse("no such good");
@@ -517,6 +550,53 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
         chartNames.push_back("the chart of " + SystemName(id));
         charts.push_back(std::move(copy));
     }
+    // Ships and structures it gives (slice 5), each as its own transfer rules say.
+    std::vector<int>         shipKeys;
+    std::vector<int>         structIds;
+    std::vector<std::string> structKeys;
+    if (!a.giving.ships.empty() && corp != nullptr)
+        return refuse("a ship is a pilot's, not a corporation's: post it as yourself");
+    for (const std::string& which : a.giving.ships)
+    {
+        int key = 0;
+        if (!ShipKeyFromId(which, key) || !s.Owns(key))
+            return refuse("you have no ship '" + which + "': hangar lists their ids");
+        const std::string problem = ShipSaleProblem(s, key);
+        if (!problem.empty())
+            return refuse(problem);
+        if (std::find(shipKeys.begin(), shipKeys.end(), key) == shipKeys.end())
+            shipKeys.push_back(key);
+    }
+    for (int id : a.giving.structures)
+    {
+        const Structure* t = StructureOfId(*st, id);
+        if (t == nullptr)
+            return refuse("there is no structure #" + std::to_string(id) + " in this system");
+        if (!SameName(t->GetOwner(), issuer))
+            return refuse(t->GetName() + (corp != nullptr ? " is not your corporation's"
+                                          : corps_.Commands(s.accountName, t->GetOwner())
+                                              ? " is your corporation's: post it as the corporation"
+                                              : " is not yours"));
+        if (StructureListed(st->id, id))
+            return refuse(t->GetName() + " is already listed in a contract");
+        const std::string key = StaticKey(st->id, id);
+        if (key.empty())
+            return refuse(t->GetName() + " cannot be listed");
+        // The named taker's licence is asked now, so a contract that could never be taken is
+        // not posted; an open one is asked of whoever takes it.
+        const std::string problem = StructureSaleProblem(
+            *st, *t, !to.empty() && to.rfind("corp:", 0) != 0 ? to : std::string());
+        if (!problem.empty())
+            return refuse(problem);
+        if (std::find(structIds.begin(), structIds.end(), id) == structIds.end())
+        {
+            structIds.push_back(id);
+            structKeys.push_back(key);
+        }
+    }
+    if (shipKeys.size() + structIds.size() > Exchange::MAX_LINES)
+        return refuse("a contract holds at most " + std::to_string(Exchange::MAX_LINES) +
+                      " ships and structures");
     const double fee = rules.postingFee;
     if (corp != nullptr)
     {
@@ -562,6 +642,19 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
     c.giveGoods = escrow;
     c.giveCredits = a.giving.credits;
     c.giveCharts = std::move(charts);
+    double lapsed = 0.0;
+    for (int key : shipKeys)
+    {
+        lapsed += s.CoverOf(key);
+        c.giveShips.push_back(TakeShip(s, key));  // held here; its insurance lapses
+        chartNames.push_back(ShipLabel(c.giveShips.back()));
+    }
+    for (size_t i = 0; i < structIds.size(); ++i)
+    {
+        c.giveStructures.push_back(structKeys[i]);
+        if (const Structure* t = StructureOfId(*st, structIds[i]))
+            chartNames.push_back(StructureLabel(*st, *t));
+    }
     c.asking.goods = a.asking.goods;
     c.asking.credits = a.asking.credits;
     c.postedAt = time_;
@@ -579,6 +672,11 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
                   Say(askGoods, c.asking.credits, {}) + (to.empty() ? "" : ", offered to " + a.to) +
                   " (" + Cr((long long)std::ceil(fee)) + " to post)";
     s.RecordEvent(Ev::Kind::Notice, "Contract " + said);
+    if (lapsed > 0.0)
+        s.RecordEvent(Ev::Kind::Notice, "Contract #" + std::to_string(c.id) +
+                                            ": the insurance on the ship lapsed (" +
+                                            Cr((long long)std::llround(lapsed)) +
+                                            " of cover): insurance does not transfer");
     if (corp != nullptr)
         corps_.Record(s.accountName, Ev::Kind::Notice, s.accountName + " " + said);
     return true;
@@ -683,7 +781,7 @@ bool Simulation::AcceptDeal(ClientSession& s, int id, bool forCorp)
 
     // The fee: the market's, on the dearer side, paid by whoever takes it.
     const double fee = FeeAt(*st, *station).rate *
-                       std::max(DealValue(*st, c.giveGoods, c.giveCredits),
+                       std::max(DealValue(*st, c.giveGoods, c.giveCredits) + AssetValue(c, *st),
                                 DealValue(*st, ToInventory(c.asking.goods), c.asking.credits));
     const double owes = (double)c.asking.credits + fee;
     if (corp != nullptr ? corp->treasury < owes : std::floor(s.account.GetMoney()) < owes)
@@ -716,6 +814,20 @@ bool Simulation::AcceptDeal(ClientSession& s, int id, bool forCorp)
         ApplyChartCopy(s, copy);
         chartNames.push_back("the chart of " + SystemName(copy.system));
     }
+    // Ships into the taker's hangar, here; structures handed over, by their transfer rules
+    // (checked again just now, in DealProblem).
+    const std::string takeAs = corp != nullptr ? Corps::OwnerOf(corp->id) : s.accountName;
+    for (const ShipCopy& copy : c.giveShips)
+    {
+        GiveShip(s, copy);
+        chartNames.push_back(ShipLabel(copy));
+    }
+    for (const std::string& key : c.giveStructures)
+        if (Structure* t = StructureByKey(*st, key))
+        {
+            chartNames.push_back(StructureLabel(*st, *t));
+            HandOver(*st, *t, takeAs);
+        }
     // The poster's own count of sales, when they are on.
     for (auto& kv : sessions_)
         if (kv.second.accountName == c.poster)
@@ -739,6 +851,10 @@ bool Simulation::AcceptDeal(ClientSession& s, int id, bool forCorp)
         corps_.Record(c.poster, Ev::Kind::Notice,
                       "Contract #" + std::to_string(id) + " was taken by " + who + ": gave " +
                           gave + ", received " + got);
+    if (corp != nullptr)  // the taking corporation's own record
+        corps_.Record(s.accountName, Ev::Kind::Notice,
+                      "Took contract #" + std::to_string(id) + " from " + c.issuer +
+                          " for the corporation: received " + gave + ", gave " + got);
     // The ledger an admin reads: who gave what to whom, where, when.
     tradeLog_.push_back("trade: contract #" + std::to_string(id) + ": " + c.issuer + " gave " +
                         gave + " to " + who + " for " + got + " at " + c.placeName);
@@ -758,16 +874,28 @@ void Simulation::EndDeal(int id, const std::string& why)
     contracts_.erase(it);
     // Everything held goes back; the posting fee was the price of the board and is not.
     GiveToIssuer(c, c.giveGoods, c.giveCredits);
-    std::string corpId;
-    const bool  corpIssued = Corps::CorpOwner(c.issuer, corpId);
+    std::string              corpId;
+    const bool               corpIssued = Corps::CorpOwner(c.issuer, corpId);
+    std::vector<std::string> assets;
+    for (const ShipCopy& copy : c.giveShips)
+    {
+        ReturnShip(c.poster, copy, "contract #" + std::to_string(id) + " " + why);
+        assets.push_back(ShipLabel(copy));
+    }
+    if (const SystemState* sst = SystemById(c.system))
+        for (const std::string& key : c.giveStructures)
+            for (const auto& kv : sst->keys)
+                if (kv.second == key)
+                    if (const Structure* t = StructureOfId(*sst, kv.first))
+                        assets.push_back(StructureLabel(*sst, *t) + " (unlocked)");
     TellAccount(c.poster, Ev::Kind::Notice,
                 "Your contract #" + std::to_string(id) + " at " + c.placeName + " " + why + ": " +
-                    Say(c.giveGoods, c.giveCredits, {}) + " went back to " +
+                    Say(c.giveGoods, c.giveCredits, assets) + " went back to " +
                     (corpIssued ? "its corporation" : "your hangar there") + ".");
     if (corpIssued)
         corps_.Record(c.poster, Ev::Kind::Notice,
                       "Contract #" + std::to_string(id) + " " + why + ": " +
-                          Say(c.giveGoods, c.giveCredits, {}) + " went back");
+                          Say(c.giveGoods, c.giveCredits, assets) + " went back");
 }
 
 bool Simulation::CancelDeal(ClientSession& s, int id)
@@ -798,6 +926,7 @@ bool Simulation::CancelDeal(ClientSession& s, int id)
 
 void Simulation::StepBoard()
 {
+    StepAssetListings();  // a structure listed that is gone or no longer the poster's (slice 5)
     std::vector<int> over;
     for (const auto& kv : contracts_)
         if (kv.second.IsExchange() && !kv.second.Carried() && time_ > kv.second.deadline)

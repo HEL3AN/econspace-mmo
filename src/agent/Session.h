@@ -74,9 +74,13 @@ public:
 
     const Proto::Snapshot& Snapshot() const { return snapshot_; }
     // The last assets view the server sent (#472 slice 9), kept because it comes once.
-    const std::vector<Proto::AssetView>&      Assets() const { return assets_; }
-    bool                                      HasAssets() const { return haveAssets_; }
-    void                                      ForgetAssets() { haveAssets_ = false; }
+    const std::vector<Proto::AssetView>& Assets() const { return assets_; }
+    bool                                 HasAssets() const { return haveAssets_; }
+    void                                 ForgetAssets() { haveAssets_ = false; }
+    // What the server last said the pilot may put in a deal here (#473 slice 5), once.
+    const std::vector<Proto::OfferView>&      Offers() const { return offers_; }
+    bool                                      HasOffers() const { return haveOffers_; }
+    void                                      ForgetOffers() { haveOffers_ = false; }
     const std::map<int, Proto::EntityLayout>& Layout() const { return layout_.byId; }
     const Proto::GalaxyState&                 Galaxy() const { return galaxy_; }
     // The galaxy index as the server sent it (#206): names, map positions and links. Not
@@ -131,6 +135,8 @@ private:
     Proto::Snapshot                     snapshot_;
     std::vector<Proto::AssetView>       assets_;
     bool                                haveAssets_ = false;
+    std::vector<Proto::OfferView>       offers_;
+    bool                                haveOffers_ = false;
     Proto::SnapshotReceiver             snapIn_;  // the states deltas are based on (#349)
     Proto::LayoutMirror                 layout_;  // kept current by deltas (#38)
     Proto::GalaxyState                  galaxy_;

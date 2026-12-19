@@ -367,6 +367,8 @@ std::string Simulation::DismantleProblem(const ClientSession& s, int id) const
     // take apart, and the world's own is nobody's. A corporation's, its CEO or a director (#468).
     if (!corps_.Commands(s.accountName, t->GetOwner()))
         return t->GetName() + " is not yours";
+    if (StructureListed(st->id, id))
+        return t->GetName() + " is listed in a contract: take that back first";
     if (s.IsDocked())
         return "undock first: a structure is taken apart from space";
     if (s.ship->GetWarpPhase() != WarpPhase::None)

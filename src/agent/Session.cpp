@@ -108,6 +108,11 @@ void Session::Pump()
                 assets_ = s.player.assets;
                 haveAssets_ = true;
             }
+            if (s.player.hasOffers)
+            {
+                offers_ = s.player.offers;
+                haveOffers_ = true;
+            }
             snapshot_ = std::move(s);
             haveSnapshot_ = true;
         }

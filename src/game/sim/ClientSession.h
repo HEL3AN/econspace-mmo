@@ -62,6 +62,8 @@ struct ClientSession
     std::map<int, Berth> berths;  // by hull; the flown ship is not in it
     // The pilot asked for the assets view (#472 slice 9): the next snapshot carries it, once.
     mutable bool assetsDue = false;
+    // ...and the ships and structures it may put in a deal here (#473 slice 5), once.
+    mutable bool offersDue = false;
 
     // Whether this account has the ship with that key (see ShipKey): a first ship of a hull is
     // its catalog index, so an old caller that asks by hull asks after the first.

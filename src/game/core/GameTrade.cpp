@@ -11,6 +11,7 @@
 #include "ui/Theme.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 
 namespace
@@ -29,6 +30,49 @@ void Game::SendDeal(const std::string& action, const std::string& with,
     d.bundle = bundle;
     d.rev = rev;
     SendAction(d);
+}
+
+// The ships and structures that may go in a deal are asked for when a window that offers them is
+// drawn and nothing has been heard for a while: the server sends them once, with the next snapshot.
+void Game::AskOffers()
+{
+    if (GetTime() - offersAsked_ > 3.0)
+    {
+        SendDeal("list", "", {});
+        offersAsked_ = GetTime();
+    }
+}
+
+// One ship or structure of a bundle (#473 slice 5): what it is, every line the server says a
+// buyer needs, and -- in red -- why it cannot be traded as it stands. Returns whether the button
+// to take it back was pressed.
+bool Game::DrawOffer(Ui::Layout& L, const Proto::OfferView& o, const std::string& id, bool takeBack)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const Ui::Theme& t = Ui::CurrentTheme();
+    bool             pressed = false;
+    L.Column(Box().GrowX().Gap(2.0f).Pad(6.0f, 4.0f).Border(t.colors.dim, 1.0f),
+             [&]
+             {
+                 L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                       [&]
+                       {
+                           L.Text((o.kind == "ship" ? "SHIP  " : "STRUCTURE  ") + o.title,
+                                  TextStyle::Strong().Wrap());
+                           if (takeBack)
+                           {
+                               L.Spacer();
+                               pressed = L.Button("wda_" + id, "Take back");
+                           }
+                       });
+                 for (const std::string& line : o.lines)
+                     L.Text(line, TextStyle::Small().Tint(t.colors.text).Wrap());
+                 if (!o.problem.empty())
+                     L.Text("Cannot be traded now: " + o.problem,
+                            TextStyle::Small().Tint(t.colors.bad).Wrap());
+             });
+    return pressed;
 }
 
 void Game::DrawTradeContent(const Ui::Frame& f)
@@ -59,6 +103,7 @@ void Game::DrawTradeContent(const Ui::Frame& f)
     L.Column(
         Box()
             .Grow()
+            .ScrollY()
             .Gap(t.metrics.rowGap)
             .Id("tradedrop")
             .Border(lit ? t.colors.accent : Color{}, lit ? 1.0f : 0.0f),
@@ -112,7 +157,7 @@ void Game::DrawTradeContent(const Ui::Frame& f)
                               v.confirmed ? "CONFIRMED" : "not confirmed",
                               TextStyle::Small().Tint(v.confirmed ? t.colors.good : t.colors.dim));
                       });
-                if (v.goods.empty() && v.credits <= 0 && v.charts.empty())
+                if (v.goods.empty() && v.credits <= 0 && v.charts.empty() && v.assets.empty())
                     L.Text("nothing", TextStyle::Small().Tint(t.colors.dim));
                 for (size_t i = 0; i < v.goods.size(); ++i)
                 {
@@ -168,6 +213,16 @@ void Game::DrawTradeContent(const Ui::Frame& f)
                             }
                         });
                 }
+                for (const Proto::OfferView& o : v.assets)
+                    if (DrawOffer(L, o, o.kind + o.ref, mine))
+                    {
+                        Exchange::Bundle b;
+                        if (o.kind == "ship")
+                            b.ships.push_back(o.ref);
+                        else
+                            b.structures.push_back(std::atoi(o.ref.c_str()));
+                        SendDeal("withdraw", "", b);
+                    }
             };
             L.Text("Trading with " + trade.with, TextStyle::Strong());
             side(trade.mine, "YOU OFFER", true);
@@ -233,6 +288,50 @@ void Game::DrawTradeContent(const Ui::Frame& f)
                           tradeChart_.clear();
                       }
                   });
+            // A ship parked here, or a structure of this system: the server describes each, and
+            // what the other side would be told, before it is put in.
+            AskOffers();
+            std::vector<const Proto::OfferView*> ships, structs;
+            for (const Proto::OfferView& o : offers_)
+            {
+                // What is already in the offer is not offered again.
+                bool in = false;
+                for (const Proto::OfferView& m : trade.mine.assets)
+                    in = in || (m.kind == o.kind && m.ref == o.ref);
+                if (!in)
+                    (o.kind == "ship" ? ships : structs).push_back(&o);
+            }
+            auto picker = [&](const char* id, const char* what, int& sel,
+                              const std::vector<const Proto::OfferView*>& list)
+            {
+                if (list.empty())
+                    return;
+                sel = std::clamp(sel, 0, (int)list.size() - 1);
+                const Proto::OfferView& o = *list[(size_t)sel];
+                const std::string       tag = std::string(id);
+                L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          L.Text(what, TextStyle::Label());
+                          if (L.Button(tag + "prev", "<"))
+                              sel = (sel + (int)list.size() - 1) % (int)list.size();
+                          L.Text(o.title, TextStyle::Body());
+                          if (L.Button(tag + "next", ">"))
+                              sel = (sel + 1) % (int)list.size();
+                          if (L.Button(tag + "put", "Put in", false, o.problem.empty()))
+                          {
+                              Exchange::Bundle b;
+                              if (o.kind == "ship")
+                                  b.ships.push_back(o.ref);
+                              else
+                                  b.structures.push_back(std::atoi(o.ref.c_str()));
+                              SendDeal("put", "", b);
+                          }
+                      });
+                DrawOffer(L, o, tag, false);
+            };
+            picker("tship", "Ship", tradeShip_, ships);
+            picker("tstruct", "Structure", tradeStruct_, structs);
             L.Text(std::string("The market's fee on the trade, split: ") +
                        TextFormat("%.0f cr each", trade.fee),
                    TextStyle::Small().Tint(t.colors.dim));

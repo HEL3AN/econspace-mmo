@@ -14,6 +14,9 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 `main` is far past 0.1: the protocol, the world save and the generator have all changed, so a
 0.1 client cannot join and the next playtest starts on a fresh world.
 
+### Trade between pilots
+- Ships and structures go in a trade or an exchange contract: a parked ship (not the one you fly, not the free starter) with its fit and its hold but not its insurance, a structure of yours with its licence and what is owed on it. The Trade and Contracts windows and econagent describe each in full -- hull, fit, hold, worth; a structure's tier, hull, licence, rent owed, and whether the sale moves who holds the system -- and say before anyone accepts why a deal would be refused: the holder would not license the buyer, or the structure is being built, under siege or under attack (#473).
+
 ### World, knowledge and territory
 - The world makes its own ore fields: every hour a live region may see an Impact (a stream of rock strikes a planet and leaves debris on its orbit) or a Collision (two rocks of a belt meet and shed rich fragments), decided from the seed and the clock, paid from the region's ore bank -- a share of what its stations and fleets use, 40% in a centre and 70% on the frontier -- and kept in the save. A new region begins with a day of them already in their stages of life; a large one is seen by everybody, a small one is a signature a scan finds; the news tells what happened, never how much (#617).
 - A field of ore can have a life: its cap rises, holds, thins and ends with its age, a pull is slower the thinner it is, ore the cap takes away unmined is lost, and the system's miners work it at the rate of the miner design -- the hold they carry between the field and the market -- never past the shelf's room. An admin places one with the console's `field`; the target panel shows what it holds now and when it disperses (#617).

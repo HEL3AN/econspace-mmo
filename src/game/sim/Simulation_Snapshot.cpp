@@ -297,6 +297,12 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
             p.assets = AssetsFor(s);
             s.assetsDue = false;
         }
+        if (s.offersDue)  // asked for, once (#473 slice 5)
+        {
+            p.hasOffers = true;
+            p.offers = OffersFor(s);
+            s.offersDue = false;
+        }
         p.shipments = ShipmentsFor(s.accountName);
         p.trade = TradeViewFor(s);  // (#473)
         p.board = BoardFor(s);

@@ -235,6 +235,18 @@ void Simulation::StepOwners()
                               " cr went in licence rent, more than your markets took");
             b.owedMoney = 0.0;
         }
+        // Ships that came back or came to them while they were away (#473 slice 5).
+        for (const ShipCopy& copy : b.ships)
+        {
+            GiveShip(s, copy);
+            s.RecordEvent(Ev::Kind::Notice, "While you were away " + ShipLabel(copy) +
+                                                " came back to your hangar at " +
+                                                (PlaceName(copy.place).empty()
+                                                     ? std::string("the station it was parked at")
+                                                     : PlaceName(copy.place)) +
+                                                ": a contract of yours ended");
+        }
+        b.ships.clear();
         b.seen = true;
         b.money = s.account.GetMoney();
         for (FactionId f : Factions::All())
@@ -446,6 +458,13 @@ nlohmann::json Simulation::OwnersJson() const
         // build ignores.
         if (b.seen && b.money != 0.0)
             o["money"] = b.money;
+        if (!b.ships.empty())
+        {
+            nlohmann::json ships = nlohmann::json::array();
+            for (const ShipCopy& c : b.ships)
+                ships.push_back(ShipCopyJson(c));
+            o["ships"] = ships;
+        }
         if (!b.licences.empty())
         {
             nlohmann::json licences = nlohmann::json::object();
@@ -482,6 +501,14 @@ void Simulation::OwnersFrom(const nlohmann::json& j)
         const auto money = it->find("owedMoney");
         if (money != it->end() && money->is_number())
             b.owedMoney = money->get<double>();
+        const auto ships = it->find("ships");
+        if (ships != it->end() && ships->is_array())
+            for (const nlohmann::json& sj : *ships)
+            {
+                ShipCopy copy;
+                if (ShipCopyFrom(sj, copy))
+                    b.ships.push_back(std::move(copy));
+            }
         const auto had = it->find("money");
         if (had != it->end() && had->is_number())
             b.money = had->get<double>();

@@ -1120,6 +1120,13 @@ void Simulation::SaveDesigns(const std::string& path)
         for (const auto& [name, design] : s.designLibrary)  // a saved design is kept (#279)
             live.insert(design);
     }
+    // ...and what a ship held in a contract, or waiting for a pilot who is away, flies (#473).
+    for (const auto& kv : contracts_)
+        for (const ShipCopy& c : kv.second.giveShips)
+            live.insert(c.design);
+    for (const auto& kv : owners_)
+        for (const ShipCopy& c : kv.second.ships)
+            live.insert(c.design);
     // ...and what a corporation's patrols fly (#431 slice 12), for as long as one is set.
     for (const auto& kv : corps_.All())
         for (const auto& p : kv.second.patrols)

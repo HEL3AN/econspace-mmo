@@ -653,7 +653,46 @@ json BundleJson(const Exchange::Bundle& b)
         j["cr"] = b.credits;
     if (!b.charts.empty())
         j["charts"] = b.charts;
+    if (!b.ships.empty())
+        j["ships"] = b.ships;
+    if (!b.structures.empty())
+        j["structs"] = b.structures;
     return j;
+}
+
+// A ship or a structure in a bundle, as described (#473 slice 5).
+json OffersJson(const std::vector<Proto::OfferView>& v)
+{
+    json out = json::array();
+    for (const Proto::OfferView& o : v)
+    {
+        json j = { { "k", o.kind }, { "ref", o.ref }, { "t", o.title }, { "l", o.lines } };
+        if (!o.problem.empty())
+            j["p"] = o.problem;
+        out.push_back(std::move(j));
+    }
+    return out;
+}
+
+std::vector<Proto::OfferView> ReadOffers(const json& j, const char* key)
+{
+    std::vector<Proto::OfferView> out;
+    const auto                    it = j.find(key);
+    if (it == j.end() || !it->is_array())
+        return out;
+    for (const json& o : *it)
+    {
+        if (!o.is_object())
+            continue;
+        Proto::OfferView v;
+        v.kind = o.value("k", std::string());
+        v.ref = o.value("ref", std::string());
+        v.title = o.value("t", std::string());
+        v.lines = o.value("l", std::vector<std::string>{});
+        v.problem = o.value("p", std::string());
+        out.push_back(std::move(v));
+    }
+    return out;
 }
 
 json GoodLinesJson(const std::vector<Exchange::GoodLine>& lines)
@@ -672,6 +711,8 @@ json DealJson(const Proto::DealView& d)
                { "mine", d.mine },      { "until", d.deadline },  { "give", give },
                { "ask", ask },          { "gcr", d.giveCredits }, { "acr", d.askCredits },
                { "gch", d.giveCharts }, { "fee", d.fee },         { "ok", d.canAccept } };
+    if (!d.giveAssets.empty())
+        j["gas"] = OffersJson(d.giveAssets);
     if (!d.why.empty())
         j["why"] = d.why;
     if (!d.note.empty())
@@ -726,6 +767,7 @@ Proto::DealView ReadDeal(const json& j)
     d.giveCredits = j.value("gcr", 0LL);
     d.askCredits = j.value("acr", 0LL);
     d.giveCharts = j.value("gch", std::vector<std::string>{});
+    d.giveAssets = ReadOffers(j, "gas");
     d.fee = j.value("fee", 0.0);
     d.canAccept = j.value("ok", false);
     d.why = j.value("why", std::string());
@@ -750,11 +792,14 @@ json TradeSideJson(const Proto::TradeSideView& v)
     json charts = json::array();
     for (const Exchange::ChartLine& c : v.charts)
         charts.push_back({ c.system, c.text });
-    return { { "name", v.name },
-             { "goods", GoodLinesJson(v.goods) },
-             { "cr", v.credits },
-             { "charts", charts },
-             { "ok", v.confirmed } };
+    json j = { { "name", v.name },
+               { "goods", GoodLinesJson(v.goods) },
+               { "cr", v.credits },
+               { "charts", charts },
+               { "ok", v.confirmed } };
+    if (!v.assets.empty())
+        j["as"] = OffersJson(v.assets);
+    return j;
 }
 
 json TradeJson(const Proto::TradeView& t)
@@ -793,6 +838,7 @@ void ReadTradeSide(const json& j, Proto::TradeSideView& v)
         for (const json& c : *cs)
             if (c.is_array() && c.size() == 2 && c[0].is_string() && c[1].is_string())
                 v.charts.push_back({ c[0].get<std::string>(), c[1].get<std::string>() });
+    v.assets = ReadOffers(j, "as");
 }
 
 void ReadTrade(const json& j, Proto::TradeView& t)
@@ -1260,7 +1306,22 @@ bool ReadBundle(const json& j, const char* key, Exchange::Bundle& out)
             return false;
         out.credits = c;
     }
-    return ReadTextList(*it, "charts", Exchange::MAX_LINES, out.charts);
+    if (!ReadTextList(*it, "charts", Exchange::MAX_LINES, out.charts) ||
+        !ReadTextList(*it, "ships", Exchange::MAX_LINES, out.ships))
+        return false;
+    const auto st = it->find("structs");
+    if (st != it->end())
+    {
+        if (!st->is_array() || st->size() > Exchange::MAX_LINES)
+            return false;
+        for (const json& n : *st)
+        {
+            if (!n.is_number_integer() || n.get<long long>() < 0 || n.get<long long>() > ID_MAX)
+                return false;
+            out.structures.push_back((int)n.get<long long>());
+        }
+    }
+    return true;
 }
 
 bool ReadCommand(const json& j, Proto::Command& out)
@@ -1889,6 +1950,8 @@ json PlayerJson(const Proto::PlayerView& p)
                            { "locked", a.locked } });
         j["assets"] = as;
     }
+    if (p.hasOffers)  // (#473 slice 5)
+        j["offers"] = Proto::OffersJson(p.offers);
     if (!p.locked.empty())  // (#472 slice 6)
     {
         json lk = json::array();
@@ -2091,6 +2154,10 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
     p.shipments.clear();
     p.assets.clear();
     p.hasAssets = false;
+    p.offers.clear();
+    p.hasOffers = pj.contains("offers");
+    if (p.hasOffers)
+        p.offers = Proto::ReadOffers(pj, "offers");
     const auto assets = pj.find("assets");
     if (assets != pj.end() && assets->is_array())
     {

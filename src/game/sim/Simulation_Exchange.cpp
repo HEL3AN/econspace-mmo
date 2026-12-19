@@ -17,6 +17,8 @@
 #include "core/Faction.h"
 #include "entities/Entity.h"
 #include "entities/Ship.h"
+#include "entities/ShipType.h"
+#include "entities/Structure.h"
 
 #include <algorithm>
 #include <cctype>
@@ -177,6 +179,49 @@ Proto::TradeView Simulation::TradeViewFor(const ClientSession& s) const
             else
                 out.charts.push_back({ "", ChartGiftText(g) });
         }
+        // Ships and structures (#473 slice 5): the server's description, to the one reading.
+        const SystemState* here = SystemOf(who);
+        for (const std::string& id : who.trade.offer.ships)
+        {
+            Proto::OfferView o;
+            int              key = 0;
+            if (ShipKeyFromId(id, key) && who.Owns(key))
+            {
+                o = DescribeShip(PeekShip(who, key), reader, !mine, mine ? who.CoverOf(key) : 0.0,
+                                 here);
+                o.problem = ShipSaleProblem(who, key);
+                o.title += key / SHIP_STRIDE > 0 ? " #" + std::to_string(key / SHIP_STRIDE + 1)
+                                                 : std::string();
+            }
+            else
+            {
+                o.kind = "ship";
+                o.title = "a ship that is no longer there";
+                o.problem = "it is gone from " + who.accountName + "'s hangar";
+            }
+            o.ref = id;
+            out.assets.push_back(std::move(o));
+        }
+        for (int id : who.trade.offer.structures)
+        {
+            const Structure* t = here != nullptr ? StructureOfId(*here, id) : nullptr;
+            if (t != nullptr && SameName(t->GetOwner(), who.accountName))
+            {
+                Proto::OfferView o = DescribeStructure(*here, *t, reader.accountName, !mine);
+                if (StructureListed(here->id, id))
+                    o.problem = "it is listed in a contract";
+                out.assets.push_back(std::move(o));
+            }
+            else
+            {
+                Proto::OfferView o;
+                o.kind = "structure";
+                o.ref = std::to_string(id);
+                o.title = "a structure that is no longer there";
+                o.problem = "it is gone or no longer " + who.accountName + "'s";
+                out.assets.push_back(std::move(o));
+            }
+        }
     };
     side(s, *p, true, v.mine);
     side(*p, s, false, v.theirs);
@@ -318,6 +363,15 @@ double Simulation::TradeFee(const ClientSession& a, const ClientSession& b) cons
         double v = (double)s.trade.offer.credits;
         for (const Exchange::GoodLine& g : s.trade.offer.goods)
             v += g.amount * st->market.Mid(ResourceType::FromIndex(g.type));
+        for (const std::string& id : s.trade.offer.ships)
+        {
+            int key = 0;
+            if (ShipKeyFromId(id, key) && s.Owns(key))
+                v += ShipCopyValue(PeekShip(s, key), *st);
+        }
+        for (int id : s.trade.offer.structures)
+            if (const Structure* t = StructureOfId(*st, id))
+                v += StructureValue(*st, *t);
         return v;
     };
     return FeeAt(*st, *at).rate * std::max(value(a), value(b));
@@ -380,6 +434,29 @@ std::string Simulation::SettleTrade(ClientSession& a, ClientSession& b, bool com
         for (const std::string& sys : give->trade.offer.charts)
             if (give->known.count(ChartKey(sys)) == 0)
                 return give->accountName + " no longer has the chart of " + SystemName(sys);
+        // A ship is as it was listed, a structure still theirs and still sellable to the other
+        // side: the checks of putting it in, again, at the last moment.
+        const ClientSession& other = give == &a ? b : a;
+        for (const std::string& id : give->trade.offer.ships)
+        {
+            int key = 0;
+            if (!ShipKeyFromId(id, key) || !give->Owns(key))
+                return give->accountName + " no longer has the ship " + id;
+            const std::string problem = ShipSaleProblem(*give, key);
+            if (!problem.empty())
+                return give->accountName + ": " + problem;
+        }
+        for (int id : give->trade.offer.structures)
+        {
+            const Structure* t = StructureOfId(*st, id);
+            if (t == nullptr || !SameName(t->GetOwner(), give->accountName))
+                return give->accountName + " no longer has the structure #" + std::to_string(id);
+            if (StructureListed(st->id, id))
+                return t->GetName() + " is listed in a contract";
+            const std::string problem = StructureSaleProblem(*st, *t, other.accountName);
+            if (!problem.empty())
+                return problem;
+        }
     }
     // What arrives: into the hold, and what the hold has no room for into the hangar.
     for (int i = 0; i < 2; ++i)
@@ -458,6 +535,25 @@ std::string Simulation::SettleTrade(ClientSession& a, ClientSession& b, bool com
             GrantChart(give, get, sysId);
             said[i].charts.push_back("the chart of " + SystemName(sysId));
         }
+        for (const std::string& id : give.trade.offer.ships)
+        {
+            int key = 0;
+            ShipKeyFromId(id, key);
+            const double   cover = give.CoverOf(key);
+            const ShipCopy copy = TakeShip(give, key);
+            GiveShip(get, copy);
+            said[i].charts.push_back(ShipLabel(copy));
+            if (cover > 0.0)
+                give.RecordEvent(Ev::Kind::Notice, "The insurance on the ship you gave lapsed (" +
+                                                       Cr((long long)std::llround(cover)) +
+                                                       " of cover): insurance does not transfer");
+        }
+        for (int id : give.trade.offer.structures)
+            if (Structure* t = StructureNamed(*st, id))
+            {
+                said[i].charts.push_back(StructureLabel(*st, *t));
+                HandOver(*st, *t, get.accountName);
+            }
     }
     if (fee > 0.0)
     {
@@ -556,6 +652,11 @@ void Simulation::ApplyDeal(ClientSession& s, const Proto::Act::Deal& a)
         return p != nullptr && p->trade.with == s.id && SameDock(s, *p) ? p : nullptr;
     };
 
+    if (a.action == "list")  // what this pilot may put in here, described (slice 5)
+    {
+        s.offersDue = true;
+        return;
+    }
     if (a.action == "cancel")
     {
         if (s.trade.with == 0)
@@ -662,6 +763,49 @@ void Simulation::ApplyDeal(ClientSession& s, const Proto::Act::Deal& a)
                               " charts");
             next.charts.push_back(id);
         }
+        // Ships and structures (#473 slice 5): each as its own rules say, and refused here with
+        // the reason -- the other side is shown the same, and told before they confirm.
+        for (const std::string& which : a.bundle.ships)
+        {
+            int key = 0;
+            if (!ShipKeyFromId(which, key) || !s.Owns(key))
+                return refuse("you have no ship '" + which + "': hangar lists their ids");
+            const std::string why = ShipSaleProblem(s, key);
+            if (!why.empty())
+                return refuse(why);
+            const std::string id = ShipIdOf(key);
+            if (std::find(next.ships.begin(), next.ships.end(), id) != next.ships.end())
+                continue;
+            if (next.ships.size() >= Exchange::MAX_LINES)
+                return refuse("a trade holds at most " + std::to_string(Exchange::MAX_LINES) +
+                              " ships");
+            next.ships.push_back(id);
+        }
+        for (int id : a.bundle.structures)
+        {
+            SystemState*     st = SystemOf(s);
+            const Structure* t = st != nullptr ? StructureOfId(*st, id) : nullptr;
+            if (t == nullptr)
+                return refuse("there is no structure #" + std::to_string(id) + " in this system");
+            if (!SameName(t->GetOwner(), s.accountName))
+                return refuse(t->GetName() +
+                              (corps_.Commands(s.accountName, t->GetOwner())
+                                   ? " is your corporation's: give it by a contract posted for "
+                                     "the corporation"
+                                   : " is not yours"));
+            if (StructureListed(st->id, id))
+                return refuse(t->GetName() + " is listed in a contract: take that back first");
+            const std::string why = StructureSaleProblem(*st, *t, p->accountName);
+            if (!why.empty())
+                return refuse(why);
+            if (std::find(next.structures.begin(), next.structures.end(), id) !=
+                next.structures.end())
+                continue;
+            if (next.structures.size() >= Exchange::MAX_LINES)
+                return refuse("a trade holds at most " + std::to_string(Exchange::MAX_LINES) +
+                              " structures");
+            next.structures.push_back(id);
+        }
         s.trade.offer = std::move(next);
         changed(*p);
         return;
@@ -692,6 +836,15 @@ void Simulation::ApplyDeal(ClientSession& s, const Proto::Act::Deal& a)
                 id = SystemNamed(which);
             o.charts.erase(std::remove(o.charts.begin(), o.charts.end(), id), o.charts.end());
         }
+        for (const std::string& which : a.bundle.ships)
+        {
+            int         key = 0;
+            std::string id = ShipKeyFromId(which, key) ? ShipIdOf(key) : which;
+            o.ships.erase(std::remove(o.ships.begin(), o.ships.end(), id), o.ships.end());
+        }
+        for (int id : a.bundle.structures)
+            o.structures.erase(std::remove(o.structures.begin(), o.structures.end(), id),
+                               o.structures.end());
         changed(*p);
         return;
     }
