@@ -122,7 +122,7 @@ def money_of(observation):
 
 
 def free_hold(observation):
-    m = re.search(r"cargo (\d+)/(\d+)", observation)
+    m = re.search(r"Hold (\d+) / (\d+) m3", observation)
     return int(m.group(2)) - int(m.group(1)) if m else 0
 
 
