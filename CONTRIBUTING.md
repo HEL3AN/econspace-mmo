@@ -35,7 +35,7 @@ ctest --test-dir build --output-on-failure
 
 Always name a build type. `Debug` (`build/`) is for development and tests; `Release` (`build-release/`) is for playtests, published builds and any performance number, because an unoptimized build is several times slower and points at the wrong costs.
 
-CI builds with warnings as errors (`-DWARNINGS_AS_ERRORS=ON`) and checks formatting with `clang-format --dry-run --Werror`; run `clang-format -i` on the files you touched.
+CI builds with warnings as errors (`-DWARNINGS_AS_ERRORS=ON`) and checks formatting with `clang-format --dry-run --Werror` at a pinned version, **22.1.8** (`pipx install clang-format==22.1.8` or `pip install clang-format==22.1.8`); other versions format differently. Run `clang-format -i` on the files you touched.
 
 See [README.md](README.md) for run instructions and networked play.
 
