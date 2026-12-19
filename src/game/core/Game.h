@@ -643,8 +643,8 @@ private:
     // Combat (damage/cooldown are server-side; here only the weapon toggle and beam render).
     bool               weaponOn_ = false;
     bool               holdingFire_ = false;  // Space is down: group 1 is on while it is (#619)
-    std::vector<Beam>  beams_;    // weapon beams for the current frame
-    std::vector<Flash> flashes_;  // an impact's moment, for a couple of seconds (#617)
+    std::vector<Beam>  beams_;                // weapon beams for the current frame
+    std::vector<Flash> flashes_;              // an impact's moment, for a couple of seconds (#617)
 
     // UI (#297). Every window, screen and popup is on the desk, which decides which is in
     // front, who the mouse belongs to this frame and what Esc closes. These are their ids;
