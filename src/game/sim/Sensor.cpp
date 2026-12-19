@@ -268,6 +268,11 @@ Picture Scan(std::vector<Render::Item> items, const Render::Item& own, int width
                                         keys[j].kinds.end();
         if (shared && keys[i].types.size() == 1 && !keys[i].untyped)
             w = keys[i].types[0];
+        // A field the world's events made (#617) is not "a belt": its type says what and how
+        // far along ("fresh debris"), and only such a field is given a type.
+        else if (keys[i].kinds.size() == 1 && keys[i].kinds[0] == "belt" &&
+                 keys[i].types.size() == 1 && !keys[i].untyped)
+            w = keys[i].types[0];
         p.legend.push_back({ keys[i].glyph, w });
     }
     // Still the same word for two glyphs -- types nobody could tell apart either: the glyph

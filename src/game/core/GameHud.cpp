@@ -186,6 +186,26 @@ void Game::DrawWorld()
             DrawCircleLines(at.x, at.y, Sim::PLAYER_WEAPON_RANGE, Fade(SKYBLUE, 0.15f));
     }
 
+    // The moment an omen lands (#617 slice 3): a hot disc that swells and fades, soft-edged by
+    // drawing it as a few nested ones. Its size is the field's with a floor in pixels, so it is
+    // seen from across a system as well as from beside it.
+    flashes_.erase(std::remove_if(flashes_.begin(), flashes_.end(),
+                                  [](const Flash& f) { return GetTime() - f.startedAt > 2.5; }),
+                   flashes_.end());
+    for (const Flash& f : flashes_)
+    {
+        const float t = (float)((GetTime() - f.startedAt) / 2.5);
+        const float reach = std::max(f.size * 4.0f, 90.0f / std::max(0.0001f, camera_.zoom));
+        const float fade = (1.0f - t) * (1.0f - t);
+        for (int k = 0; k < 4; k++)
+        {
+            const float r = reach * (0.25f + 0.75f * t) * (1.0f - 0.22f * (float)k);
+            DrawCircleV(f.pos, r,
+                        Fade(k < 2 ? Color{ 255, 170, 90, 255 } : Color{ 255, 240, 200, 255 },
+                             0.22f * fade));
+        }
+    }
+
     // Weapon beams for this frame: thinner and fainter as the shot hit worse (#619 slice 2).
     for (const Beam& b : beams_)
         DrawLineEx(b.a, b.b, 1.0f + 1.5f * b.quality, Fade(b.color, 0.35f + 0.65f * b.quality));
@@ -837,8 +857,15 @@ void Game::DrawTargetContent(const Ui::Frame& f)
             else if (e->kind == Proto::EntityKind::Field && e->ore >= 0)
             {
                 L.Field("Ore", ResourceName(ResourceType::FromIndex(e->ore)), t.colors.text);
+                // Where a field the world's events made is in its life (#617): an omen is a
+                // body falling in with nothing yet to mine, and it ends at a moment.
+                if (!e->phase.empty())
+                    L.Field("Stage",
+                            e->phase == "arriving" ? std::string("incoming, not yet landed")
+                                                   : e->phase,
+                            e->phase == "arriving" ? t.colors.warn : t.colors.text);
                 // What is left (#348): mined by everyone, growing back slowly.
-                if (e->oreMax > 0)
+                if (e->oreMax > 0 && e->phase != "arriving")
                 {
                     // A field with a life holds less as it ages (#617): of what it can hold now.
                     const int   cap = e->oreCap >= 0 ? std::min(e->oreCap, e->oreMax) : e->oreMax;
@@ -848,7 +875,8 @@ void Game::DrawTargetContent(const Ui::Frame& f)
                     L.Bar(Clamp(left, 0.0f, 1.0f), left > 0.3f ? t.colors.good : t.colors.warn);
                 }
                 const auto lay = layout_.byId.find(e->id);
-                if (lay != layout_.byId.end() && lay->second.expiresAt > 0.0)
+                if (lay != layout_.byId.end() && lay->second.expiresAt > 0.0 &&
+                    e->phase != "arriving")
                 {
                     const double gone =
                         std::max(0.0, lay->second.expiresAt - worldClock_.Now(GetTime()));
@@ -1695,7 +1723,9 @@ void Game::DrawSensorScreen()
     for (const auto& e : clientWorld_)
     {
         scene.push_back(e->Describe());
-        if (e->GetArchetype() != nullptr)
+        // A belt reads as a belt; a field with a life says what it is in its legend (#617).
+        if (e->GetArchetype() != nullptr &&
+            (e->GetKind() != EntityKind::Field || !e->GetArchetype()->phase.empty()))
             typeNames[e->GetId()] = e->GetArchetype()->name;
     }
     Render::Item own = playerShip_->Describe();

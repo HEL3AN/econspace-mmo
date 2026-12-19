@@ -239,6 +239,9 @@ struct Scan
 {
     double seconds = 10.0;
     double power = 1.0;
+    // How much of a field's signature a pilot has resolved when it shows what it is made of
+    // (#617): the kind of matter comes before the rest, as a signature's type does in EVE.
+    double matterFrom = 0.5;
 };
 
 // What the generator sizes a region's belts for (#584): the end demand of its stations and
@@ -288,6 +291,9 @@ struct Events
     double nearWeight = 2.0;
     // Units an hour a frontier region adds to its bank, by ore id.
     std::map<std::string, double> frontierFlow;
+    // What a field's ore is called when a scan resolves it (slice 3): the first word whose
+    // `upTo` the ore is under, in order; the last takes the rest. Never the number itself.
+    std::vector<std::pair<double, std::string>> richness;
 };
 
 // The police's answer to a crime (#431 slice 9): always real ships, never an invincible

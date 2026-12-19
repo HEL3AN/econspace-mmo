@@ -133,7 +133,13 @@
         "publicOre": 400,
         "marketWeight": 3,
         "nearWeight": 2,
-        "frontierFlow": { "Iron": 15, "Ice": 15, "Crystal": 25 }
+        "frontierFlow": { "Iron": 15, "Ice": 15, "Crystal": 25 },
+        "richness": [
+            { "upTo": 250, "word": "thin" },
+            { "upTo": 500, "word": "fair" },
+            { "upTo": 1000, "word": "rich" },
+            { "upTo": 1e12, "word": "very rich" }
+        ]
     },
     "fields": {
         "curve": {
@@ -149,7 +155,8 @@
     },
     "scan": {
         "seconds": 10,
-        "power": 1.0
+        "power": 1.0,
+        "matterFrom": 0.5
     },
     "law": {
         "callSeconds": 60,

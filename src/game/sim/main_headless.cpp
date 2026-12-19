@@ -41,6 +41,8 @@
 #include "core/Faction.h"
 #include "economy/Resource.h"
 #include "entities/AsteroidField.h"
+#include "entities/Planet.h"
+#include "core/Orbits.h"
 #include "entities/Combatant.h"
 #include "entities/Nebula.h"
 #include "entities/NpcShip.h"
@@ -1852,17 +1854,53 @@ static void AdminCommand(Simulation& sim, Host::AccessList& access, const std::s
         // <kind> <system | pilot>`, made as an epoch's are but paid from no bank. `events` lists
         // the kinds.
         std::string kind, where;
-        in >> kind >> where;
+        double      lead = -1.0;  // seconds of omen; the kind's own if not said
+        in >> kind >> where >> lead;
         for (const auto& kv : sim.Sessions())  // a pilot's name: where they are
             if (!where.empty() && kv.second.accountName == where)
                 where = kv.second.systemId;
         Simulation::FieldBirth b;
         std::string            why;
-        if (!sim.BirthFieldNow(kind, where, b, why))
-            Log::Printf("No event: %s. Usage: event <kind> <system | pilot>, kinds:%s\n",
-                        why.c_str(), FieldEvents::Names().c_str());
+        if (!sim.BirthFieldNow(kind, where, b, why, in.fail() ? -1.0 : lead))
+            Log::Printf(
+                "No event: %s. Usage: event <kind> <system | pilot> [omen seconds], kinds:%s\n",
+                why.c_str(), FieldEvents::Names().c_str());
         else
-            Log::Printf("%s in %s: a field for %.1f h.\n", kind.c_str(), where.c_str(), b.hours);
+        {
+            // Where it stands, so a pilot can be sent to watch (the omen is on its way there).
+            std::string at;
+            if (const SystemState* st = sim.SystemById(where))
+                for (const auto& e : st->entities)
+                    if (e->GetKind() == EntityKind::Field &&
+                        static_cast<const AsteroidField&>(*e).HasLife() &&
+                        static_cast<const AsteroidField&>(*e).BornAt() == b.t0)
+                    {
+                        char buf[96];
+                        std::snprintf(buf, sizeof(buf), " at %.0f %.0f", e->GetPosition().x,
+                                      e->GetPosition().y);
+                        at = buf;
+                        // ...and where it comes to rest, for a satellite that is falling in.
+                        if (e->GetOrbit() && e->GetOrbit()->arriveAt > 0.0)
+                        {
+                            int n = 0;
+                            for (const auto& p : st->entities)
+                                if (p->GetKind() == EntityKind::Planet &&
+                                    n++ == e->GetOrbit()->planet)
+                                {
+                                    Orbit landed = *e->GetOrbit();
+                                    landed.arriveAt = 0.0;
+                                    const Vector2 land = Orbits::SatellitePosition(
+                                        landed, static_cast<const Planet&>(*p).PositionAt(b.t0),
+                                        b.t0);
+                                    std::snprintf(buf, sizeof(buf), ", lands at %.0f %.0f", land.x,
+                                                  land.y);
+                                    at += buf;
+                                }
+                        }
+                    }
+            Log::Printf("%s in %s%s: a field for %.1f h.\n", kind.c_str(), where.c_str(),
+                        at.c_str(), b.hours);
+        }
     }
     else if (verb == "drift")
     {
@@ -1983,7 +2021,8 @@ static void AdminCommand(Simulation& sim, Host::AccessList& access, const std::s
                     "tide | open [region] (a mouth now, from the region named or the one "
                     "nearest to breaking) | hole <system> [<to>] (a roaming hole now) | holes | "
                     "field <system | pilot> <ore> <amount> <hours> [size] (a field with a life) | "
-                    "event <kind> <system | pilot> (one of the world's own events now) | "
+                    "event <kind> <system | pilot> [omen seconds] (one of the world's own events, "
+                    "its omen first) | "
                     "drift <region> (into the archive now) | pause | resume "
                     "(growth) | destroy <name> (their ship is lost) | allow <name> | deny <name> | "
                     "ban <name> [reason] | unban <name> | "

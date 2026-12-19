@@ -92,6 +92,7 @@ void Game::ApplyLayout(const Proto::SystemLayout& lay)
     selected_ = nullptr;
     nearbyStation_ = nullptr;
     miningBeamField_ = nullptr;
+    flashes_.clear();
     dockedStation_ = nullptr;  // the snapshot re-establishes docking if we are docked
     beams_.clear();
 
@@ -115,6 +116,20 @@ void Game::ApplyLayoutDelta(const Proto::LayoutDelta& d)
         touched.insert(el.id);
     for (const Proto::EntityLayout& el : d.added)
         touched.insert(el.id);  // a client that had it from a layout rebuilds it as described
+
+    // An omen that has landed (#617 slice 3): the proxy about to be replaced was arriving, and
+    // what replaces it is not. The moment is a flash where it stood.
+    for (const Proto::EntityLayout& el : d.changed)
+    {
+        if (el.kind != Proto::EntityKind::Field)
+            continue;
+        const Entity*    old = FindEntityById(el.id);
+        const Archetype* now = Archetypes::Find(el.archetype);
+        if (old != nullptr && old->GetArchetype() != nullptr && now != nullptr &&
+            old->GetArchetype()->phase == "arriving" && !now->phase.empty() &&
+            now->phase != "arriving")
+            flashes_.push_back({ old->GetPosition(), el.size, GetTime() });
+    }
 
     // Held by id across the rebuild: a wreck searched by somebody else is no reason to lose
     // the target you were flying to.
@@ -663,6 +678,35 @@ void Game::ReconcileClientWorld()
                 static_cast<NpcShip*>(e.get())->SetHeading(pose.heading);
             else if (e->GetKind() == EntityKind::PlayerShip)
                 static_cast<Ship*>(e.get())->SetHeading(pose.heading);  // other players turn too
+        }
+        // The debris of an impact lies along the orbit it is on (#617 slice 3): its arc is
+        // turned to run across the line from the nearest planet, as that planet's satellite
+        // does. Nothing about this is sent; both ends know where the planet is.
+        for (auto& e : clientWorld_)
+        {
+            if (e->GetKind() != EntityKind::Field || e->GetArchetype() == nullptr ||
+                e->GetArchetype()->phase.empty())
+                continue;
+            const Entity* nearest = nullptr;
+            float         best = 0.0f;
+            for (const auto& p : clientWorld_)
+            {
+                if (p->GetKind() != EntityKind::Planet)
+                    continue;
+                const float dx = p->GetPosition().x - e->GetPosition().x;
+                const float dy = p->GetPosition().y - e->GetPosition().y;
+                const float d = dx * dx + dy * dy;
+                if (nearest == nullptr || d < best)
+                {
+                    nearest = p.get();
+                    best = d;
+                }
+            }
+            if (nearest != nullptr)
+                static_cast<AsteroidField*>(e.get())->SetHeading(
+                    std::atan2(e->GetPosition().y - nearest->GetPosition().y,
+                               e->GetPosition().x - nearest->GetPosition().x) -
+                    1.5707963f);
         }
     }
 

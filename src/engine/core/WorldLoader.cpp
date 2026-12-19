@@ -407,15 +407,25 @@ static void ApplyOrbit(Entity& e, const json& o)
     orbit.radius = j["radius"].get<float>();
     orbit.speed = j.value("speed", 0.0f);
     orbit.phase = j.value("phase", 0.0f);
+    orbit.arriveAt = j.value("arriveAt", 0.0);
+    orbit.fallSecs = j.value("fallSecs", 0.0);
+    orbit.fallFrom = j.value("fallFrom", 0.0f);
     e.SetOrbit(orbit);
 }
 
 static json OrbitJson(const Orbit& orbit)
 {
-    return { { "planet", orbit.planet },
-             { "radius", orbit.radius },
-             { "speed", orbit.speed },
-             { "phase", orbit.phase } };
+    json o = { { "planet", orbit.planet },
+               { "radius", orbit.radius },
+               { "speed", orbit.speed },
+               { "phase", orbit.phase } };
+    if (orbit.arriveAt > 0.0)  // a body falling in (#617)
+    {
+        o["arriveAt"] = orbit.arriveAt;
+        o["fallSecs"] = orbit.fallSecs;
+        o["fallFrom"] = orbit.fallFrom;
+    }
+    return o;
 }
 
 static Vector2 PosOf(const json& o)

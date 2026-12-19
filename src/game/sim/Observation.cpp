@@ -177,7 +177,14 @@ std::string Line(const Seen& s, const Proto::PlayerView& p,
     if (e.kind == Proto::EntityKind::Field && e.ore >= 0)
     {
         extra = "  " + ResourceName(ResourceType::FromIndex(e.ore));
-        if (e.oreMax > 0)  // what is left of it (#348), and of what it can hold now (#617)
+        // A field the world's events made (#617): where it is in its life. An omen has nothing
+        // to mine yet; it is a body falling in, and the moment comes when it arrives.
+        if (e.phase == "arriving")
+            extra += "  incoming: nothing to mine until it arrives";
+        else if (!e.phase.empty())
+            extra += "  " + e.phase;
+        if (e.oreMax > 0 &&
+            e.phase != "arriving")  // what is left of it (#348), and of what it can hold now (#617)
             extra += e.oreCap >= 0 && e.oreCap < e.oreMax
                          ? Fmt(" %d/%d left (holds %d now)", e.oreLeft, e.oreMax, e.oreCap)
                          : Fmt(" %d/%d left", e.oreLeft, e.oreMax);

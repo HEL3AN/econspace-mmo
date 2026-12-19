@@ -128,6 +128,11 @@ struct Archetype
     // that is not one. Its shape is then the design's, made when the archetype is loaded,
     // and an archetype that names a design writes no shape of its own.
     std::string design;
+    // A field with a life (#617): which stretch of it this look is for -- "arriving", "fresh",
+    // "mature" or "scattered". events.json names an archetype for each, and the field is
+    // given the next one at each boundary; a client reads the same word to say where the field
+    // is in its life. Empty for anything else.
+    std::string phase;
     // What that design can do, derived once when the archetype is loaded (#279 step 4): an
     // NPC flying it takes its speed, hull and guns from here.
     Ships::Stats ship;

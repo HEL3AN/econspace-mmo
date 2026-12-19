@@ -18,6 +18,13 @@ struct Orbit
     float radius = 0.0f;  // from the planet's centre
     float speed = 0.0f;   // along the circle, units per second, as a planet's orbitSpeed
     float phase = 0.0f;   // radians at world time zero
+    // A body still falling in (#617): until `arriveAt` it is `fallFrom` units further out than
+    // `radius`, nearer by the square of the time left over `fallSecs`, on the line the orbit
+    // will have it on at that instant -- so the omen of an impact is f(time) like the rest and
+    // meets the orbit with no jump. 0: it was always in orbit.
+    double arriveAt = 0.0;
+    double fallSecs = 0.0;
+    float  fallFrom = 0.0f;
 };
 
 // Base class for everything that exists in space and knows how to draw itself:

@@ -17,6 +17,7 @@
 #include "sim/WorldRules.h"
 
 #include "core/Archetype.h"
+#include "entities/AsteroidField.h"
 #include "entities/JumpGate.h"
 #include "entities/Ship.h"
 #include "entities/Structure.h"
@@ -36,6 +37,31 @@ std::string KindName(const Entity& e)
         if (const Archetype* b = Archetypes::Find(static_cast<const Structure&>(e).GetBuilds()))
             name = b->name;
     return name;
+}
+
+// A field is seen through the scan as what it is made of, then as what it is (#617 slice 3): its
+// matter once a pass has enough of it, and -- resolved -- how far along its life it is and how rich
+// it is, in the words of world_rules.json events.richness. Never how much.
+void DescribeFind(const AsteroidField& f, bool resolved, Proto::SignatureView& g)
+{
+    g.matter = ResourceName(f.GetResource());
+    if (!resolved)
+        return;
+    if (!f.GetName().empty())
+    {
+        g.kind = f.GetName();
+        for (char& c : g.kind)
+            c = (char)std::tolower((unsigned char)c);
+    }
+    if (f.GetArchetype() != nullptr)
+        g.phase = f.GetArchetype()->phase;
+    const WorldRules::Events& r = WorldRules::EventRules();
+    for (const auto& w : r.richness)
+    {
+        g.richness = w.second;
+        if ((double)f.GetOreMax() < w.first)
+            break;
+    }
 }
 }  // namespace
 
@@ -270,6 +296,8 @@ Proto::ScanView Simulation::ScanViewOf(const ClientSession& s) const
                 for (char& c : g.kind)
                     c = (char)std::tolower((unsigned char)c);
             }
+            if (e->GetKind() == EntityKind::Field)
+                DescribeFind(*static_cast<const AsteroidField*>(e.get()), true, g);
         }
         else
         {
@@ -278,6 +306,10 @@ Proto::ScanView Simulation::ScanViewOf(const ClientSession& s) const
             if (p == s.scanProgress.end())
                 continue;
             g.progress = p->second;
+            // The kind of matter comes first: enough of a pass is on it to say what it is made of.
+            if (e->GetKind() == EntityKind::Field &&
+                g.progress >= WorldRules::ScanRules().matterFrom)
+                DescribeFind(*static_cast<const AsteroidField*>(e.get()), false, g);
         }
         v.sigs.push_back(std::move(g));
     }

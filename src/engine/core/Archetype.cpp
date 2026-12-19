@@ -109,7 +109,7 @@ bool ParseArchetype(const json& j, Archetype& a, std::string& err)
     if (!OnlyKnownKeys(j,
                        { "id", "name", "kind", "glyph", "sprite", "layer", "style", "material",
                          "livery", "shape", "design", "light", "color", "size", "world",
-                         "components" },
+                         "components", "phase" },
                        err))
     {
         err = "archetype '" + a.id + "': " + err;
@@ -121,6 +121,19 @@ bool ParseArchetype(const json& j, Archetype& a, std::string& err)
     {
         err = "archetype '" + a.id + "' has an unknown kind";
         return false;
+    }
+    if (j.contains("phase"))
+    {
+        const std::string phase = j["phase"].is_string() ? j["phase"].get<std::string>() : "";
+        if (a.kind != EntityKind::Field ||
+            (phase != "arriving" && phase != "fresh" && phase != "mature" && phase != "scattered"))
+        {
+            err = "archetype '" + a.id +
+                  "': phase is arriving, fresh, mature or scattered, and "
+                  "only a field has one";
+            return false;
+        }
+        a.phase = phase;
     }
 
     a.visual.glyph = j.value("glyph", std::string("?"));

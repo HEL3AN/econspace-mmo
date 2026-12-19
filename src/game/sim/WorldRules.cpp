@@ -309,9 +309,11 @@ bool Load(const std::string& path)
         return false;
     }
     Scan sc;
-    if (j.contains("scan") &&
-        !ReadSection(j["scan"], path + ": scan",
-                     { { "seconds", &sc.seconds }, { "power", &sc.power } }, {}, {}, g_error))
+    if (j.contains("scan") && !ReadSection(j["scan"], path + ": scan",
+                                           { { "seconds", &sc.seconds },
+                                             { "power", &sc.power },
+                                             { "matterFrom", &sc.matterFrom } },
+                                           {}, {}, g_error))
         return false;
     if (sc.seconds <= 0.0 || sc.power <= 0.0)
     {
@@ -373,6 +375,29 @@ bool Load(const std::string& path)
     if (j.contains("events"))
     {
         nlohmann::json section = j["events"];
+        if (section.is_object() && section.contains("richness"))
+        {
+            const nlohmann::json& words = section["richness"];
+            double                last = 0.0;
+            if (!words.is_array() || words.empty())
+            {
+                g_error = path + ": events: richness is a list of { upTo, word }";
+                return false;
+            }
+            for (const nlohmann::json& w : words)
+            {
+                if (!w.is_object() || !w.contains("upTo") || !w["upTo"].is_number() ||
+                    !w.contains("word") || !w["word"].is_string() ||
+                    w["upTo"].get<double>() <= last)
+                {
+                    g_error = path + ": events: richness is a list of { upTo, word }, upTo rising";
+                    return false;
+                }
+                last = w["upTo"].get<double>();
+                eventRules.richness.emplace_back(last, w["word"].get<std::string>());
+            }
+            section.erase("richness");
+        }
         if (section.is_object() && section.contains("frontierFlow"))
         {
             const nlohmann::json& flow = section["frontierFlow"];

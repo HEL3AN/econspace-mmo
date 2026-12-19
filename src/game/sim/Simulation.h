@@ -420,8 +420,14 @@ public:
     bool BirthField(const FieldBirth& b);
     // An admin's: the event `kind` in `systemId` now, from no bank. `out` is the birth made; false
     // with `why` when the kind or the system is not there or the system has no place for it.
+    // `leadSeconds` is how long its omen runs before it happens (the kind's own when negative).
     bool BirthFieldNow(const std::string& kind, const std::string& systemId, FieldBirth& out,
-                       std::string& why);
+                       std::string& why, double leadSeconds = -1.0);
+    // Gives a field with a life the look its stretch of life has (#617, slice 3): the omen is
+    // swapped for the debris at the moment, the fresh look for the mature one as it spreads. A
+    // change of look is a change of the static, told to every client with a delta. The moment
+    // itself -- the news and the journal -- is told here too, when the omen ends.
+    void SyncFieldLook(const std::string& systemId, AsteroidField& f);
     // The links this pilot knows through roaming holes, each with its tail (kind "hole").
     std::vector<WorldLoader::SystemLink> HoleLinksOf(const ClientSession& s) const;
     // The galaxy index as this pilot knows it (#144, #431): the public charts, their own and
@@ -2626,11 +2632,13 @@ private:
     void                                         StepFields();
     void                                         DecideField(int slot, FieldRegion& fr, int epoch);
     void                                         BirthFields();
-    bool                                         IsCentreSlot(int slot) const;
-    std::array<double, 3>                        RegionOreNeed(int slot) const;
-    std::array<double, 3>                        FieldFlow(int slot) const;
-    void                                         SaveFields(nlohmann::json& j) const;
-    void                                         LoadFields(const nlohmann::json& j);
+    void                  TellMoment(const std::string& kindId, const std::string& systemId,
+                                     const std::string& planet);
+    bool                  IsCentreSlot(int slot) const;
+    std::array<double, 3> RegionOreNeed(int slot) const;
+    std::array<double, 3> FieldFlow(int slot) const;
+    void                  SaveFields(nlohmann::json& j) const;
+    void                  LoadFields(const nlohmann::json& j);
     // Roaming holes (S9): what the epochs decided, the last epoch decided, and which
     // signatures somebody has already been credited with finding (#346).
     std::vector<RoamingHole> holes_;

@@ -27,9 +27,14 @@ struct Kind
     // it in radians a second.
     double      orbitRadius = 0.0, orbitSpeed = 0.0;
     std::string field;  // what the field is called
-    // Large ones are seen by everyone; small ones are a signature, found by a scan (#346).
-    std::string publicArchetype, signatureArchetype;
-    std::string line;  // for the news: {planet} and {system}
+    // Its omen (slice 3): a body placed `omenMinutes` before the event, which falls in from
+    // `omenDistance` orbit radii further out; 0 minutes -- it happens with no warning.
+    double omenMinutes = 0.0, omenDistance = 0.0;
+    // What it looks like at each stretch of its life, by phase (arriving, fresh, mature,
+    // scattered): archetype ids. Large ones are seen by everyone; small ones are a signature,
+    // found by a scan (#346), so each look has a quiet twin with the `signature` component.
+    std::map<std::string, std::string> publicLooks, signatureLooks;
+    std::string                        line;  // for the news: {planet} and {system}
 };
 
 // Reads the file after the archetypes, which it is checked against. False, with Error(), and
@@ -38,6 +43,11 @@ bool                     Load(const std::string& path);
 const std::string&       Error();
 const std::vector<Kind>& Kinds();
 const Kind*              Find(const std::string& id);
+// The archetype a kind's field wears in `phase`; empty if the kind has none for it.
+const std::string& LookOf(const Kind& k, bool signature, const std::string& phase);
+// The kind that owns an archetype among its looks, and whether it is the quiet twin; null for
+// an archetype no kind names. How a field in the middle of its life finds its next look.
+const Kind* KindOfLook(const std::string& archetype, bool* signature = nullptr);
 // Their ids, each after a space, for a message.
 std::string Names();
 // What the file hashed to, so a world can say which events it was made with.
