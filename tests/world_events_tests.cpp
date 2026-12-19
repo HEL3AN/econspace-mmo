@@ -21,6 +21,7 @@
 #include "entities/ShipType.h"
 #include "sim/ClientSession.h"
 #include "sim/EventKinds.h"
+#include "sim/Overview.h"
 #include "sim/Simulation.h"
 #include "sim/WorldRules.h"
 #include "temp_dir.h"
@@ -480,4 +481,206 @@ TEST_CASE("a field mid-life keeps the look of its stretch across a save (#617 sl
                 fresh++;
     CHECK(fresh >= 1);
     CHECK(mature > 0.0);
+}
+
+namespace
+{
+// The first system with a star, where a comet can fall past it.
+std::string SystemWithStar(const Simulation& sim)
+{
+    for (const auto& kv : sim.Systems())
+        for (const auto& e : kv.second.entities)
+            if (e->GetKind() == EntityKind::Star)
+                return kv.first;
+    return std::string();
+}
+
+AsteroidField* LivedField(Simulation& sim, const std::string& system, double t0)
+{
+    for (const auto& e : sim.SystemById(system)->entities)
+        if (e->GetKind() == EntityKind::Field && static_cast<AsteroidField&>(*e).HasLife() &&
+            static_cast<AsteroidField&>(*e).BornAt() == t0)
+            return static_cast<AsteroidField*>(e.get());
+    return nullptr;
+}
+}  // namespace
+
+TEST_CASE("a comet crosses the system on a line the clock decides, and leaves (#617 slice 4)")
+{
+    LoadData();
+    Simulation sim;
+    MakeWorld(sim, 13);
+    Run(sim, 4.0);
+    const std::string system = SystemWithStar(sim);
+    REQUIRE_FALSE(system.empty());
+    ClientSession& pilot =
+        sim.CreateSession(system, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+    Simulation::FieldBirth b;
+    std::string            why;
+    REQUIRE(sim.BirthFieldNow("comet", system, b, why, 120.0, 0.05));  // a pass of three minutes
+    AsteroidField* field = LivedField(sim, system, b.t0);
+    REQUIRE(field != nullptr);
+    REQUIRE(field->GetTrack().has_value());
+    const int   id = field->GetId();
+    const Track track = *field->GetTrack();
+    // Named after its cause and its place, the first free letter after it (#647's rule).
+    CHECK(field->GetName() == sim.SystemName(system) + " comet A");
+    Simulation::FieldBirth b2;
+    REQUIRE(sim.BirthFieldNow("comet", system, b2, why, 120.0, 0.05));
+    CHECK(LivedField(sim, system, b2.t0)->GetName() == sim.SystemName(system) + " comet B");
+    CHECK(Overview::ArrivesIn(240.0) == "4 min");
+    CHECK(Overview::ArrivesIn(45.0) == "45 s");
+    CHECK(Overview::ArrivesIn(4200.0) == "1 h 10 min");
+    CHECK(std::string(field->PhaseAt(sim.Time())) == "arriving");
+    CHECK(field->GetArchetype()->facing == "star");
+
+    // It starts at the edge: `reach` of the system's radius from the star, give or take, and
+    // is nowhere near the star at the omen and again at the end.
+    Vector2 star{ 0.0f, 0.0f };
+    for (const auto& e : sim.SystemById(system)->entities)
+        if (e->GetKind() == EntityKind::Star)
+            star = e->GetPosition();
+    auto fromStar = [&](double t)
+    {
+        const Vector2 p = Orbits::TrackPosition(track, t);
+        return std::hypot(p.x - star.x, p.y - star.y);
+    };
+    const double reach = FieldEvents::Find("comet")->reach * 1000000.0;
+    CHECK(fromStar(sim.Time()) == doctest::Approx(reach).epsilon(0.01));
+    CHECK(fromStar(b.t0 + b.hours * 3600.0) == doctest::Approx(reach).epsilon(0.01));
+    CHECK(fromStar(0.5 * (sim.Time() + b.t0 + b.hours * 3600.0)) < 0.4 * reach);
+
+    // Where it is is the clock's: the same however the time was run, and the field is where
+    // its line says at every point of the pass.
+    for (int i = 0; i < 4; i++)
+    {
+        Run(sim, 30.0);
+        const Vector2 want = Orbits::TrackPosition(track, sim.Time());
+        const Vector2 at = field->GetPosition();
+        CHECK(at.x == doctest::Approx(want.x).epsilon(1e-4));
+        CHECK(at.y == doctest::Approx(want.y).epsilon(1e-4));
+    }
+    // Its moment: omen over, fresh, the news told; and a pilot's snapshot carries it moving.
+    bool told = false;
+    for (const Ev::Event& e : pilot.journal)
+        told = told || e.text.find("A comet has fallen past the star") != std::string::npos;
+    CHECK(told);
+    CHECK(std::string(field->PhaseAt(sim.Time())) == "fresh");
+    CHECK(field->GetArchetype()->phase == "fresh");
+    CHECK(field->HasOre());
+    // It is gone at the end of its time, in no system's way after.
+    Run(sim, field->EndsAt() - sim.Time() + 4.0);
+    bool there = false;
+    for (const auto& e : sim.SystemById(system)->entities)
+        there = there || e->GetId() == id;
+    CHECK_FALSE(there);
+}
+
+TEST_CASE("a comet is in a pilot's snapshot while it crosses, and survives a save (#617 slice 4)")
+{
+    LoadData();
+    TempDir                 dir;
+    const std::string       seal = dir.MakeDir("regions");
+    const std::string       path = dir.Path("world.json");
+    Simulation::WorldHeader h;
+    std::string             system;
+    Track                   track;
+    {
+        Simulation sim;
+        MakeWorld(sim, 17, seal);
+        system = SystemWithStar(sim);
+        REQUIRE_FALSE(system.empty());
+        ClientSession& s =
+            sim.CreateSession(system, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+        Simulation::FieldBirth b;
+        std::string            why;
+        REQUIRE(sim.BirthFieldNow("comet", system, b, why, 10.0));
+        AsteroidField* f = LivedField(sim, system, b.t0);
+        REQUIRE(f != nullptr);
+        track = *f->GetTrack();
+        const int id = f->GetId();
+        Run(sim, 30.0);
+        bool inSnapshot = false;
+        // (a small one is a signature: hidden from this pilot until a scan finds it)
+        for (const Proto::EntitySnapshot& e : sim.BuildSnapshot(s, system).entities)
+            inSnapshot = inSnapshot || e.id == id;
+        CHECK((inSnapshot || f->GetArchetype()->Has(Component::Signature)));
+        REQUIRE(sim.SaveWorld(path));
+        REQUIRE(Simulation::ReadWorldHeader(path, h));
+    }
+    Simulation again;
+    again.SetSealDir(seal);
+    REQUIRE(again.OpenGalaxy(Params(17), DATA, h.log));
+    REQUIRE(again.LoadWorld(path) == Save::Result::Ok);
+    again.MaterializeAllSystems(DATA + "systems/");
+    int comets = 0;
+    for (const auto& e : again.SystemById(system)->entities)
+        if (e->GetKind() == EntityKind::Field && e->GetTrack().has_value() &&
+            static_cast<AsteroidField&>(*e).HasLife())
+        {
+            comets++;
+            CHECK(e->GetTrack()->vel.x == doctest::Approx(track.vel.x));
+            CHECK(e->GetTrack()->vel.y == doctest::Approx(track.vel.y));
+            CHECK(e->GetTrack()->at == doctest::Approx(track.at));
+            // Placed by the clock the world was loaded at, not where it was saved.
+            const Vector2 want = Orbits::TrackPosition(*e->GetTrack(), again.Time());
+            CHECK(e->GetPosition().x == doctest::Approx(want.x).epsilon(1e-4));
+        }
+    CHECK(comets == 1);
+}
+
+TEST_CASE("a vent wakes on a planet of ice and puffs in cycles; the new kinds read strictly "
+          "(#617 slice 4)")
+{
+    LoadData();
+    const FieldEvents::Kind* vent = FieldEvents::Find("vent");
+    REQUIRE(vent != nullptr);
+    CHECK(vent->needs == "ice");
+    CHECK(vent->curve.period > 0.0);
+    const TempDir tmp;
+    auto          write = [&](const std::string& text)
+    {
+        const std::string path = tmp.Path("events.json");
+        std::ofstream(path) << text;
+        return path;
+    };
+    // A comet that crosses the system says how; a vent says where it sits and how it puffs.
+    CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"star","ores":{"Ice":1},
+        "archetypes":{"public":{"fresh":"field.comet.fresh","mature":"field.comet.mature",
+        "scattered":"field.comet.scattered"}}}]})")));
+    CHECK(FieldEvents::Error().find("track") != std::string::npos);
+    CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"ice","ores":{"Ice":1},
+        "archetypes":{"public":{"fresh":"field.vent"}}}]})")));
+    CHECK(FieldEvents::Error().find("vent") != std::string::npos);
+    CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"star","ores":{"Ice":1},
+        "track":{"perihelion":[0.2,0.3],"reach":0.9,"lenght":3},
+        "archetypes":{"public":{"fresh":"field.comet.fresh"}}}]})")));
+    CHECK(FieldEvents::Error().find("lenght") != std::string::npos);
+    LoadData();  // the real file again, for the cases that follow
+
+    // On a world that has a planet of ice, a vent is a satellite that stays on its limb and
+    // is one look all through its life.
+    Simulation sim;
+    MakeWorld(sim, 13);
+    Run(sim, 4.0);
+    std::string system;
+    for (const auto& kv : sim.Systems())
+        for (const auto& e : kv.second.entities)
+            if (system.empty() && e->GetKind() == EntityKind::Planet &&
+                static_cast<const Planet&>(*e).GetPlanetType() == PlanetType::Ice)
+                system = kv.first;
+    if (system.empty())
+        return;  // this seed has no ice world; the vent is covered by the cycle test of a field
+    Simulation::FieldBirth b;
+    std::string            why;
+    REQUIRE(sim.BirthFieldNow("vent", system, b, why, 0.0));
+    AsteroidField* f = LivedField(sim, system, b.t0);
+    REQUIRE(f != nullptr);
+    CHECK(f->Periodic());
+    REQUIRE(f->GetOrbit().has_value());
+    CHECK(f->GetOrbit()->speed == 0.0f);
+    CHECK(f->GetArchetype()->id.rfind("field.vent", 0) == 0);
+    Run(sim, 5.0 * 3600.0);  // five puffs later it is the same look, and still there
+    CHECK(f->GetArchetype()->id.rfind("field.vent", 0) == 0);
+    CHECK(std::string(f->PhaseAt(sim.Time())) == "fresh");
 }

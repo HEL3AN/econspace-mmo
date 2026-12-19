@@ -861,8 +861,11 @@ void Game::DrawTargetContent(const Ui::Frame& f)
                 // body falling in with nothing yet to mine, and it ends at a moment.
                 if (!e->phase.empty())
                     L.Field("Stage",
-                            e->phase == "arriving" ? std::string("incoming, not yet landed")
-                                                   : e->phase,
+                            e->phase == "arriving"
+                                ? (e->arrivesIn > 0.0
+                                       ? "incoming, arrives in " + Overview::ArrivesIn(e->arrivesIn)
+                                       : std::string("incoming, not yet landed"))
+                                : (e->stage.empty() ? e->phase : e->stage),
                             e->phase == "arriving" ? t.colors.warn : t.colors.text);
                 // What is left (#348): mined by everyone, growing back slowly.
                 if (e->oreMax > 0 && e->phase != "arriving")

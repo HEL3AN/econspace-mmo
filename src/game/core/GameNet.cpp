@@ -679,19 +679,21 @@ void Game::ReconcileClientWorld()
             else if (e->GetKind() == EntityKind::PlayerShip)
                 static_cast<Ship*>(e.get())->SetHeading(pose.heading);  // other players turn too
         }
-        // The debris of an impact lies along the orbit it is on (#617 slice 3): its arc is
-        // turned to run across the line from the nearest planet, as that planet's satellite
-        // does. Nothing about this is sent; both ends know where the planet is.
+        // What a field's composition lies along (#617 slice 3, 4): an impact's debris runs along
+        // the orbit it is on, across the line from the nearest planet; a comet's tail points
+        // away from the nearest star, the light it is made to stream from. Nothing about this
+        // is sent; both ends know where the bodies are.
         for (auto& e : clientWorld_)
         {
             if (e->GetKind() != EntityKind::Field || e->GetArchetype() == nullptr ||
                 e->GetArchetype()->phase.empty())
                 continue;
+            const bool    star = e->GetArchetype()->facing == "star";
             const Entity* nearest = nullptr;
             float         best = 0.0f;
             for (const auto& p : clientWorld_)
             {
-                if (p->GetKind() != EntityKind::Planet)
+                if (p->GetKind() != (star ? EntityKind::Star : EntityKind::Planet))
                     continue;
                 const float dx = p->GetPosition().x - e->GetPosition().x;
                 const float dy = p->GetPosition().y - e->GetPosition().y;
@@ -702,11 +704,14 @@ void Game::ReconcileClientWorld()
                     best = d;
                 }
             }
-            if (nearest != nullptr)
-                static_cast<AsteroidField*>(e.get())->SetHeading(
-                    std::atan2(e->GetPosition().y - nearest->GetPosition().y,
-                               e->GetPosition().x - nearest->GetPosition().x) -
-                    1.5707963f);
+            if (nearest == nullptr)
+                continue;
+            const float toward = std::atan2(nearest->GetPosition().y - e->GetPosition().y,
+                                            nearest->GetPosition().x - e->GetPosition().x);
+            // A comet's head looks at the star (+x), so its tail trails away; an arc lies across
+            // the line to its planet.
+            static_cast<AsteroidField*>(e.get())->SetHeading(
+                star ? toward : toward + 3.1415927f - 1.5707963f);
         }
     }
 

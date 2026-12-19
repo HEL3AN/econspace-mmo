@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 
 namespace Overview
 {
@@ -123,10 +124,11 @@ std::vector<Row> Build(const std::vector<Proto::EntitySnapshot>& entities, Vecto
         // omen is "incoming", and what has landed is "Iron, fresh".
         if (e.kind == Proto::EntityKind::Field && !e.phase.empty())
             r.kind = e.phase == "arriving"
-                         ? std::string("incoming")
+                         ? (e.arrivesIn > 0.0 ? "arrives in " + ArrivesIn(e.arrivesIn)
+                                              : std::string("incoming"))
                          : (e.ore >= 0 ? Lower(ResourceName(ResourceType::FromIndex(e.ore))) + ", "
                                        : std::string()) +
-                               e.phase;
+                               (e.stage.empty() ? e.phase : e.stage);
         r.name = LabelOf(e);
         rows.push_back(r);
     }

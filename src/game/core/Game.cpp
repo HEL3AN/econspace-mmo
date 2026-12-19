@@ -608,6 +608,51 @@ void Game::PlayScriptedClicks()
     for (int f : unlocksAt_)
         if (frameIndex_ == f)
             UnlockSelected();
+    for (int f : selectFieldsAt_)  // --select-field (#617)
+        if (frameIndex_ == f)
+        {
+            Entity* best = nullptr;
+            float   bestD = 0.0f;
+            for (auto& e : clientWorld_)
+            {
+                if (e->GetKind() != EntityKind::Field || e->GetArchetype() == nullptr ||
+                    e->GetArchetype()->phase.empty())
+                    continue;
+                const float d = Vector2Distance(e->GetPosition(), playerShip_->GetPosition());
+                if (best == nullptr || d < bestD)
+                {
+                    best = e.get();
+                    bestD = d;
+                }
+            }
+            if (best != nullptr)
+                selected_ = best;
+        }
+    for (int f : mineFieldsAt_)  // --mine-field (#617)
+        if (frameIndex_ == f)
+        {
+            Entity* best = nullptr;
+            float   bestD = 0.0f;
+            for (auto& e : clientWorld_)
+            {
+                if (e->GetKind() != EntityKind::Field || e->GetArchetype() == nullptr ||
+                    e->GetArchetype()->phase.empty() || e->GetArchetype()->phase == "arriving")
+                    continue;
+                const float d = Vector2Distance(e->GetPosition(), playerShip_->GetPosition());
+                if (best == nullptr || d < bestD)
+                {
+                    best = e.get();
+                    bestD = d;
+                }
+            }
+            if (best != nullptr)
+            {
+                selected_ = best;
+                OrderHold((int)HoldMode::Follow, best->GetId(), 600.0f);
+                if (!snapshot_.player.mining)
+                    cmd_.toggleMining = true;
+            }
+        }
     for (int f : firesAt_)  // --fire: the key F's own steps
         if (frameIndex_ == f)
         {

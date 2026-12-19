@@ -133,6 +133,15 @@ struct Archetype
     // given the next one at each boundary; a client reads the same word to say where the field
     // is in its life. Empty for anything else.
     std::string phase;
+    // What a pilot calls that stretch where "fresh" does not say it ("tail streaming" for a
+    // comet): the overview, the target card, the scan and the agent's `observe` say this word
+    // for the phase when there is one (#617 slice 4).
+    std::string stage;
+    // Which way a field's composition lies (#617 slice 4): "planet" -- across the line from the
+    // nearest planet, as an impact's arc runs along its orbit (the default) -- or "star", with
+    // its +x towards the nearest star, so a comet's tail (-x) points away from the light. Both
+    // ends know where the bodies are, and nothing about it is sent.
+    std::string facing;
     // What that design can do, derived once when the archetype is loaded (#279 step 4): an
     // NPC flying it takes its speed, hull and guns from here.
     Ships::Stats ship;

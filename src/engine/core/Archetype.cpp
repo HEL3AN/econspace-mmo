@@ -109,7 +109,7 @@ bool ParseArchetype(const json& j, Archetype& a, std::string& err)
     if (!OnlyKnownKeys(j,
                        { "id", "name", "kind", "glyph", "sprite", "layer", "style", "material",
                          "livery", "shape", "design", "light", "color", "size", "world",
-                         "components", "phase" },
+                         "components", "phase", "stage", "facing" },
                        err))
     {
         err = "archetype '" + a.id + "': " + err;
@@ -134,6 +134,20 @@ bool ParseArchetype(const json& j, Archetype& a, std::string& err)
             return false;
         }
         a.phase = phase;
+    }
+    if (j.contains("stage") || j.contains("facing"))
+    {
+        const std::string facing = j.value("facing", std::string());
+        if (a.phase.empty() || !j.value("stage", std::string("x")).size() ||
+            (!facing.empty() && facing != "planet" && facing != "star"))
+        {
+            err = "archetype '" + a.id +
+                  "': stage is a word and facing is planet or star, and only a field with a "
+                  "phase has either";
+            return false;
+        }
+        a.stage = j.value("stage", std::string());
+        a.facing = facing;
     }
 
     a.visual.glyph = j.value("glyph", std::string("?"));

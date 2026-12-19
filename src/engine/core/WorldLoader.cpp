@@ -197,7 +197,7 @@ const std::vector<WorldLoader::DocumentList>& WorldLoader::DocumentLists()
           { "name", "size" } },
         { "asteroidFields",
           { "name", "pos", "size", "resource", "ore", "archetype", "orbits", "bornAt", "life",
-            "curve" },
+            "curve", "track" },
           { "name", "size", "resource", "ore" } },
         { "nebulae", { "name", "pos", "radius", "archetype", "orbits" }, { "radius" } },
         { "derelicts",
@@ -413,6 +413,33 @@ static void ApplyOrbit(Entity& e, const json& o)
     e.SetOrbit(orbit);
 }
 
+// A body on a path (#617 slice 4): `"track": { "from": [x, y], "vel": [vx, vy], "at": t }`.
+static void ApplyTrack(Entity& e, const json& o)
+{
+    if (!o.contains("track") || !o["track"].is_object())
+        return;
+    const json& j = o["track"];
+    if (!j.contains("from") || !j["from"].is_array() || j["from"].size() != 2 ||
+        !j.contains("vel") || !j["vel"].is_array() || j["vel"].size() != 2)
+    {
+        TraceLog(LOG_WARNING, "WorldLoader: '%s' has a track without from and vel -- left standing",
+                 o.value("name", std::string("an object")).c_str());
+        return;
+    }
+    Track t;
+    t.from = { j["from"][0].get<float>(), j["from"][1].get<float>() };
+    t.vel = { j["vel"][0].get<float>(), j["vel"][1].get<float>() };
+    t.at = j.value("at", 0.0);
+    e.SetTrack(t);
+}
+
+static json TrackJson(const Track& t)
+{
+    return { { "from", json::array({ t.from.x, t.from.y }) },
+             { "vel", json::array({ t.vel.x, t.vel.y }) },
+             { "at", t.at } };
+}
+
 static json OrbitJson(const Orbit& orbit)
 {
     json o = { { "planet", orbit.planet },
@@ -514,6 +541,7 @@ std::vector<std::unique_ptr<Entity>> WorldLoader::BuildSystem(const json& data)
                                                 ResourceFromString(f["resource"]), (int)f["ore"]));
             ApplyArchetype(*entities.back(), f);
             ApplyOrbit(*entities.back(), f);
+            ApplyTrack(*entities.back(), f);
             // A field with a life (#617): when it was born, how long it lasts, and the curve
             // its cap follows -- fixed at birth, so a rule tuned later leaves it alone.
             if (f.value("life", 0.0) > 0.0)
@@ -527,6 +555,7 @@ std::vector<std::unique_ptr<Entity>> WorldLoader::BuildSystem(const json& data)
                     curve.richEnd = c.value("richEnd", curve.richEnd);
                     curve.thinEnd = c.value("thinEnd", curve.thinEnd);
                     curve.thinTo = c.value("thinTo", curve.thinTo);
+                    curve.period = c.value("period", curve.period);
                 }
                 static_cast<AsteroidField&>(*entities.back())
                     .SetLife(f.value("bornAt", 0.0), f["life"].get<double>(), curve);
@@ -686,6 +715,8 @@ nlohmann::json WorldLoader::DescribeObject(const Entity& e, std::string& array)
                                { "richEnd", c.richEnd },
                                { "thinEnd", c.thinEnd },
                                { "thinTo", c.thinTo } };
+                if (c.period > 0.0)
+                    o["curve"]["period"] = c.period;
             }
             break;
         }
@@ -747,5 +778,7 @@ nlohmann::json WorldLoader::DescribeObject(const Entity& e, std::string& array)
         o["archetype"] = e.GetArchetype()->id;
     if (e.GetOrbit().has_value())
         o["orbits"] = OrbitJson(*e.GetOrbit());
+    if (e.GetTrack().has_value())
+        o["track"] = TrackJson(*e.GetTrack());
     return o;
 }

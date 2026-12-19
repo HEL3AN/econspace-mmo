@@ -14,6 +14,7 @@
 #include "entities/AsteroidField.h"
 #include "entities/ShipType.h"
 #include "sim/ClientSession.h"
+#include "sim/EventKinds.h"
 #include "sim/Protocol.h"
 #include "sim/Simulation.h"
 #include "sim/WorldRules.h"
@@ -213,4 +214,59 @@ TEST_CASE("a full shelf is not mined past its cap (#617)")
         sim.MaintainWorld(2.0f);
     CHECK(FieldIn(st, id)->Taken() <= 5.0);
     CHECK(st.market.Stock(iron) <= st.market.Target(iron) * 10.0 + 1e-6);
+}
+
+TEST_CASE(
+    "a vent puffs in cycles: each is a whole one, and what was taken of the last is forgotten "
+    "(#617 slice 4)")
+{
+    REQUIRE(Goods::Load(DATA + "goods.json"));
+    FieldCurve c;
+    c.bloomEnd = 0.1;
+    c.bloomFrom = 0.2;
+    c.richEnd = 0.45;
+    c.thinEnd = 0.8;
+    c.thinTo = 0.1;
+    c.period = 3.0 * 3600.0;
+    AsteroidField vent(Vector2{ 0.0f, 0.0f }, 500.0f, "Ice Vent", Good::Ice(), 600);
+    vent.SetLife(1000.0, 48.0 * 3600.0, c);
+    REQUIRE(vent.Periodic());
+    CHECK(std::string(vent.PhaseAt(1000.0 + 10.0)) == "fresh");
+    CHECK(std::string(vent.PhaseAt(1000.0 + 20.0 * 3600.0)) == "fresh");  // one look all through
+    CHECK(std::string(vent.PhaseAt(500.0)) == "arriving");
+    // Full in the middle of a puff, thinned towards its end, and a whole one again in the next.
+    const double mid = 1000.0 + 0.3 * c.period;
+    const double late = 1000.0 + 0.75 * c.period;
+    const double next = 1000.0 + 1.3 * c.period;
+    CHECK(vent.CapAt(mid) == doctest::Approx(600.0));
+    CHECK(vent.CapAt(late) < vent.CapAt(mid));
+    CHECK(vent.CapAt(next) == doctest::Approx(600.0));
+    // Mine it dry in one puff: the next is not poorer for it.
+    vent.Age(mid);
+    CHECK(vent.Take(1000.0) == doctest::Approx(600.0));
+    CHECK_FALSE(vent.HasOre());
+    vent.Age(mid + 60.0);
+    CHECK_FALSE(vent.HasOre());  // still the same puff
+    vent.Age(next);
+    CHECK(vent.GetOre() == doctest::Approx(600.0));
+    // Nothing before it began or after it ended.
+    CHECK(vent.CapAt(500.0) == 0.0);
+    CHECK(vent.CapAt(1000.0 + 49.0 * 3600.0) == 0.0);
+}
+
+TEST_CASE("a comet sublimates faster than rock disperses: the same ore, a shorter rich time "
+          "(#617 slice 4)")
+{
+    REQUIRE(Archetypes::Load(DATA + "archetypes.json"));
+    REQUIRE(FieldEvents::Load(DATA + "events.json"));
+    REQUIRE(WorldRules::Load(DATA + "world_rules.json"));
+    const FieldEvents::Kind* comet = FieldEvents::Find("comet");
+    REQUIRE(comet != nullptr);
+    REQUIRE(comet->hasCurve);
+    const FieldCurve rock = WorldRules::FieldRules().curve;
+    // Held full for less of its life, and thinner at every point after it has begun to thin.
+    CHECK(comet->curve.richEnd < rock.richEnd);
+    CHECK(comet->curve.thinEnd < rock.thinEnd);
+    for (double share : { 0.3, 0.4, 0.5, 0.6, 0.7 })
+        CHECK(comet->curve.Cap(share) < rock.Cap(share));
 }

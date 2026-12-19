@@ -14,7 +14,11 @@ namespace Orbits
 // Where a satellite is at `time`, around a planet standing at `planet`.
 Vector2 SatellitePosition(const Orbit& o, Vector2 planet, double time);
 
+// Where a body on a path is at `time` (#617 slice 4).
+Vector2 TrackPosition(const Track& t, double time);
+
 // Planets first, in file order, then everything that orbits one of them. A satellite
-// naming a planet the system does not have stays where it is.
+// naming a planet the system does not have stays where it is. A body on a track (a comet) is
+// put where its line has it.
 void Place(std::vector<std::unique_ptr<Entity>>& entities, double time);
 }  // namespace Orbits

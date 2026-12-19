@@ -410,7 +410,14 @@ public:
         double      hours = 1.0;  // its life
         float       size = 500.0f;
         uint64_t    seed = 0;  // what the rest of it is drawn from, at its birth
+        // How long its omen runs before `t0`, in seconds; negative -- the kind's own. An admin's
+        // `event` may make it shorter, and a comet's whole path follows from it.
+        double omen = -1.0;
+        // For an admin's trial (not saved): where a comet is to be at `t0`, so it passes a pilot.
+        bool    hasAim = false;
+        Vector2 aim = { 0.0f, 0.0f };
     };
+
     const std::vector<FieldBirth>& FieldBirths() const { return fieldBirths_; }
     double                         FieldBank(int slot, int ore) const;
     double FieldFlowOf(int slot, int ore) const { return FieldFlow(slot)[(size_t)ore]; }
@@ -420,9 +427,11 @@ public:
     bool BirthField(const FieldBirth& b);
     // An admin's: the event `kind` in `systemId` now, from no bank. `out` is the birth made; false
     // with `why` when the kind or the system is not there or the system has no place for it.
-    // `leadSeconds` is how long its omen runs before it happens (the kind's own when negative).
+    // `leadSeconds` is how long its omen runs before it happens (the kind's own when negative),
+    // `hours` how long it lasts (the middle of the kind's own when not above zero).
     bool BirthFieldNow(const std::string& kind, const std::string& systemId, FieldBirth& out,
-                       std::string& why, double leadSeconds = -1.0);
+                       std::string& why, double leadSeconds = -1.0, double hours = 0.0,
+                       const Vector2* aim = nullptr);
     // Gives a field with a life the look its stretch of life has (#617, slice 3): the omen is
     // swapped for the debris at the moment, the fresh look for the mature one as it spreads. A
     // change of look is a change of the static, told to every client with a delta. The moment

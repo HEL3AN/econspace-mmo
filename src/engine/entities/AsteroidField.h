@@ -15,12 +15,16 @@ struct FieldCurve
     double richEnd = 0.35;    // it holds full until here
     double thinEnd = 0.80;    // ...falls to `thinTo` by here
     double thinTo = 0.25;     // ...and to nothing by the end
+    // A vent (#617 slice 4): the curve is run again every `period` seconds of the field's life,
+    // each cycle a puff of ice that rises, holds and thins to nothing, the next one a whole one
+    // again. 0: the curve is run once over the life, as for debris and a comet.
+    double period = 0.0;
     // The cap at `share` of the life gone: 0 before it began and after it ended.
     double Cap(double share) const;
     bool   operator==(const FieldCurve& o) const
     {
         return bloomEnd == o.bloomEnd && bloomFrom == o.bloomFrom && richEnd == o.richEnd &&
-               thinEnd == o.thinEnd && thinTo == o.thinTo;
+               thinEnd == o.thinEnd && thinTo == o.thinTo && period == o.period;
     }
 };
 
@@ -69,8 +73,10 @@ public:
     // full, "mature" while it thins, "scattered" in the last stretch, "" for a belt. The
     // instants the first two turn into the next, for the schedule.
     const char* PhaseAt(double now) const;
-    double      MatureAt() const { return bornAt_ + life_ * curve_.richEnd; }
-    double      ScatteredAt() const { return bornAt_ + life_ * curve_.thinEnd; }
+    // A field that runs its curve in cycles (a vent) has one stretch, "fresh", to its end.
+    bool   Periodic() const { return life_ > 0.0 && curve_.period > 0.0; }
+    double MatureAt() const { return Periodic() ? EndsAt() : bornAt_ + life_ * curve_.richEnd; }
+    double ScatteredAt() const { return Periodic() ? EndsAt() : bornAt_ + life_ * curve_.thinEnd; }
     // What it can hold at world time `now`: the whole of what it was made with for a belt.
     double CapAt(double now) const;
     // What it holds at `now`: the cap less what was taken. A belt's is what is left.
@@ -85,6 +91,10 @@ public:
     // How much has been taken from it, by anyone; saved with it. A belt's is not kept.
     double Taken() const { return taken_; }
     void   SetTaken(double taken) { taken_ = taken > 0.0 ? taken : 0.0; }
+    // What has been taken is of one cycle for a field that runs its curve in cycles (a vent): a
+    // new puff starts clean. The cycle `taken` is of, saved with it; -1 for a field of one.
+    long long TakenCycle() const { return takenCycle_; }
+    void      SetTakenCycle(long long c) { takenCycle_ = c; }
     // How rich a pull is at `now`, between `floor` and 1: a thinning field is slower to work.
     double Density(double now, double floor) const;
 
@@ -96,5 +106,10 @@ private:
     double       bornAt_ = 0.0;
     double       life_ = 0.0;  // seconds; 0 -- a belt
     double       taken_ = 0.0;
+    long long    takenCycle_ = -1;
     FieldCurve   curve_;
+    // Which cycle of its curve `now` is in; 0 for a field that runs it once.
+    long long CycleAt(double now) const;
+    // What was taken in the cycle `now` is in.
+    double TakenAt(double now) const;
 };

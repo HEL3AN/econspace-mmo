@@ -25,6 +25,7 @@
 #include "core/Archetype.h"
 #include "core/Orbits.h"
 #include "entities/AsteroidField.h"
+#include "core/World.h"
 #include "entities/Planet.h"
 #include "gen/Galaxy.h"
 #include "gen/Region.h"
@@ -62,6 +63,12 @@ int Pick(Gen::Rng& rng, const std::vector<double>& weights)
             return (int)i;
     }
     return (int)weights.size() - 1;
+}
+
+// The seconds of omen a birth has: its own, or its kind's.
+double OmenSeconds(const Simulation::FieldBirth& b, const FieldEvents::Kind& k)
+{
+    return b.omen >= 0.0 ? b.omen : k.omenMinutes * 60.0;
 }
 
 std::string Fill(std::string line, const std::string& key, const std::string& value)
@@ -227,7 +234,9 @@ void Simulation::DecideField(int slot, FieldRegion& fr, int epoch)
         std::string id;
         double      weight = 1.0;
         bool        planet = false;
-        double      belt = 0.0;  // the most ore a belt of it that anyone can see holds
+        bool        star = false;  // a comet has a light to fall past
+        bool        ice = false;   // a planet of ice, where a vent wakes
+        double      belt = 0.0;    // the most ore a belt of it that anyone can see holds
     };
     std::vector<Site> sites;
     for (const std::string& id : ids)
@@ -240,7 +249,12 @@ void Simulation::DecideField(int slot, FieldRegion& fr, int epoch)
         for (const auto& e : st->entities)
         {
             if (e->GetKind() == EntityKind::Planet)
+            {
                 s.planet = true;
+                s.ice = s.ice || static_cast<const Planet&>(*e).GetPlanetType() == PlanetType::Ice;
+            }
+            if (e->GetKind() == EntityKind::Star)
+                s.star = true;
             if (e->GetKind() == EntityKind::Field &&
                 !static_cast<const AsteroidField&>(*e).HasLife() && SignatureOf(*e) <= 0.0f)
                 s.belt = std::max(s.belt, static_cast<const AsteroidField&>(*e).GetOre());
@@ -257,13 +271,23 @@ void Simulation::DecideField(int slot, FieldRegion& fr, int epoch)
 
     // A kind, among those that have somewhere to happen and something to spend.
     const std::vector<FieldEvents::Kind>& kinds = FieldEvents::Kinds();
-    std::vector<double>                   kindWeights;
+    auto                                  fits = [&r](const FieldEvents::Kind& k, const Site& s)
+    {
+        if (k.needs == "planet")
+            return s.planet;
+        if (k.needs == "star")
+            return s.star;
+        if (k.needs == "ice")
+            return s.ice;
+        return s.belt * k.moves >= r.minOre;
+    };
+    std::vector<double> kindWeights;
     for (const FieldEvents::Kind& k : kinds)
     {
         bool ok = false;
         for (const Site& s : sites)
-            ok = ok || (k.needs == "planet" ? s.planet : s.belt * k.moves >= r.minOre);
-        if (ok && k.needs == "planet")
+            ok = ok || fits(k, s);
+        if (ok && k.needs != "belt")
         {
             ok = false;  // and an ore of its own that the bank can pay for
             for (int i = 0; i < 3; i++)
@@ -281,8 +305,7 @@ void Simulation::DecideField(int slot, FieldRegion& fr, int epoch)
 
     std::vector<double> siteWeights;
     for (const Site& s : sites)
-        siteWeights.push_back(
-            (kind.needs == "planet" ? s.planet : s.belt * kind.moves >= r.minOre) ? s.weight : 0.0);
+        siteWeights.push_back(fits(kind, s) ? s.weight : 0.0);
     const int si = Pick(rng, siteWeights);
     if (si < 0)
         return;
@@ -295,7 +318,7 @@ void Simulation::DecideField(int slot, FieldRegion& fr, int epoch)
     b.hours = rng.Between(kind.hoursLo, kind.hoursHi);
     b.size = (float)rng.Between(kind.sizeLo, kind.sizeHi);
     b.seed = rng.Next();
-    if (kind.needs == "planet")
+    if (kind.needs != "belt")
     {
         // What it is made of, among the ores the bank can pay for; all of a share of that bank.
         std::vector<double> oreWeights;
@@ -328,7 +351,7 @@ void Simulation::BirthFields()
     {
         // The static is placed when its omen begins, ahead of the moment (slice 3).
         const FieldEvents::Kind* k = FieldEvents::Find(b.kind);
-        const double             lead = k != nullptr ? k->omenMinutes * 60.0 : 0.0;
+        const double             lead = k != nullptr ? OmenSeconds(b, *k) : 0.0;
         (b.t0 - lead <= time_ ? due : later).push_back(std::move(b));
     }
     fieldBirths_ = std::move(later);
@@ -354,16 +377,23 @@ bool Simulation::BirthField(const FieldBirth& b)
     Vector2              at = { 0.0f, 0.0f };
     std::string          where;
     std::optional<Orbit> orbit;
+    std::optional<Track> track;
     AsteroidField*       belt = nullptr;
-    if (kind->needs == "planet")
+    if (kind->needs == "planet" || kind->needs == "ice")
     {
         std::vector<const Planet*> planets;
+        std::vector<int>           open;  // those it may happen on, by index among all of them
         for (const auto& e : st->entities)
             if (e->GetKind() == EntityKind::Planet)
-                planets.push_back(static_cast<const Planet*>(e.get()));
-        if (planets.empty())
+            {
+                const Planet* p = static_cast<const Planet*>(e.get());
+                if (kind->needs == "planet" || p->GetPlanetType() == PlanetType::Ice)
+                    open.push_back((int)planets.size());
+                planets.push_back(p);
+            }
+        if (open.empty())
             return false;
-        const int     pi = rng.Range(0, (int)planets.size() - 1);
+        const int     pi = open[(size_t)rng.Range(0, (int)open.size() - 1)];
         const Planet& p = *planets[(size_t)pi];
         Orbit         o;
         o.planet = pi;
@@ -371,7 +401,7 @@ bool Simulation::BirthField(const FieldBirth& b)
         o.speed = (float)(kind->orbitSpeed * o.radius);
         o.phase = (float)(rng.Unit() * TURN);
         // Its omen: it falls in along the line it will have on arrival, from further out.
-        const double lead = kind->omenMinutes * 60.0;
+        const double lead = OmenSeconds(b, *kind);
         if (lead > 0.0 && time_ < b.t0)
         {
             o.arriveAt = b.t0;
@@ -381,6 +411,43 @@ bool Simulation::BirthField(const FieldBirth& b)
         orbit = o;
         at = Orbits::SatellitePosition(o, p.GetPosition(), time_);
         where = p.GetName();
+    }
+    else if (kind->needs == "star")
+    {
+        // A comet falls past the star on a straight line, entering and leaving at `reach` of
+        // the system's radius and closest to the star at the midpoint of its time (its omen
+        // and its life): where it is at any instant is that line and the clock's, nothing more.
+        std::vector<const Entity*> stars;
+        for (const auto& e : st->entities)
+            if (e->GetKind() == EntityKind::Star)
+                stars.push_back(e.get());
+        if (stars.empty())
+            return false;
+        const Entity& star = *stars[(size_t)rng.Range(0, (int)stars.size() - 1)];
+        const double  radius = (double)World::SYSTEM_RADIUS;
+        const double  q = radius * rng.Between(kind->perihelionLo, kind->perihelionHi);
+        const double  angle = rng.Unit() * TURN;
+        const double  side = rng.Chance(50) ? 1.0 : -1.0;
+        const double  dx = std::cos(angle), dy = std::sin(angle);
+        const double  nx = -dy * side, ny = dx * side;
+        const double  begins = b.t0 - OmenSeconds(b, *kind);
+        const double  half = 0.5 * (b.t0 + b.hours * HOUR - begins);
+        const double  along = std::sqrt(std::max(0.0, std::pow(kind->reach * radius, 2.0) - q * q));
+        const double  speed = half > 0.0 ? along / half : 0.0;
+        const double  mid = begins + half;
+        Track         t;
+        t.at = mid;
+        t.from = { (float)(star.GetPosition().x + nx * q), (float)(star.GetPosition().y + ny * q) };
+        t.vel = { (float)(dx * speed), (float)(dy * speed) };
+        if (b.hasAim)  // the same line, moved so that it is at `aim` at the moment
+        {
+            const Vector2 now = Orbits::TrackPosition(t, b.t0);
+            t.from.x += b.aim.x - now.x;
+            t.from.y += b.aim.y - now.y;
+        }
+        track = t;
+        at = Orbits::TrackPosition(t, time_);
+        where = star.GetName();
     }
     else
     {
@@ -411,8 +478,18 @@ bool Simulation::BirthField(const FieldBirth& b)
         belt->Take((double)amount);
 
     const bool quiet = (double)amount < r.publicOre;
-    auto       field = std::make_unique<AsteroidField>(at, b.size, kind->field, ore, amount);
-    FieldCurve curve = WorldRules::FieldRules().curve;
+    FieldCurve curve = kind->hasCurve ? kind->curve : WorldRules::FieldRules().curve;
+    // A vent's ore is for all its puffs: each is the whole of its share over their number.
+    int held = amount;
+    if (curve.period > 0.0)
+        held =
+            std::max(1, (int)std::floor((double)amount / std::ceil(b.hours * HOUR / curve.period)));
+    std::vector<std::string> taken;
+    for (const auto& e : st->entities)
+        if (e->GetKind() == EntityKind::Field)
+            taken.push_back(e->GetName());
+    auto field = std::make_unique<AsteroidField>(
+        at, b.size, FieldEvents::TitleOf(*kind, SystemName(b.system), where, taken), ore, held);
     field->SetLife(b.t0, b.hours * HOUR, curve);
     field->Age(time_);
     // The look of the stretch of its life it is born into: the omen, or -- for a field the
@@ -420,10 +497,12 @@ bool Simulation::BirthField(const FieldBirth& b)
     field->SetArchetype(FieldEvents::LookOf(*kind, quiet, field->PhaseAt(time_)));
     if (orbit)
         field->SetOrbit(*orbit);
+    if (track)
+        field->SetTrack(*track);
     const int id = AddStatic(b.system, std::move(field), std::string());
     if (id == 0)
         return false;
-    if (orbit)
+    if (orbit || track)
         Orbits::Place(st->entities, time_);
 
     // The news says what happened and where, never how much; a pilot who is there saw it. Only
@@ -501,7 +580,8 @@ void Simulation::SaveFields(nlohmann::json& j) const
                            { "size", b.size },
                            { "seed", b.seed },
                            { "ore", b.ore },
-                           { "amount", b.amount } });
+                           { "amount", b.amount },
+                           { "omen", b.omen } });
     // A section an older build ignores (#20); it would simply have no fields to decide from.
     j["fields"] = { { "regions", std::move(regions) },
                     { "births", std::move(births) },
@@ -543,6 +623,7 @@ void Simulation::LoadFields(const nlohmann::json& j)
             b.seed = bj.value("seed", (uint64_t)0);
             b.ore = bj.value("ore", std::string());
             b.amount = bj.value("amount", 0);
+            b.omen = bj.value("omen", -1.0);
             fieldBirths_.push_back(std::move(b));
         }
     // Events edited since this world was made change what is decided from now on, never a
@@ -554,7 +635,8 @@ void Simulation::LoadFields(const nlohmann::json& j)
 }
 
 bool Simulation::BirthFieldNow(const std::string& kind, const std::string& systemId,
-                               FieldBirth& out, std::string& why, double leadSeconds)
+                               FieldBirth& out, std::string& why, double leadSeconds, double hours,
+                               const Vector2* aim)
 {
     const FieldEvents::Kind* k = FieldEvents::Find(kind);
     if (k == nullptr)
@@ -572,11 +654,15 @@ bool Simulation::BirthFieldNow(const std::string& kind, const std::string& syste
     out.kind = kind;
     out.system = systemId;
     // Its omen runs first, as it would if the epoch had decided it; a kind without one is now.
+    out.hasAim = aim != nullptr;
+    if (aim != nullptr)
+        out.aim = *aim;
+    out.omen = leadSeconds >= 0.0 ? leadSeconds : -1.0;
     out.t0 = time_ + (leadSeconds >= 0.0 ? leadSeconds : k->omenMinutes * 60.0);
-    out.hours = 0.5 * (k->hoursLo + k->hoursHi);
+    out.hours = hours > 0.0 ? hours : 0.5 * (k->hoursLo + k->hoursHi);
     out.size = (float)(0.5 * (k->sizeLo + k->sizeHi));
     out.seed = Gen::Key(regionSeed_, EVENT_KEY, (uint64_t)std::llround(time_), (uint64_t)out.slot);
-    if (k->needs == "planet")
+    if (k->needs != "belt")
     {
         // The first of its ores, as much as an event of it usually is: from no bank.
         out.ore = k->ores.begin()->first;

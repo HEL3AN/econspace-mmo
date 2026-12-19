@@ -296,9 +296,10 @@ void Simulation::StepPlayerOrder(ClientSession& s, SystemState& st, float dt)
     float   size = target != nullptr ? target->GetSize() : 0.0f;
     // A planet and whatever orbits one are where the clock puts them (#210): they move the
     // whole time the ship is on its way.
-    const bool moving = target != nullptr && (target->GetKind() == EntityKind::Planet ||
-                                              target->GetKind() == EntityKind::PlayerShip ||
-                                              target->GetOrbit().has_value());
+    const bool moving =
+        target != nullptr &&
+        (target->GetKind() == EntityKind::Planet || target->GetKind() == EntityKind::PlayerShip ||
+         target->GetOrbit().has_value() || target->GetTrack().has_value());  // a comet too
 
     // How close this order needs to get before it can act.
     float arrive = s.order.stopDist;

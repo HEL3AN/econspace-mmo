@@ -228,6 +228,11 @@ public:
     void AddScriptedLock(int frame) { locksAt_.push_back(frame); }
     void AddScriptedUnlock(int frame) { unlocksAt_.push_back(frame); }
     void AddScriptedFire(int frame) { firesAt_.push_back(frame); }
+    // --mine-field F: on frame F select the nearest field with a life, follow it at a short range
+    // (it moves: a comet) and start the mining laser -- the keys a pilot would press (#617).
+    void AddScriptedMineField(int frame) { mineFieldsAt_.push_back(frame); }
+    // --select-field F: only the selecting (an omen too).
+    void AddScriptedSelectField(int frame) { selectFieldsAt_.push_back(frame); }
     // Who this client is logged in as, and on which server: a discoverer may name what they
     // found (#145), and the window layout (#297, #427) and the map's itinerary (#432) are
     // kept per server and pilot.
@@ -784,7 +789,8 @@ private:
         int         frame;
     };
     std::vector<ScriptedSay> says_;
-    std::vector<int>         scans_;                          // --scan FRAME (#346)
+    std::vector<int>         scans_;  // --scan FRAME (#346)
+    std::vector<int>         mineFieldsAt_, selectFieldsAt_;
     std::vector<int>         locksAt_, unlocksAt_, firesAt_;  // --lock, --unlock, --fire (#619)
     int                      frameIndex_ = 0;
     // Chat (#347): the lines heard, newest last; who is in the local channel; what is being

@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -14,6 +15,8 @@ namespace FieldEvents
 {
 namespace
 {
+constexpr double HOUR_SECONDS = 3600.0;
+
 std::vector<Kind> g_kinds;
 std::string       g_error;
 std::string       g_hash;
@@ -72,7 +75,8 @@ bool ReadKind(const nlohmann::json& j, size_t index, Kind& k, std::string& why)
     std::string bad;
     if (!OnlyKnownKeys(j,
                        { "id", "name", "weight", "needs", "ores", "share", "moves", "hours", "size",
-                         "orbit", "omen", "field", "archetypes", "line" },
+                         "orbit", "omen", "track", "curve", "field", "title", "archetypes",
+                         "line" },
                        bad))
     {
         why = where + ": " + bad;
@@ -87,12 +91,13 @@ bool ReadKind(const nlohmann::json& j, size_t index, Kind& k, std::string& why)
     const std::string at = "events.json: '" + k.id + "'";
     k.name = j.value("name", k.id);
     k.needs = j.value("needs", std::string());
-    if (k.needs != "planet" && k.needs != "belt")
+    if (k.needs != "planet" && k.needs != "belt" && k.needs != "star" && k.needs != "ice")
     {
-        why = at + ": needs is planet or belt";
+        why = at + ": needs is planet, belt, star or ice";
         return false;
     }
     k.field = j.value("field", k.name);
+    k.title = j.value("title", std::string());
     k.line = j.value("line", std::string());
     if (!Number(j, "weight", k.weight, at, why) || !Number(j, "moves", k.moves, at, why) ||
         !Range(j, "share", k.shareLo, k.shareHi, at, why) ||
@@ -121,9 +126,9 @@ bool ReadKind(const nlohmann::json& j, size_t index, Kind& k, std::string& why)
             k.ores[it.key()] = it.value().get<double>();
         }
     }
-    if (k.needs == "planet" && k.ores.empty())
+    if (k.needs != "belt" && k.ores.empty())
     {
-        why = at + ": a kind that needs a planet says what it is made of (ores)";
+        why = at + ": a kind that spends the bank says what it is made of (ores)";
         return false;
     }
     if (k.needs == "belt" && k.moves <= 0.0)
@@ -156,11 +161,73 @@ bool ReadKind(const nlohmann::json& j, size_t index, Kind& k, std::string& why)
         if (!Number(omen, "minutes", k.omenMinutes, at, why) ||
             !Number(omen, "distance", k.omenDistance, at, why))
             return false;
-        if (k.omenMinutes > 0.0 && (k.needs != "planet" || k.omenDistance <= 0.0))
+    }
+    if (j.contains("track"))
+    {
+        std::string           o;
+        const nlohmann::json& track = j["track"];
+        if (!track.is_object() || !OnlyKnownKeys(track, { "perihelion", "reach" }, o))
         {
-            why = at + ": an omen falls in towards a planet and says from how far (distance)";
+            why = at + ": track is { perihelion, reach }" + (o.empty() ? "" : " (" + o + ")");
             return false;
         }
+        if (!Range(track, "perihelion", k.perihelionLo, k.perihelionHi, at, why) ||
+            !Number(track, "reach", k.reach, at, why))
+            return false;
+        if (k.perihelionHi >= k.reach || k.reach > 1.0)
+        {
+            why = at + ": a track passes the star nearer than it enters, inside the system";
+            return false;
+        }
+        k.hasTrack = true;
+    }
+    if (k.omenMinutes > 0.0 &&
+        !((k.needs == "planet" && k.omenDistance > 0.0) || (k.needs == "star" && k.hasTrack)))
+    {
+        why = at + ": an omen falls in towards a planet and says from how far (distance), or is "
+                   "a comet's, which has a track";
+        return false;
+    }
+    if (k.needs == "star" && !k.hasTrack)
+    {
+        why = at + ": a kind that needs a star crosses the system, and says how (track)";
+        return false;
+    }
+    if (j.contains("curve"))
+    {
+        std::string           o;
+        const nlohmann::json& c = j["curve"];
+        if (!c.is_object() ||
+            !OnlyKnownKeys(
+                c, { "bloomEnd", "bloomFrom", "richEnd", "thinEnd", "thinTo", "periodHours" }, o))
+        {
+            why = at + ": curve is { bloomEnd, bloomFrom, richEnd, thinEnd, thinTo, periodHours }" +
+                  (o.empty() ? "" : " (" + o + ")");
+            return false;
+        }
+        double hours = 0.0;
+        if (!Number(c, "bloomEnd", k.curve.bloomEnd, at, why) ||
+            !Number(c, "bloomFrom", k.curve.bloomFrom, at, why) ||
+            !Number(c, "richEnd", k.curve.richEnd, at, why) ||
+            !Number(c, "thinEnd", k.curve.thinEnd, at, why) ||
+            !Number(c, "thinTo", k.curve.thinTo, at, why) ||
+            !Number(c, "periodHours", hours, at, why))
+            return false;
+        if (k.curve.bloomEnd > k.curve.richEnd || k.curve.richEnd > k.curve.thinEnd ||
+            k.curve.thinEnd > 1.0 || k.curve.bloomFrom > 1.0 || k.curve.thinTo > 1.0)
+        {
+            why = at +
+                  ": a curve rises to full by bloomEnd, holds to richEnd and thins to thinEnd, "
+                  "all within the life";
+            return false;
+        }
+        k.curve.period = hours * HOUR_SECONDS;
+        k.hasCurve = true;
+    }
+    if (k.needs == "ice" && (k.orbitRadius <= 0.0 || !k.hasCurve || k.curve.period <= 0.0))
+    {
+        why = at + ": a vent sits on its planet (orbit) and puffs in cycles (curve.periodHours)";
+        return false;
     }
     if (!j.contains("archetypes") || !j["archetypes"].is_object() ||
         !OnlyKnownKeys(j["archetypes"], { "public", "signature" }, why))
@@ -193,7 +260,11 @@ bool ReadKind(const nlohmann::json& j, size_t index, Kind& k, std::string& why)
         }
         for (const char* phase : { "arriving", "fresh", "mature", "scattered" })
         {
-            const bool wanted = std::string(phase) != "arriving" || k.omenMinutes > 0.0;
+            // A vent has one look all through its puffs: the fresh one.
+            const bool puffs = k.hasCurve && k.curve.period > 0.0;
+            const bool wanted = std::string(phase) == "arriving"
+                                    ? k.omenMinutes > 0.0
+                                    : (!puffs || std::string(phase) == "fresh");
             if (!looks[which].contains(phase))
             {
                 if (!wanted)
@@ -289,6 +360,35 @@ const Kind* Find(const std::string& id)
         if (k.id == id)
             return &k;
     return nullptr;
+}
+
+std::string TitleOf(const Kind& k, const std::string& system, const std::string& planet,
+                    const std::vector<std::string>& taken)
+{
+    if (k.title.empty())
+        return k.field;
+    auto fill = [&](const std::string& letter)
+    {
+        std::string out = k.title;
+        for (const auto& kv : { std::pair<std::string, std::string>{ "{system}", system },
+                                std::pair<std::string, std::string>{ "{planet}", planet },
+                                std::pair<std::string, std::string>{ "{letter}", letter } })
+            for (size_t at = out.find(kv.first); at != std::string::npos; at = out.find(kv.first))
+                out.replace(at, kv.first.size(), kv.second);
+        return out;
+    };
+    if (k.title.find("{letter}") == std::string::npos)
+        return fill(std::string());
+    for (int n = 0;; n++)
+    {
+        // A, B, ... Z, then AA, AB...
+        std::string letter(1, (char)('A' + n % 26));
+        if (n >= 26)
+            letter = std::string(1, (char)('A' + n / 26 - 1)) + letter;
+        const std::string name = fill(letter);
+        if (std::find(taken.begin(), taken.end(), name) == taken.end())
+            return name;
+    }
 }
 
 const std::string& LookOf(const Kind& k, bool signature, const std::string& phase)
