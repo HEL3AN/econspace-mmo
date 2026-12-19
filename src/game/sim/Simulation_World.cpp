@@ -813,9 +813,12 @@ void Simulation::MaterializeSystem(const WorldLoader::SystemInfo& info,
                 e->SetId(NextAgentId());
         KeyWorldObjects(st);
         ReplayChanges(st);
-        // What moves on the clock is where it is now, even before anyone looks (a comet that
-        // crossed the system while the server was away has gone on; #617 slice 4).
-        Orbits::Place(st.entities, time_);
+        // A comet that crossed the system while the server was away has gone on (#617 slice 4):
+        // what is on a track is where the clock has it, before anyone looks. (The bodies that
+        // orbit stay where the loader put them until the first pass, as ever.)
+        for (auto& e : st.entities)
+            if (e->GetTrack())
+                e->SetPosition(Orbits::TrackPosition(*e->GetTrack(), time_));
         st.profile = ProfileOf(st);
         // Whatever structures the data wrote or the save brought back, on the clock
         // StepStructures reads (#295).

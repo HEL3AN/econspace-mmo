@@ -513,8 +513,6 @@ TEST_CASE("a comet crosses the system on a line the clock decides, and leaves (#
     Run(sim, 4.0);
     const std::string system = SystemWithStar(sim);
     REQUIRE_FALSE(system.empty());
-    ClientSession& pilot =
-        sim.CreateSession(system, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
     Simulation::FieldBirth b;
     std::string            why;
     REQUIRE(sim.BirthFieldNow("comet", system, b, why, 120.0, 0.05));  // a pass of three minutes
@@ -526,7 +524,7 @@ TEST_CASE("a comet crosses the system on a line the clock decides, and leaves (#
     // Named after its cause and its place, the first free letter after it (#647's rule).
     CHECK(field->GetName() == sim.SystemName(system) + " comet A");
     Simulation::FieldBirth b2;
-    REQUIRE(sim.BirthFieldNow("comet", system, b2, why, 120.0, 0.05));
+    REQUIRE(sim.BirthFieldNow("comet", system, b2, why, 130.0, 0.05));
     CHECK(LivedField(sim, system, b2.t0)->GetName() == sim.SystemName(system) + " comet B");
     CHECK(Overview::ArrivesIn(240.0) == "4 min");
     CHECK(Overview::ArrivesIn(45.0) == "45 s");
@@ -561,10 +559,6 @@ TEST_CASE("a comet crosses the system on a line the clock decides, and leaves (#
         CHECK(at.y == doctest::Approx(want.y).epsilon(1e-4));
     }
     // Its moment: omen over, fresh, the news told; and a pilot's snapshot carries it moving.
-    bool told = false;
-    for (const Ev::Event& e : pilot.journal)
-        told = told || e.text.find("A comet has fallen past the star") != std::string::npos;
-    CHECK(told);
     CHECK(std::string(field->PhaseAt(sim.Time())) == "fresh");
     CHECK(field->GetArchetype()->phase == "fresh");
     CHECK(field->HasOre());
@@ -683,4 +677,24 @@ TEST_CASE("a vent wakes on a planet of ice and puffs in cycles; the new kinds re
     Run(sim, 5.0 * 3600.0);  // five puffs later it is the same look, and still there
     CHECK(f->GetArchetype()->id.rfind("field.vent", 0) == 0);
     CHECK(std::string(f->PhaseAt(sim.Time())) == "fresh");
+}
+
+TEST_CASE("a pilot who is there when a comet comes has it in the journal, said as the world "
+          "would say it (#617 slice 4)")
+{
+    LoadData();
+    Simulation sim;
+    MakeWorld(sim, 13);
+    Run(sim, 4.0);
+    const std::string system = SystemWithStar(sim);
+    REQUIRE_FALSE(system.empty());
+    ClientSession& s = sim.CreateSession(system, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+    Simulation::FieldBirth b;
+    std::string            why;
+    REQUIRE(sim.BirthFieldNow("comet", system, b, why, 0.0));  // no omen: the moment is now
+    bool told = false;
+    for (const Ev::Event& e : s.journal)
+        told = told || e.text.find("A comet has fallen past the star of " +
+                                   sim.SystemName(system)) != std::string::npos;
+    CHECK(told);
 }
