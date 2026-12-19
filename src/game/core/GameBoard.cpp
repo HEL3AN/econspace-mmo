@@ -66,8 +66,8 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                 Ui::TableSpec table;
                 table.id = "board";
                 table.columns = { { "by", Size::Fit(90.0f), Ui::Align::Start, false },
-                                  { "gives", Size::Grow(), Ui::Align::Start, false },
-                                  { "asks", Size::Grow(), Ui::Align::Start, false } };
+                                  { "gives / carries", Size::Grow(), Ui::Align::Start, false },
+                                  { "asks / pays", Size::Grow(), Ui::Align::Start, false } };
                 table.rows = (int)board.size();
                 table.cell = [&](int r, int c)
                 {
@@ -77,6 +77,13 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                                                                 : t.colors.dim;
                     if (c == 0)
                         return Ui::Cell{ d.issuer, tone };
+                    if (d.kind == "courier")
+                        return c == 1 ? Ui::Cell{ "carry " + Said(d.give, 0, {}) + " to " + d.dest,
+                                                  t.colors.text }
+                                      : Ui::Cell{ "reward " + std::to_string(d.giveCredits) +
+                                                      " cr, collateral " +
+                                                      std::to_string(d.collateral) + " cr",
+                                                  t.colors.text };
                     if (c == 1)
                         return Ui::Cell{ Said(d.give, d.giveCredits, {}) +
                                              (d.giveCharts.empty() ? "" : " + chart"),
@@ -92,22 +99,71 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                 L.Text("#" + std::to_string(d.id) + " at " + d.place +
                            (d.to.empty() ? "" : ", offered to " + d.to),
                        TextStyle::Strong().Wrap());
-                L.Field("Gives", Said(d.give, d.giveCredits, d.giveCharts), t.colors.text);
-                L.Field("Asks", Said(d.ask, d.askCredits, {}), t.colors.text);
+                const bool courier = d.kind == "courier";
+                if (courier)
+                {
+                    L.Field("Carry", Said(d.give, 0, {}), t.colors.text);
+                    L.Field("To", d.dest, t.colors.text);
+                    L.Field("Reward", std::to_string(d.giveCredits) + " cr", t.colors.good);
+                    L.Field("Collateral",
+                            std::to_string(d.collateral) + " cr, covering " +
+                                TextFormat("%.0f%%", d.cover * 100.0) + " of the goods' " +
+                                TextFormat("%.0f", d.value) + " cr value there",
+                            d.cover < 0.5 ? t.colors.bad : t.colors.text);
+                    if (d.quoteFee > 0.0)
+                        L.Field("Freight service",
+                                TextFormat("%.0f cr, %.0f h, for the same route", d.quoteFee,
+                                           d.quoteHours),
+                                t.colors.dim);
+                    else if (!d.quoteWhy.empty())
+                        L.Field("Freight service", "will not carry it: " + d.quoteWhy,
+                                t.colors.dim);
+                    if (!d.carrier.empty())
+                        L.Field("Carried by", d.carrier, t.colors.dim);
+                }
+                else
+                {
+                    L.Field("Gives", Said(d.give, d.giveCredits, d.giveCharts), t.colors.text);
+                    L.Field("Asks", Said(d.ask, d.askCredits, {}), t.colors.text);
+                }
                 const double left = (d.deadline - snapshot_.time) / 86400.0;
                 L.Field("Time left", TextFormat("%.1f days", std::max(0.0, left)), t.colors.dim);
-                if (!d.mine)
+                if (courier && !d.mine && !d.carried)
+                    L.Field("Market fee",
+                            TextFormat("%.0f cr, out of the reward on delivery", d.fee),
+                            t.colors.dim);
+                else if (!courier && !d.mine)
                     L.Field("Market fee", TextFormat("%.0f cr, paid by whoever takes it", d.fee),
                             t.colors.dim);
                 if (!d.note.empty())
                     L.Text("Check the price: it " + d.note,
                            TextStyle::Small().Tint(t.colors.bad).Wrap());
-                if (!d.why.empty() && !d.mine)
+                if (!d.why.empty() && (!d.mine || d.carried))
                     L.Text(d.why, TextStyle::Small().Tint(t.colors.dim).Wrap());
                 L.Row(Box().GrowX().Gap(t.metrics.gap),
                       [&]
                       {
-                          if (!d.mine && L.Button("take", "Take it", true, d.canAccept))
+                          if (d.carried)
+                          {
+                              if (L.Button("deliver", "Hand in", true, d.canDeliver))
+                              {
+                                  Proto::Act::Board b;
+                                  b.action = "deliver";
+                                  b.id = d.id;
+                                  SendBoard(b);
+                              }
+                              return;
+                          }
+                          if (d.mine && courier && d.carrier.empty() && d.canService &&
+                              L.Button("service", "Send it by the service instead"))
+                          {
+                              Proto::Act::Board b;
+                              b.action = "service";
+                              b.id = d.id;
+                              SendBoard(b);
+                          }
+                          if (!d.mine &&
+                              L.Button("take", courier ? "Carry it" : "Take it", true, d.canAccept))
                           {
                               Proto::Act::Board b;
                               b.action = "accept";
@@ -123,7 +179,7 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                               b.corp = true;
                               SendBoard(b);
                           }
-                          if (d.mine && L.Button("cancel", "Take back"))
+                          if (d.mine && d.carrier.empty() && L.Button("cancel", "Take back"))
                           {
                               Proto::Act::Board b;
                               b.action = "cancel";
@@ -133,7 +189,13 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                       });
             }
             L.Divider();
-            L.Text("POST A CONTRACT", TextStyle::Label());
+            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                  [&]
+                  {
+                      L.Text("POST A CONTRACT", TextStyle::Label());
+                      if (L.Button("boardkind", boardCourier_ ? "Kind: courier" : "Kind: exchange"))
+                          boardCourier_ = !boardCourier_;
+                  });
             // What it gives: a good of the hold, credits.
             const std::vector<InventoryList::Container> all =
                 InventoryList::Reachable(snapshot_.player);
@@ -165,29 +227,44 @@ void Game::DrawBoardContent(const Ui::Frame& f)
             L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
                   [&]
                   {
-                      L.Text("   and credits", TextStyle::Small());
+                      L.Text(boardCourier_ ? "   reward" : "   and credits", TextStyle::Small());
                       L.NumberField("gcredits", giveCredits_, 0.0f,
                                     (float)std::max(0.0, snapshot_.player.money));
                   });
-            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                  [&]
-                  {
-                      L.Text("Ask", TextStyle::Label());
-                      askGood_ = std::clamp(askGood_, 0, std::max(0, (int)types.size() - 1));
-                      if (L.Button("agprev", "<"))
-                          askGood_ = (askGood_ + (int)types.size() - 1) % (int)types.size();
-                      L.Text(types.empty() ? "" : ResourceName(types[(size_t)askGood_]),
-                             TextStyle::Body());
-                      if (L.Button("agnext", ">"))
-                          askGood_ = (askGood_ + 1) % std::max(1, (int)types.size());
-                      L.NumberField("aamount", askAmount_, 0.0f, 100000.0f);
-                  });
-            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                  [&]
-                  {
-                      L.Text("   and credits", TextStyle::Small());
-                      L.NumberField("acredits", askCredits_, 0.0f, 1.0e9f);
-                  });
+            if (boardCourier_)
+            {
+                Ui::TextFieldOptions dopt;
+                dopt.placeholder = "carry to: Station, System";
+                L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          L.TextField("boarddest", boardDest_, dopt);
+                          L.Text("collateral", TextStyle::Small());
+                          L.NumberField("bcollateral", boardCollateral_, 0.0f, 1.0e9f);
+                      });
+            }
+            else
+            {
+                L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          L.Text("Ask", TextStyle::Label());
+                          askGood_ = std::clamp(askGood_, 0, std::max(0, (int)types.size() - 1));
+                          if (L.Button("agprev", "<"))
+                              askGood_ = (askGood_ + (int)types.size() - 1) % (int)types.size();
+                          L.Text(types.empty() ? "" : ResourceName(types[(size_t)askGood_]),
+                                 TextStyle::Body());
+                          if (L.Button("agnext", ">"))
+                              askGood_ = (askGood_ + 1) % std::max(1, (int)types.size());
+                          L.NumberField("aamount", askAmount_, 0.0f, 100000.0f);
+                      });
+                L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          L.Text("   and credits", TextStyle::Small());
+                          L.NumberField("acredits", askCredits_, 0.0f, 1.0e9f);
+                      });
+            }
             Ui::TextFieldOptions opt;
             opt.placeholder = "to anyone, or a pilot's name, or corp:TICKER";
             L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
@@ -204,7 +281,10 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                                    boardCorp_ ? "As corporation: on" : "As corporation: off"))
                           boardCorp_ = !boardCorp_;
                       const bool anything =
-                          (!rows.empty() && giveAmount_ >= 1.0f) || giveCredits_ >= 1.0f;
+                          boardCourier_
+                              ? !rows.empty() && giveAmount_ >= 1.0f && giveCredits_ >= 1.0f &&
+                                    !boardDest_.empty()
+                              : (!rows.empty() && giveAmount_ >= 1.0f) || giveCredits_ >= 1.0f;
                       if (L.Button("post", "Post", true, anything))
                       {
                           Proto::Act::Board b;
@@ -217,16 +297,31 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                                                          (int)giveAmount_,
                                                          boardCorp_ ? "storage" : "" });
                           b.giving.credits = (long long)giveCredits_;
-                          if (askAmount_ >= 1.0f && !types.empty())
-                              b.asking.goods.push_back(
-                                  { types[(size_t)askGood_].Index(), (int)askAmount_, "" });
-                          b.asking.credits = (long long)askCredits_;
+                          if (boardCourier_)
+                          {
+                              b.kind = "courier";
+                              b.dest = boardDest_;
+                              b.collateral = (long long)boardCollateral_;
+                          }
+                          else
+                          {
+                              if (askAmount_ >= 1.0f && !types.empty())
+                                  b.asking.goods.push_back(
+                                      { types[(size_t)askGood_].Index(), (int)askAmount_, "" });
+                              b.asking.credits = (long long)askCredits_;
+                          }
                           SendBoard(b);
                       }
                   });
             L.Text(
-                "Held by the server from the moment it is posted. A flat fee to post; the market's "
-                "fee is paid by whoever takes it. What is not taken goes back to you.",
+                boardCourier_
+                    ? "A courier carries the goods in their hold to the station named, for the "
+                      "reward; they put up the collateral you set, and lose it to you if the goods "
+                      "do not arrive. The board shows what share of the goods' value it covers. "
+                      "Held by the server from the moment it is posted; a flat fee to post."
+                    : "Held by the server from the moment it is posted. A flat fee to post; the "
+                      "market's fee is paid by whoever takes it. What is not taken goes back to "
+                      "you.",
                 TextStyle::Small().Tint(t.colors.dim).Wrap());
         });
     L.End();

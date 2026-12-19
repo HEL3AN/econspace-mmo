@@ -1160,6 +1160,45 @@ std::string DescribeBoard(const std::vector<Proto::DealView>& board, double now)
                 add("a chart (" + c + ")");
             return items.empty() ? std::string("nothing") : items;
         };
+        if (d.kind == "courier")
+        {
+            // A courier contract (#473 slice 4): goods carried to a station for a reward, the
+            // collateral the courier puts up and how much of the goods' value it covers.
+            out += Fmt("#%d  COURIER %s%s at %s%s: carry %s to %s for a reward of %lld cr; "
+                       "collateral %lld cr, which covers %.0f%% of the goods' %.0f cr value there; "
+                       "%.1f days left",
+                       d.id, d.issuer.c_str(), d.to.empty() ? "" : (" -> " + d.to).c_str(),
+                       d.place.c_str(), d.here ? " (here)" : "", bundle(d.give, 0, {}).c_str(),
+                       d.dest.c_str(), d.giveCredits, d.collateral, d.cover * 100.0, d.value,
+                       (d.deadline - now) / 86400.0);
+            if (d.fee > 0.0)
+                out += Fmt("; market fee out of the reward %.0f cr", d.fee);
+            if (d.quoteFee > 0.0)
+                out +=
+                    Fmt("; the freight service quotes %.0f cr, %.0f h", d.quoteFee, d.quoteHours);
+            else if (!d.quoteWhy.empty())
+                out += "; the freight service will not carry it (" + d.quoteWhy + ")";
+            if (!d.carrier.empty())
+                out += "; carried by " + d.carrier;
+            if (d.carried)
+                out += d.canDeliver ? "  [you carry it, and you are at the destination: "
+                                      "deal_act deliver with id]"
+                                    : "  [you carry it: " + d.why + "]";
+            else if (d.mine && d.carrier.empty())
+                out += d.canService ? "  [yours: deal_act cancel with id, or service with id to "
+                                      "send it by the freight service instead]"
+                                    : "  [yours: deal_act cancel with id]";
+            else if (d.mine)
+                out += "  [yours, being carried]";
+            else if (d.canAccept)
+                out += "  [you can take it and carry it: deal_act accept with id]";
+            else if (!d.why.empty())
+                out += "  [not now: " + d.why + "]";
+            if (!d.note.empty())
+                out += "  NOTE: " + d.note;
+            out += "\n";
+            continue;
+        }
         out += Fmt("#%d  %s%s at %s%s: gives %s, for %s; ", d.id, d.issuer.c_str(),
                    d.to.empty() ? "" : (" -> " + d.to).c_str(), d.place.c_str(),
                    d.here ? " (here)" : "", bundle(d.give, d.giveCredits, d.giveCharts).c_str(),

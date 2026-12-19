@@ -387,7 +387,7 @@ nlohmann::json Simulation::ExchangeJson(const Contract& c)
                            { "hops", k.hops },
                            { "from", k.from } });
     return { { "id", c.id },
-             { "kind", "exchange" },
+             { "kind", c.kind },
              { "issuer", c.issuer },
              { "poster", c.poster },
              { "to", c.to },
@@ -400,14 +400,26 @@ nlohmann::json Simulation::ExchangeJson(const Contract& c)
              { "ask", ask },
              { "askCredits", c.asking.credits },
              { "postedAt", c.postedAt },
-             { "deadline", c.deadline } };
+             { "deadline", c.deadline },
+             { "dest", c.dest },
+             { "destName", c.destName },
+             { "collateral", c.collateral },
+             { "carrier", c.carrier },
+             { "carrierCorp", c.carrierCorp },
+             { "takenAt", c.takenAt } };
 }
 
 bool Simulation::ExchangeFrom(const nlohmann::json& cj, Contract& c) const
 {
     using nlohmann::json;
-    c.kind = "exchange";
+    c.kind = cj.value("kind", std::string()) == "courier" ? "courier" : "exchange";
     c.id = cj.value("id", 0);
+    c.dest = cj.value("dest", std::string());
+    c.destName = cj.value("destName", std::string());
+    c.collateral = cj.value("collateral", 0LL);
+    c.carrier = cj.value("carrier", std::string());
+    c.carrierCorp = cj.value("carrierCorp", std::string());
+    c.takenAt = cj.value("takenAt", 0.0);
     c.issuer = cj.value("issuer", std::string());
     c.poster = cj.value("poster", std::string());
     c.to = cj.value("to", std::string());
@@ -419,6 +431,8 @@ bool Simulation::ExchangeFrom(const nlohmann::json& cj, Contract& c) const
     c.postedAt = cj.value("postedAt", 0.0);
     c.deadline = cj.value("deadline", 0.0);
     if (c.id <= 0 || c.issuer.empty() || c.poster.empty() || c.place.empty())
+        return false;
+    if (c.IsCourier() && c.dest.empty())
         return false;
     // A good this world no longer has cannot be given back: its line is dropped. The rest of
     // what was held still is -- the contract is kept as long as anything of it can be.
@@ -503,7 +517,8 @@ void Simulation::ReadContracts(const nlohmann::json& j)
     {
         if (!cj.is_object())
             continue;
-        if (cj.value("kind", std::string()) == "exchange")
+        const std::string kind = cj.value("kind", std::string());
+        if (kind == "exchange" || kind == "courier")
         {
             Contract e;
             if (ExchangeFrom(cj, e) && e.id > 0 && contracts_.count(e.id) == 0)

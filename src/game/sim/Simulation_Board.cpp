@@ -127,13 +127,15 @@ void Simulation::PayAccount(const std::string& account, double amount)
 
 // What an issuer is given, at the station: a pilot's hangar there, a corporation's office, or --
 // where that office is gone -- the pilot who posted it.
-void Simulation::GiveToIssuer(const Contract& c, const Inventory& goods, long long credits)
+void Simulation::GiveToIssuer(const Contract& c, const Inventory& goods, long long credits,
+                              const std::string& where)
 {
-    std::string corpId;
+    const std::string& place = where.empty() ? c.place : where;
+    std::string        corpId;
     if (Corps::CorpOwner(c.issuer, corpId) && corps_.Find(corpId) != nullptr)
     {
-        Inventory* office = corps_.OfficeOf(corpId, c.place) != nullptr
-                                ? corps_.OfficeGoods(corpId, c.place, "shared")
+        Inventory* office = corps_.OfficeOf(corpId, place) != nullptr
+                                ? corps_.OfficeGoods(corpId, place, "shared")
                                 : nullptr;
         if (office != nullptr)
         {
@@ -143,7 +145,7 @@ void Simulation::GiveToIssuer(const Contract& c, const Inventory& goods, long lo
         }
         else if (!goods.Empty())
         {
-            Hangar* h = HangarOf(c.place, c.poster, true);
+            Hangar* h = HangarOf(place, c.poster, true);
             for (const auto& [type, n] : goods.All())
                 h->goods.Add(type, n);
         }
@@ -153,7 +155,7 @@ void Simulation::GiveToIssuer(const Contract& c, const Inventory& goods, long lo
     }
     if (!goods.Empty())
     {
-        Hangar* h = HangarOf(c.place, c.issuer, true);
+        Hangar* h = HangarOf(place, c.issuer, true);
         for (const auto& [type, n] : goods.All())
             h->goods.Add(type, n);
     }
@@ -171,6 +173,8 @@ std::string Simulation::DealProblem(const ClientSession& s, const Contract& c, b
         if (toCorp ? corps_.IdOf(s.accountName) != corpId : !SameName(c.to, s.accountName))
             return "it is not offered to you";
     }
+    if (c.Carried())
+        return c.carrier == s.accountName ? "you are carrying it" : "it is being carried";
     if (c.poster == s.accountName || c.issuer == s.accountName)
         return "it is yours: cancel it to take it back";
     std::string issuerCorp;
@@ -180,6 +184,26 @@ std::string Simulation::DealProblem(const ClientSession& s, const Contract& c, b
     const SystemState* st = SystemOf(s);
     if (station == nullptr || st == nullptr || HangarKey(*st, *station) != c.place)
         return "dock at " + c.placeName + " to take it";
+    if (c.IsCourier())
+    {
+        if (forCorp)
+        {
+            const Corps::Corp* corp = corps_.Of(s.accountName);
+            if (corp == nullptr || !corps_.Commands(s.accountName, Corps::OwnerOf(corp->id)))
+                return "only your corporation's CEO or a director acts for it";
+            if (corp->treasury < (double)c.collateral)
+                return "the treasury lacks " + Cr(c.collateral) + " of collateral";
+        }
+        else if (std::floor(s.account.GetMoney()) < (double)c.collateral)
+            return "you lack " + Cr(c.collateral) + " of collateral";
+        if (s.ship != nullptr &&
+            c.giveGoods.Used() > s.ship->GetCargoCapacity() - s.ship->GetCargoUsed())
+            return "your hold has room for " +
+                   std::to_string(
+                       std::max(0, s.ship->GetCargoCapacity() - s.ship->GetCargoUsed())) +
+                   ", it needs " + std::to_string(c.giveGoods.Used());
+        return std::string();
+    }
     if (forCorp)
     {
         const Corps::Corp*   corp = corps_.Of(s.accountName);
@@ -241,12 +265,15 @@ std::vector<Proto::DealView> Simulation::BoardFor(const ClientSession& s) const
         const bool  toMyCorp = Corps::CorpOwner(c.to, toCorp) && toCorp == myCorp;
         const bool  addressed = !c.to.empty() && (toMyCorp || SameName(c.to, s.accountName));
         const bool  here_ = !hereKey.empty() && c.place == hereKey;
+        const bool  carriedByMe = c.Carried() && c.carrier == s.accountName;
         // On the board here when it is open or is for this pilot; the pilot's own and what is
-        // addressed to them wherever they are.
-        if (!(mine || addressed || (here_ && c.to.empty())))
+        // addressed to them wherever they are. A courier contract taken is no longer offered:
+        // only its issuer and its courier see it.
+        if (!(mine || carriedByMe || (!c.Carried() && (addressed || (here_ && c.to.empty())))))
             continue;
         Proto::DealView d;
         d.id = c.id;
+        d.kind = c.kind;
         if (corpIssued)
         {
             const Corps::Corp* corp = corps_.Find(issuerCorp);
@@ -288,7 +315,15 @@ std::vector<Proto::DealView> Simulation::BoardFor(const ClientSession& s) const
                              " times the market value of what it asks";
             }
         }
-        if (here_ && !mine)
+        if (c.IsCourier())
+            DescribeCourier(s, c, d, mine, carriedByMe);
+        if (c.Carried())
+        {
+            d.canAccept = false;
+            if (!carriedByMe)
+                d.why = "carried by " + c.carrier;
+        }
+        else if (here_ && !mine)
         {
             d.why = DealProblem(s, c, false);
             d.canAccept = d.why.empty();
@@ -350,7 +385,26 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
         return refuse("you keep " + std::to_string(open) + " open already, the most there may be");
 
     // What it is for.
-    if (a.giving.goods.empty() && a.giving.credits <= 0 && a.giving.charts.empty())
+    const bool courier = a.kind == "courier";
+    if (!a.kind.empty() && a.kind != "exchange" && !courier)
+        return refuse("there is no kind of contract called " + a.kind);
+    std::string dest;
+    if (courier)
+    {
+        if (a.giving.goods.empty())
+            return refuse("a courier contract carries goods: put some up");
+        if (a.giving.credits <= 0)
+            return refuse("a courier is paid a reward: give some credits");
+        if (!a.giving.charts.empty() || !a.asking.Empty())
+            return refuse("a courier contract carries goods for a reward and asks for nothing");
+        std::string whyNot;
+        dest = FindDestination(s, a.dest, whyNot);
+        if (dest.empty())
+            return refuse(whyNot);
+        if (dest == place)
+            return refuse("it is already at " + PlaceName(dest) + ": name another station");
+    }
+    else if (a.giving.goods.empty() && a.giving.credits <= 0 && a.giving.charts.empty())
         return refuse("it gives nothing: put something up");
     if (!a.asking.charts.empty())
         return refuse("a contract may ask for goods and credits, not charts");
@@ -381,27 +435,34 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
     days = std::min(days, rules.maxDays);
 
     // Room for what it asks, kept for it: the hangar or the office that will receive it.
-    const Inventory askGoods = ToInventory(a.asking.goods);
-    int             reserved = 0;
-    for (const auto& kv : contracts_)
-        if (kv.second.IsExchange() && kv.second.issuer == issuer && kv.second.place == place)
-            reserved += Volume(ToInventory(kv.second.asking.goods));
-    int room = 0;
+    // For a courier contract, the room is at the destination: it receives the goods.
+    const Inventory askGoods = courier ? ToInventory(a.giving.goods) : ToInventory(a.asking.goods);
+    const std::string receiving = courier ? dest : place;
+    const int         reserved = KeptRoom(issuer, receiving);
+    int               room = 0;
+    const Entity*     receiver = courier ? OfficeStation(dest) : station;
+    if (receiver == nullptr)
+        return refuse("the destination is gone");
     if (corp != nullptr)
     {
-        const Corps::Office* office = OfficeHere(s);
-        int                  used = 0;
+        const Corps::Office* office = corps_.OfficeOf(corp->id, receiving);
+        if (office == nullptr || OfficeLocked(*office))
+            return refuse(std::string("your corporation has no open office ") +
+                          (courier ? "at the destination" : "here"));
+        int used = 0;
         for (const auto& d : office->goods)
             used += d.second.Used();
         room = WorldRules::OfficeRules().units - used;
     }
     else
     {
-        Hangar* h = HangarOf(place, s.accountName, true);
-        room = HangarCapacity(*h, *station) - h->goods.Used();
+        const Hangar* h = FindHangar(receiving, s.accountName);
+        room = HangarCapacity(h != nullptr ? *h : Hangar(), *receiver) -
+               (h != nullptr ? h->goods.Used() : 0);
     }
     if (Volume(askGoods) > room - reserved)
-        return refuse("there is no room here to receive what it asks, " +
+        return refuse(std::string("there is no room ") + (courier ? "at the destination" : "here") +
+                      " to receive " + (courier ? "the goods" : "what it asks") + ", " +
                       std::to_string(std::max(0, room - reserved)) + " free of " +
                       std::to_string(Volume(askGoods)));
 
@@ -485,7 +546,13 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
 
     Contract c;
     c.id = nextContractId_++;
-    c.kind = "exchange";
+    c.kind = courier ? "courier" : "exchange";
+    if (courier)
+    {
+        c.dest = dest;
+        c.destName = PlaceName(dest);
+        c.collateral = a.collateral;
+    }
     c.issuer = issuer;
     c.poster = s.accountName;
     c.to = to;
@@ -500,11 +567,17 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
     c.postedAt = time_;
     c.deadline = time_ + days * 86400.0;
     contracts_[c.id] = c;
-    const std::string said = "posted contract #" + std::to_string(c.id) + " at " + c.placeName +
-                             ": gives " + Say(c.giveGoods, c.giveCredits, chartNames) + " for " +
-                             Say(askGoods, c.asking.credits, {}) +
-                             (to.empty() ? "" : ", offered to " + a.to) + " (" +
-                             Cr((long long)std::ceil(fee)) + " to post)";
+    const std::string said =
+        courier
+            ? "posted courier contract #" + std::to_string(c.id) + " at " + c.placeName + ": " +
+                  Say(c.giveGoods, 0, {}) + " to " + c.destName + " for a reward of " +
+                  Cr(c.giveCredits) + ", " + Cr(c.collateral) + " of collateral" +
+                  (to.empty() ? "" : ", offered to " + a.to) + " (" +
+                  Cr((long long)std::ceil(fee)) + " to post)"
+            : "posted contract #" + std::to_string(c.id) + " at " + c.placeName + ": gives " +
+                  Say(c.giveGoods, c.giveCredits, chartNames) + " for " +
+                  Say(askGoods, c.asking.credits, {}) + (to.empty() ? "" : ", offered to " + a.to) +
+                  " (" + Cr((long long)std::ceil(fee)) + " to post)";
     s.RecordEvent(Ev::Kind::Notice, "Contract " + said);
     if (corp != nullptr)
         corps_.Record(s.accountName, Ev::Kind::Notice, s.accountName + " " + said);
@@ -528,6 +601,8 @@ bool Simulation::AcceptDeal(ClientSession& s, int id, bool forCorp)
     const std::string problem = DealProblem(s, c, forCorp);
     if (!problem.empty())
         return refuse(problem);
+    if (c.IsCourier())
+        return AcceptCourier(s, c, forCorp);
     SystemState*  st = SystemOf(s);
     const Entity* station = DockedHangarStation(s);
 
@@ -677,6 +752,8 @@ void Simulation::EndDeal(int id, const std::string& why)
     const auto it = contracts_.find(id);
     if (it == contracts_.end() || !it->second.IsExchange())
         return;
+    if (it->second.Carried())  // the courier has the goods: only delivery or FailCourier ends it
+        return;
     const Contract c = it->second;
     contracts_.erase(it);
     // Everything held goes back; the posting fee was the price of the board and is not.
@@ -708,6 +785,13 @@ bool Simulation::CancelDeal(ClientSession& s, int id)
         s.RecordEvent(Ev::Kind::Notice, "Contract not cancelled: it is not yours");
         return false;
     }
+    if (c.Carried())
+    {
+        s.RecordEvent(Ev::Kind::Notice,
+                      "Contract not cancelled: " + c.carrier +
+                          " is carrying it; it ends when it is delivered or fails");
+        return false;
+    }
     EndDeal(id, "was cancelled");
     return true;
 }
@@ -716,10 +800,11 @@ void Simulation::StepBoard()
 {
     std::vector<int> over;
     for (const auto& kv : contracts_)
-        if (kv.second.IsExchange() && time_ > kv.second.deadline)
+        if (kv.second.IsExchange() && !kv.second.Carried() && time_ > kv.second.deadline)
             over.push_back(kv.first);
     for (int id : over)
         EndDeal(id, "ran out of time");
+    StepCouriers();
 }
 
 void Simulation::ApplyBoard(ClientSession& s, const Proto::Act::Board& a)
@@ -730,6 +815,10 @@ void Simulation::ApplyBoard(ClientSession& s, const Proto::Act::Board& a)
         AcceptDeal(s, a.id, a.corp);
     else if (a.action == "cancel")
         CancelDeal(s, a.id);
+    else if (a.action == "deliver")
+        DeliverCourier(s, a.id);
+    else if (a.action == "service")
+        SendByService(s, a.id);
     else
         s.RecordEvent(Ev::Kind::Notice, "Contract: unknown action '" + a.action + "'");
 }

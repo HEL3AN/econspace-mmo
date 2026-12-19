@@ -203,6 +203,10 @@ void Simulation::ServerRespawnPlayer(ClientSession& s)
     SystemState*                 here = SystemOf(s);
     const std::string            where = SystemName(s.systemId);
 
+    // A courier's goods go with the ship (a wreck holds the share it always does): what the
+    // collateral is for (#473 slice 4).
+    FailCouriersOf(s.accountName, "lost their ship and the goods with it");
+
     // What went with it: the ship as fitted, at this system's prices, and the hold.
     const double value = here != nullptr ? ValueOf(s, hull, *here) : 0.0;
     int          cargo = 0;

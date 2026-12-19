@@ -109,7 +109,10 @@ namespace Save
 //    object as a load error, and would drop the field and save the world without it.
 // 24: a contract may be a pilot's, an exchange (#473): it holds the goods, credits and charts its
 //    issuer put up, and an older reader would drop it and lose them -- the dangerous reading.
-inline constexpr int WORLD_VERSION = 24;
+// 25: a contract may be a courier's (#473 slice 4): it carries a destination, a collateral and,
+//    once taken, the courier and what they put up. A version 24 build reads the kind as the
+//    market's, and drops the goods and credits it holds.
+inline constexpr int WORLD_VERSION = 25;
 
 // 2: a ship's position is in a system a million units across (#159). An older one is
 //    read for everything else, and the ship is placed beside a station.

@@ -675,6 +675,23 @@ json DealJson(const Proto::DealView& d)
         j["why"] = d.why;
     if (!d.note.empty())
         j["note"] = d.note;
+    if (!d.kind.empty() && d.kind != "exchange")
+    {
+        j["kind"] = d.kind;
+        j["dest"] = d.dest;
+        j["col"] = d.collateral;
+        j["cover"] = d.cover;
+        j["val"] = d.value;
+        if (!d.carrier.empty())
+            j["by2"] = d.carrier;
+        j["carried"] = d.carried;
+        j["deliver"] = d.canDeliver;
+        j["qfee"] = d.quoteFee;
+        j["qh"] = d.quoteHours;
+        if (!d.quoteWhy.empty())
+            j["qwhy"] = d.quoteWhy;
+        j["svc"] = d.canService;
+    }
     return j;
 }
 
@@ -712,6 +729,18 @@ Proto::DealView ReadDeal(const json& j)
     d.canAccept = j.value("ok", false);
     d.why = j.value("why", std::string());
     d.note = j.value("note", std::string());
+    d.kind = j.value("kind", std::string("exchange"));
+    d.dest = j.value("dest", std::string());
+    d.collateral = j.value("col", 0LL);
+    d.cover = j.value("cover", 0.0);
+    d.value = j.value("val", 0.0);
+    d.carrier = j.value("by2", std::string());
+    d.carried = j.value("carried", false);
+    d.canDeliver = j.value("deliver", false);
+    d.quoteFee = j.value("qfee", 0.0);
+    d.quoteHours = j.value("qh", 0.0);
+    d.quoteWhy = j.value("qwhy", std::string());
+    d.canService = j.value("svc", false);
     return d;
 }
 
@@ -993,6 +1022,11 @@ struct ActionWriter
             j["days"] = a.days;
         if (a.corp)
             j["corp"] = true;
+        if (!a.kind.empty())
+            j["kind"] = a.kind;
+        Text("dest", a.dest);
+        if (a.collateral != 0)
+            j["col"] = a.collateral;
     }
     void operator()(const Act::Deal& a) const
     {
@@ -1446,7 +1480,19 @@ bool ReadAction(const json& j, Proto::Action& out)
         ok = text("do", a.action) && ReadInt(j, "id", 0, 0, ID_MAX, a.id) &&
              ReadBundle(j, "give", a.giving) && ReadBundle(j, "ask", a.asking) &&
              text("to", a.to) && ReadInt(j, "days", 0, 0, 365, a.days) &&
-             ReadBool(j, "corp", a.corp);
+             ReadBool(j, "corp", a.corp) && text("kind", a.kind) && text("dest", a.dest);
+        if (ok)
+        {
+            const auto col = j.find("col");
+            if (col != j.end())
+            {
+                const long long c = col->is_number_integer() ? col->get<long long>() : -1;
+                if (c < 0 || c > Exchange::MAX_CREDITS)
+                    ok = false;
+                else
+                    a.collateral = c;
+            }
+        }
         out = std::move(a);
     }
     else if (verb == "deal")

@@ -372,6 +372,7 @@ add_library(simcore STATIC
     src/game/sim/Simulation_Hangars.cpp   # personal hangars at the stations, and their rent (#472)
     src/game/sim/Simulation_Delivery.cpp  # the NPC delivery service: quotes and freight (#472)
     src/game/sim/Simulation_Board.cpp     # exchange contracts: held goods, audiences, the board (#473)
+    src/game/sim/Simulation_Courier.cpp   # courier contracts: carried goods, collateral, delivery (#473)
     src/game/sim/Simulation_Exchange.cpp  # trade between pilots, and what a chart given is (#473)
     src/game/sim/Simulation_Knowledge.cpp # who knows which systems: public, own, corporation (#431)
     src/game/sim/Simulation_Scan.cpp      # signatures and the ship's scanner (#346)

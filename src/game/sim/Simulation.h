@@ -105,7 +105,24 @@ struct Contract
     long long              giveCredits = 0;
     std::vector<ChartCopy> giveCharts;
     Exchange::Bundle       asking;  // goods and credits, never charts
-    bool                   IsExchange() const { return kind == "exchange"; }
+    // A pilot's contract of either kind: what the market's code leaves alone.
+    bool IsExchange() const { return kind == "exchange" || kind == "courier"; }
+
+    // Courier (#473 slice 4): kind "courier". `giveGoods` are the goods to carry, held here at
+    // `place` until a courier takes them into their hold, and `giveCredits` the reward, held
+    // from the posting. `collateral` is what the issuer asks the courier to put up; once taken
+    // (`carrier` set) it is held here too, and `giveGoods` is only the manifest of what the
+    // courier's hold must hold -- the goods themselves are the courier's to carry. Handed in at
+    // `dest`, the reward comes to the courier with their collateral back; lost, late or never
+    // delivered, the collateral and the reward are the issuer's.
+    bool        IsCourier() const { return kind == "courier"; }
+    std::string dest;            // the hangar key of the station it is carried to
+    std::string destName;        // "Station, System", for a reader
+    long long   collateral = 0;  // asked of the courier
+    std::string carrier;         // the pilot flying it; empty until taken
+    std::string carrierCorp;     // the corporation's id when it is taken for one, else empty
+    double      takenAt = 0.0;   // world time
+    bool        Carried() const { return IsCourier() && !carrier.empty(); }
 };
 
 class Simulation
@@ -2715,6 +2732,9 @@ private:
     // `to` is given a copy of what `from` has of a system.
     void GrantChart(ClientSession& from, ClientSession& to, const std::string& systemId);
     std::vector<std::string> tradeLog_;
+    // The freight service's quote for a courier contract's route, kept for a minute of world
+    // time so a board read every snapshot does not plan a route each time (#473 slice 4).
+    mutable std::map<int, std::pair<double, DeliveryQuote>> courierQuotes_;
     // Whether a system is public by where it is: hand-written space and the centres.
     bool                 PublicByPlace(const std::string& systemId) const;
     static constexpr int SETTLE_STEPS = 3;
@@ -2882,7 +2902,32 @@ private:
     // Money to an account, on or off: the book of owners pays it when they are next on.
     void PayAccount(const std::string& account, double amount);
     // Goods to an issuer, at a station: a pilot's hangar there, or a corporation's office.
-    void GiveToIssuer(const Contract& c, const Inventory& goods, long long credits);
+    void GiveToIssuer(const Contract& c, const Inventory& goods, long long credits,
+                      const std::string& place = std::string());
+    // --- Courier contracts (#473 slice 4; Simulation_Courier.cpp) ---
+    // The courier takes the goods into their hold, putting up the collateral.
+    bool AcceptCourier(ClientSession& s, const Contract& c, bool forCorp);
+    // Docked at the destination: the goods out of the hold into the issuer's room there, the
+    // reward and the collateral to the courier.
+    bool DeliverCourier(ClientSession& s, int id);
+    // The goods did not arrive (`why`): the collateral and the reward to the issuer; told both.
+    void FailCourier(int id, const std::string& why);
+    // Every contract `account` is carrying fails (their ship is lost).
+    void FailCouriersOf(const std::string& account, const std::string& why);
+    // The issuer sends the goods of an untaken courier contract by the NPC service instead.
+    bool SendByService(ClientSession& s, int id);
+    // Courier contracts over their time, or whose goods are no longer in the courier's hold.
+    void StepCouriers();
+    // Where `text` -- a station's key, "Station, System" or a station's name -- is, among the
+    // systems `s` knows; empty with `why` otherwise.
+    std::string FindDestination(const ClientSession& s, const std::string& text,
+                                std::string& why) const;
+    // What the board says of a courier contract: where, the covered share, the NPC service's
+    // quote for the same route, and what `s` may do with it.
+    void DescribeCourier(const ClientSession& s, const Contract& c, Proto::DealView& d, bool mine,
+                         bool carriedByMe) const;
+    // Room that open contracts of `issuer` have kept at `place`.
+    int KeptRoom(const std::string& issuer, const std::string& place) const;
     // What an exchange contract is worth at its station's market, goods at mid price.
     double        DealValue(const SystemState& st, const Inventory& goods, long long credits) const;
     static double GoodsValue(const SystemState& st, const std::vector<Exchange::GoodLine>& g);
