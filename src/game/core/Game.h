@@ -260,6 +260,7 @@ private:
     void DrawHangarContent(const Ui::Frame& f);   // the hulls: fly, switch, buy
     void DrawLossContent(const Ui::Frame& f);     // a ship was lost: what, and what paid (#344)
     void DrawPaintPainter(Ui::Layout& L);         // a pilot's own paint on a livery (#552)
+    void DrawModuleBar(Ui::Layout& L);            // the status window's module slots (#619 slice 3)
     void DrawFitTab(Ui::Layout& L, bool wide);    // ...and the Fit tab: refit (#279)
     // Orders to the server (#343); `where` is the container sold from or bought into, empty for
     // the hold (#472).
@@ -641,8 +642,9 @@ private:
 
     // Combat (damage/cooldown are server-side; here only the weapon toggle and beam render).
     bool               weaponOn_ = false;
-    std::vector<Beam>  beams_;    // weapon beams for the current frame
-    std::vector<Flash> flashes_;  // an impact's moment, for a couple of seconds (#617)
+    bool               holdingFire_ = false;  // Space is down: group 1 is on while it is (#619)
+    std::vector<Beam>  beams_;                // weapon beams for the current frame
+    std::vector<Flash> flashes_;              // an impact's moment, for a couple of seconds (#617)
 
     // UI (#297). Every window, screen and popup is on the desk, which decides which is in
     // front, who the mouse belongs to this frame and what Esc closes. These are their ids;

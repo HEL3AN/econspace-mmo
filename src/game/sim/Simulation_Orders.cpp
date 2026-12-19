@@ -55,7 +55,7 @@ void BendAroundBodies(Proto::Command& nav, Vector2 from, const SystemState& st)
 int Simulation::GiveOrder(ClientSession& s, const Orders::Order& o)
 {
     if (s.HasRunningOrder() && s.order.kind == Orders::Kind::Attack)
-        s.weaponOn = false;  // the attack it replaces armed it
+        s.ArmWeapons(false);  // the attack it replaces armed it
     s.order = o;
     s.orderId = ++s.nextOrderId;
     s.orderStatus = Orders::Status::Running;
@@ -105,7 +105,7 @@ void Simulation::AbortOrder(ClientSession& s, const std::string& why)
         s.ship->ReleaseHold();  // nothing else would: a hold is standing
     }
     if (s.order.kind == Orders::Kind::Attack)
-        s.weaponOn = false;  // armed for the order, and only for it
+        s.ArmWeapons(false);  // armed for the order, and only for it
 }
 
 void Simulation::StepPlayerOrder(ClientSession& s, SystemState& st, float dt)
@@ -124,7 +124,7 @@ void Simulation::StepPlayerOrder(ClientSession& s, SystemState& st, float dt)
             s.ship->ReleaseHold();  // a hold order's, or the approach's to a moving target
         }
         if (s.order.kind == Orders::Kind::Attack)
-            s.weaponOn = false;
+            s.ArmWeapons(false);
         // The journal entry is the point: it is what an agent sleeps on rather than
         // polling the world to find out whether its order is done.
         s.RecordEvent(status == Orders::Status::Done ? Ev::Kind::OrderDone : Ev::Kind::OrderFailed,
@@ -500,7 +500,7 @@ void Simulation::StepPlayerOrder(ClientSession& s, SystemState& st, float dt)
         case Orders::Kind::Attack:
         {
             const int id = s.order.targetId;
-            s.weaponOn = true;
+            s.ArmWeapons(true);
             Sim::StepPlayerShip(*s.ship, Proto::Command{}, 1.0f, dt);
             PlayerCombatEvents ev;
             if (StepPlayerFire(s, st, s.HeldTarget() == id ? id : 0, dt, &ev))

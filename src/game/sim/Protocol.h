@@ -38,7 +38,9 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    95;  // 95: a scanner line of a field carries what it is made of, its richness and its stage
+    96;  // 96: the module bar (#619): the verb `module` (switch a slot or a weapon group, regroup a
+         // slot) and a PlayerView's `mods`, each active module's on, group, cycle and why it idles;
+         // 95: a scanner line of a field carries what it is made of, its richness and its stage
          // (#617 slice 3);
          // 94: courier contracts (#473 slice 4): `board` carries `kind`, `dest` and `collateral`,
          // and a DealView the courier's fields, the covered share and the NPC quote;
@@ -540,6 +542,16 @@ struct Fire
 {
     bool on = false;  // the guns, on or off; they fire only at a held active lock
 };
+// A module of the ship (#619 slice 3, documents/combat_and_flight.md 3.5): switch a slot, or a
+// weapon group, or move a slot to another group. Slots are numbered from 1 as the module bar
+// shows them, groups from 1 to Ships::MAX_GROUPS. A cycle in progress always completes.
+struct Module
+{
+    int  slot = 0;         // the slot to switch or regroup; 0 -- none
+    int  group = 0;        // the group to switch (when `slot` is 0), or the one `slot` moves to
+    int  on = -1;          // 1 on, 0 off, -1 toggle; ignored when only regrouping
+    bool regroup = false;  // `slot` moves to `group` and nothing is switched
+};
 }  // namespace Act
 
 using Action =
@@ -550,7 +562,7 @@ using Action =
                  Act::PayBounty, Act::AcceptOffer, Act::CompleteMission, Act::GiveOrder,
                  Act::AbortOrder, Act::Jump, Act::Loot, Act::Scan, Act::Deploy, Act::Dismantle,
                  Act::SetDefence, Act::Deal, Act::Board, Act::Lock, Act::Unlock, Act::SetActive,
-                 Act::Fire>;
+                 Act::Fire, Act::Module>;
 
 // Entity kind. The wire uses the engine's enum rather than a parallel copy, so there is
 // no translation between "what the world says an object is" and "what the snapshot says",
@@ -618,6 +630,19 @@ struct LockedByView
 {
     int  id = 0;  // the ship locking them: an NPC's or another pilot's
     bool held = false;
+};
+
+// One active module as the pilot sees it (#619 slice 3): its slot on the bar is its place in
+// the list, from 1. `why` is what keeps a module that is on from running; empty when nothing.
+struct ModuleView
+{
+    std::string id;        // the part, "weapons.laser"; "base.gun"
+    int         kind = 0;  // Ships::ModuleKind
+    bool        on = false;
+    int         group = 1;
+    float       cycle = 0.0f;  // seconds a run takes; 0 -- continuous
+    float       left = 0.0f;   // seconds left of the run in progress
+    std::string why;
 };
 
 // One entry of a player's design library: their name for it, and the design's id.
@@ -865,12 +890,13 @@ struct PlayerView
     // The standing hold, if any (#157). Mirrored like the warp and the autopilot: the
     // client has to have it in order to replay unacknowledged inputs on top of a snapshot,
     // and it is what the HUD reports the ship is doing.
-    int   holdMode = 0;  // 0 none, 1 orbit, 2 keep at range, 3 follow (#298)
-    int   holdTargetId = 0;
-    float holdRange = 0.0f;
-    bool  stabilizer = true;
-    bool  mining = false;
-    bool  weaponOn = false;
+    int                     holdMode = 0;  // 0 none, 1 orbit, 2 keep at range, 3 follow (#298)
+    int                     holdTargetId = 0;
+    float                   holdRange = 0.0f;
+    bool                    stabilizer = true;
+    bool                    mining = false;
+    bool                    weaponOn = false;  // any weapon module on
+    std::vector<ModuleView> modules;           // the module bar (#619 slice 3)
     // Targeting (#619): the locks held or forming (the active one flagged), how many the ship
     // may hold and from how far, and who is locking it.
     std::vector<LockView>     locks;

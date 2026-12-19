@@ -244,7 +244,8 @@ struct Doer
     void operator()(const Proto::Act::Lock& a) { sim.LockTarget(s, a.id); }
     void operator()(const Proto::Act::Unlock& a) { sim.Unlock(s, a.id); }
     void operator()(const Proto::Act::SetActive& a) { sim.SetActiveLock(s, a.id); }
-    void operator()(const Proto::Act::Fire& a) { s.weaponOn = a.on; }
+    void operator()(const Proto::Act::Fire& a) { s.ArmWeapons(a.on); }
+    void operator()(const Proto::Act::Module& a) { sim.ApplyModule(s, a); }
 };
 }  // namespace
 

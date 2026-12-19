@@ -2918,6 +2918,70 @@ std::vector<Tool> BuildTools()
           } });
 
     tools.push_back(
+        { "module",
+          "Work the ship's modules, the keys of the module bar. observe's MODULES lists every "
+          "active module by its slot (1 is the base gun every ship has, then the fit's weapons "
+          "and mining laser). Give 'slot' to switch one -- on true/false, else it toggles -- "
+          "or 'group' (1-4) to switch every weapon in that group; weapons all start in group 1, "
+          "which is what Space fires. 'move_to_group' with 'slot' puts a weapon in another "
+          "group (kept with the design; also allowed docked). A weapon fires at your active "
+          "lock once it is held, each module at its own cycle and reach -- one out of range "
+          "waits and says so in MODULES -- and switching a module off never cuts a cycle "
+          "already begun. With nothing given it only lists. 'fire' remains the master switch "
+          "of every gun.",
+          Obj({ { "slot", Num("a module's slot from observe's MODULES (1-based)") },
+                { "group", Num("a weapon group, 1-4") },
+                { "on", Bool("true switches on, false off; default toggles") },
+                { "move_to_group", Num("move 'slot' to this weapon group (1-4)") } },
+              {}),
+          [](const Rpc::Json& args)
+          {
+              RequireLive();
+              const int          slot = (int)NumberOr(args, "slot", 0);
+              const int          group = (int)NumberOr(args, "group", 0);
+              const int          move = (int)NumberOr(args, "move_to_group", 0);
+              Proto::Act::Module m;
+              if (move > 0)
+              {
+                  if (slot <= 0)
+                      throw Rpc::Error{ Rpc::INVALID_PARAMS, "move_to_group needs a slot" };
+                  m.slot = slot;
+                  m.group = move;
+                  m.regroup = true;
+              }
+              else if (slot > 0 || group > 0)
+              {
+                  m.slot = slot;
+                  m.group = slot > 0 ? 0 : group;
+                  if (args.contains("on") && args["on"].is_boolean())
+                      m.on = args["on"].get<bool>() ? 1 : 0;
+              }
+              if (m.slot > 0 || m.group > 0)
+              {
+                  const int   seq = g_session.LastEventSeq();
+                  std::string why;
+                  if (!Confirm(m, why))
+                      return "module: " + why;
+                  for (const Ev::Event& e : g_session.EventsSince(seq))
+                      if (e.kind == Ev::Kind::Notice && e.text.rfind("Module:", 0) == 0)
+                          return "module: refused -- " + e.text.substr(8);
+              }
+              std::string out = "module:";
+              int         n = 0;
+              for (const Proto::ModuleView& v : g_session.Snapshot().player.modules)
+              {
+                  n++;
+                  out += "\n  " + std::to_string(n) + " " + v.id + " " +
+                         Ships::KindName((Ships::ModuleKind)v.kind) + (v.on ? " ON" : " off");
+                  if (v.kind == (int)Ships::ModuleKind::Weapon)
+                      out += " group " + std::to_string(v.group);
+                  if (!v.why.empty())
+                      out += " waiting: " + v.why;
+              }
+              return out + "\n(the snapshot may lag a tick; observe has the truth)";
+          } });
+
+    tools.push_back(
         { "unlock",
           "Let go of a lock, freeing its slot; without target_id, every lock. Another held lock "
           "becomes the active one if it was.",
@@ -3404,10 +3468,19 @@ int Selftest(const std::vector<Tool>& tools)
         badLock.find(docked ? "undock first" : "nothing there to lock") != std::string::npos &&
         RunTool(tools, "unlock", Rpc::Json::object()).find("unlock: done") != std::string::npos;
     note("lock and unlock", locks);
+    // 8b) Modules (#619 slice 3): a slot that is not there is refused with the reason, and the
+    // listing names the base gun every ship has.
+    const std::string badModule = RunTool(tools, "module", Rpc::Json{ { "slot", 9 } });
+    const std::string modules = RunTool(tools, "module", Rpc::Json::object());
+    const bool        modulesOk = badModule.find("no slot 9") != std::string::npos &&
+                                  modules.find("base.gun") != std::string::npos;
+    if (!modulesOk)
+        std::fprintf(stderr, "  module said: %s | %s\n", badModule.c_str(), modules.c_str());
+    note("module", modulesOk);
 
     const bool ok = observed && stationId != 0 && ordered && arrived && refused && docked &&
                     listed && accepted && unaffordable && noBounty && building && rules && corp &&
-                    salvage && locks;
+                    salvage && locks && modulesOk;
     // A failure that is really a lost connection should say so, rather than leave a list of
     // FAILs to be read as five separate bugs.
     if (!ok && !g_session.ByeReason().empty())

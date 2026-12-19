@@ -9,6 +9,7 @@
 // Part of the Game class; see Game.cpp.
 #include "render/Material.h"
 #include "core/Game.h"
+#include "core/Modules.h"
 
 #include "core/Actions.h"
 #include "core/Archetype.h"
@@ -1012,6 +1013,8 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
                 L.Field(what, std::string(TextFormat("%.0f%%", f * 100.0f)), t.colors.text);
                 L.Bar(f, t.colors.accent);
             };
+            if (q.after.damage > 0.0f)
+                L.Text("Damage mix", TextStyle::Small().Tint(t.colors.dim));
             for (size_t k = 0; k < types.size() && k < q.after.mix.size(); k++)
                 if (q.after.mix[k] > 0.005f)
                 {
@@ -1020,6 +1023,55 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
                 }
             if (q.after.damage > 0.0f && typed < 0.995f)
                 share("untyped", 1.0f - typed);
+        }
+        // Weapon groups (#619 slice 3): every weapon of the ship as it flies now, with a group to
+        // pick for it (1-4). Group 1 is what Space fires; the module bar's digits and the `module`
+        // tool switch any. The groups are kept with the design, so one applied from the library
+        // comes back as it was left.
+        {
+            const std::vector<Proto::ModuleView>& mods = snapshot_.player.modules;
+            bool                                  any = false;
+            for (const Proto::ModuleView& m : mods)
+                any = any || m.kind == (int)Ships::ModuleKind::Weapon;
+            if (any)
+            {
+                L.Divider();
+                L.Text("Weapon groups", TextStyle::Title());
+                L.Text("Pick a group for each weapon. Space fires group 1; keys 1-8 switch a slot.",
+                       TextStyle::Small().Tint(t.colors.dim).Wrap());
+                for (size_t k = 0; k < mods.size(); ++k)
+                {
+                    const Proto::ModuleView& m = mods[k];
+                    if (m.kind != (int)Ships::ModuleKind::Weapon)
+                        continue;
+                    L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                          [&]
+                          {
+                              L.Row(Box().Width(Size::Percent(0.4f)),
+                                    [&]
+                                    {
+                                        L.Text(TextFormat("%d  %s", (int)k + 1,
+                                                          Obs::ModuleName(m.id).c_str()),
+                                               TextStyle::Body());
+                                    });
+                              L.Text("Group", TextStyle::Small().Tint(t.colors.dim));
+                              for (int g = 1; g <= Ships::MAX_GROUPS; ++g)
+                                  if (L.Button("grp" + std::to_string(k) + "_" + std::to_string(g),
+                                               std::to_string(g), m.group == g) &&
+                                      m.group != g)
+                                      SendAction(Proto::Act::Module{ (int)k + 1, g, 0, true });
+                          });
+                }
+                const std::vector<Ships::FitLine> flown = Ships::PlayerLines(*now);
+                bool                              same = flown.size() == fitDraft_.size();
+                for (size_t k = 0; same && k < flown.size(); ++k)
+                    same = flown[k].module == fitDraft_[k].module &&
+                           flown[k].in == fitDraft_[k].in && flown[k].on == fitDraft_[k].on &&
+                           flown[k].count == fitDraft_[k].count;
+                if (!same)
+                    L.Text("Groups are of the fit being flown; apply a refit to group its guns.",
+                           TextStyle::Small().Tint(t.colors.dim));
+            }
         }
         if (q.changed && !q.design.id.empty())
         {

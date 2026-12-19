@@ -395,20 +395,40 @@ void Simulation::StepNpcCombat(SystemState& st, const std::vector<PlayerPresence
             !GuardProvoked(st, *npc, targetSession, targetNpc != nullptr ? targetNpc->GetId() : 0);
         // The same hit rule a pilot's shot meets (#619 slice 2): from where both ships are now
         // and how they move, in the server's state.
-        const Vector2     vTarget = targetPlayer != nullptr ? targetPlayer->ship->GetVelocity()
-                                    : targetNpc != nullptr  ? targetNpc->GetVelocity()
-                                                            : Vector2{ 0.0f, 0.0f };
-        const Ships::Shot shot =
-            npc->GetGuns().empty()
-                ? Ships::Shot{ npc->GetDamage(), npc->GetMix(), 1.0f }
-                : Ships::Gunnery(npc->GetGuns(), Dist(target->GetPosition(), npos),
-                                 Ships::AngularVelocity(target->GetPosition().x - npos.x,
-                                                        target->GetPosition().y - npos.y,
-                                                        vTarget.x - npc->GetVelocity().x,
-                                                        vTarget.y - npc->GetVelocity().y),
-                                 targetSize);
+        const Vector2 vTarget = targetPlayer != nullptr ? targetPlayer->ship->GetVelocity()
+                                : targetNpc != nullptr  ? targetNpc->GetVelocity()
+                                                        : Vector2{ 0.0f, 0.0f };
+        // Its modules fire, the weapons that are ready and whose reach the target is inside: the
+        // same step a pilot's guns take (#619 slice 3), then the same hit rule over those guns.
+        const float distTo = Dist(target->GetPosition(), npos);
+        Ships::Shot shot{ npc->GetDamage(), npc->GetMix(), 1.0f };
+        if (!npc->GetGuns().empty())
+        {
+            std::vector<Ships::Gun> fired;
+            Ships::ModuleRuntime&   mods = npc->Modules();
+            for (size_t i = 0; i < mods.Size(); ++i)
+            {
+                const Ships::ModuleSpec& spec = mods.Spec(i);
+                if (spec.kind != Ships::ModuleKind::Weapon || spec.gun < 0 || !mods.Ready(i))
+                    continue;
+                const Ships::Gun& g = npc->GetGuns()[(size_t)spec.gun];
+                if (distTo > Ships::ReachOf(g.spec))
+                    continue;  // this one cannot reach; a longer one on the same ship does
+                mods.Begin(i);
+                fired.push_back(g);
+            }
+            if (fired.empty())
+                continue;
+            shot = Ships::Gunnery(fired, distTo,
+                                  Ships::AngularVelocity(target->GetPosition().x - npos.x,
+                                                         target->GetPosition().y - npos.y,
+                                                         vTarget.x - npc->GetVelocity().x,
+                                                         vTarget.y - npc->GetVelocity().y),
+                                  targetSize);
+        }
         target->TakeDamage(shot.damage, shot.mix);
-        npc->ResetFireTimer();
+        if (npc->GetGuns().empty())
+            npc->ResetFireTimer();
         if (firstStrike)
             ChargeFirstStrike(st, *npc, targetPlayer, targetNpc, !target->IsAlive());
         if (targetPlayer != nullptr)  // the player's own guns nearby answer it (#340)

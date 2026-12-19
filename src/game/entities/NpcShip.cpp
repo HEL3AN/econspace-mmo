@@ -50,6 +50,8 @@ NpcShip::NpcShip(Vector2 pos, FactionId faction, NpcRole role, std::vector<Vecto
         damage_ = a->ship.volley;
         mix_ = a->ship.mix;
         guns_ = a->ship.guns;
+        modules_.Reset(a->ship.modules, {});
+        modules_.SetAllOn(Ships::ModuleKind::Weapon, true);  // a crew's guns are always ready
         resist_ = a->ship.resist;
         maxArmour_ = armour_ = a->ship.armour;
         maxHull_ = hull_ = a->ship.combatHull - a->ship.armour;
@@ -118,6 +120,28 @@ void NpcShip::MoveToward(Vector2 dest, float dt, float stopDist)
     }
 }
 
+bool NpcShip::ReadyToFire() const
+{
+    if (modules_.Size() == 0)
+        return fireTimer_ <= 0.0f;
+    for (size_t i = 0; i < modules_.Size(); ++i)
+        if (modules_.Spec(i).kind == Ships::ModuleKind::Weapon && modules_.Ready(i))
+            return true;
+    return false;
+}
+
+void NpcShip::ResetFireTimer()
+{
+    if (modules_.Size() == 0)
+    {
+        fireTimer_ = Ships::PLAYER_FIRE_INTERVAL;
+        return;
+    }
+    for (size_t i = 0; i < modules_.Size(); ++i)
+        if (modules_.Spec(i).kind == Ships::ModuleKind::Weapon && modules_.Ready(i))
+            modules_.Begin(i);
+}
+
 void NpcShip::Update(float dt)
 {
     const Vector2 before = pos_;
@@ -130,6 +154,7 @@ void NpcShip::Fly(float dt)
 {
     if (fireTimer_ > 0.0f)
         fireTimer_ -= dt;
+    modules_.Advance(dt);
 
     // On its way out (#295): nothing turns it from the gate, and it warps to it -- as a long
     // leg is crossed -- to go straight through.

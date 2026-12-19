@@ -1059,6 +1059,15 @@ struct ActionWriter
         Verb("fire");
         j["on"] = a.on;
     }
+    void operator()(const Act::Module& a) const
+    {
+        Verb("module");
+        j["slot"] = a.slot;
+        j["group"] = a.group;
+        j["on"] = a.on;
+        if (a.regroup)
+            j["regroup"] = true;
+    }
 };
 }  // namespace
 
@@ -1527,6 +1536,14 @@ bool ReadAction(const json& j, Proto::Action& out)
         ok = ReadBool(j, "on", a.on);
         out = std::move(a);
     }
+    else if (verb == "module")
+    {
+        Proto::Act::Module a;
+        ok = ReadInt(j, "slot", 0, 0, 64, a.slot) && ReadInt(j, "group", 0, 0, 64, a.group) &&
+             ReadInt(j, "on", -1, -1, 1, a.on);
+        a.regroup = j.value("regroup", false);
+        out = std::move(a);
+    }
     else
         return false;  // a verb this build does not know
     return ok;
@@ -1802,6 +1819,15 @@ json PlayerJson(const Proto::PlayerView& p)
             j["lockedBy"] = std::move(ls);
         }
     }
+    // The module bar (#619 slice 3): [part, kind, on, group, cycle, left, why] per slot.
+    if (!p.modules.empty())
+    {
+        json ms = json::array();
+        for (const Proto::ModuleView& m : p.modules)
+            ms.push_back(json::array(
+                { m.id, m.kind, m.on ? 1 : 0, m.group, Round2(m.cycle), Round2(m.left), m.why }));
+        j["mods"] = std::move(ms);
+    }
     // Only where there is something to scan or a pass under way (#346).
     if (p.scan.until > 0.0 || !p.scan.sigs.empty())
     {
@@ -1993,6 +2019,23 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
         for (const json& l : *ls)
             if (l.is_array() && l.size() == 2 && l[0].is_number_integer())
                 p.lockedBy.push_back({ l[0].get<int>(), l[1].is_number() && l[1].get<int>() != 0 });
+    p.modules.clear();
+    if (const auto ms = pj.find("mods"); ms != pj.end() && ms->is_array())
+        for (const json& m : *ms)
+            if (m.is_array() && m.size() == 7 && m[0].is_string() && m[1].is_number_integer() &&
+                m[2].is_number() && m[3].is_number_integer() && m[4].is_number() &&
+                m[5].is_number() && m[6].is_string())
+            {
+                Proto::ModuleView v;
+                v.id = m[0].get<std::string>();
+                v.kind = m[1].get<int>();
+                v.on = m[2].get<int>() != 0;
+                v.group = m[3].get<int>();
+                v.cycle = m[4].get<float>();
+                v.left = m[5].get<float>();
+                v.why = m[6].get<std::string>();
+                p.modules.push_back(std::move(v));
+            }
     p.scan = Proto::ScanView{};
     const auto scan = pj.find("scan");
     if (scan != pj.end() && scan->is_object())

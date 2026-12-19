@@ -140,6 +140,9 @@ std::string DescribeDesigns(const View& view);
 // A livery spec in words: "plain", "guild", or "guild, painted: hull #rrggbb, band #rrggbb,
 // stripes bands, windows warm". What `observe` shows and what `set_livery` answers with.
 std::string DescribeLivery(const std::string& spec);
+// What a module is called to a pilot (#619 slice 3): its good's name ("Laser") where the registry
+// has one, "Base gun" for the gun every ship has, else the part's id.
+std::string ModuleName(const std::string& id);
 // What `set_livery` says of the rules, so an agent knows what will be kept.
 std::string LiveryRules();
 // A spec from words: a palette id, and a paint when `hull` and `band` (`rrggbb`, with or

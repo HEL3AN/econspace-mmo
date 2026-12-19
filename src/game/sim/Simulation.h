@@ -1842,11 +1842,16 @@ public:
     // Weapon state is server-owned, like docking: the client sends a toggle intent and
     // reads the truth back from the snapshot. Two independent copies would drift apart on
     // any dropped or duplicated command, leaving the reticle disagreeing with the guns.
-    // The bit itself lives on the session (ClientSession::ToggleWeapon).
+    // The state is the session's module runtime (ClientSession::Mods, ArmWeapons).
     // `targetId` is the active lock once it is held (ClientSession::HeldTarget): a gun fires at
     // a lock and at nothing else (#619); the caller names it, this checks reach and cooldown.
     bool StepPlayerFire(ClientSession& s, SystemState& st, int targetId, float dt,
                         PlayerCombatEvents* ev);
+    // The module bar's verb (#619 slice 3, Simulation_Targeting.cpp): switch a slot or a weapon
+    // group, or move a slot to another group (kept in the account beside the design). A cycle
+    // already begun always completes. False, and a notice saying why, for a slot or group that
+    // is not there.
+    bool ApplyModule(ClientSession& s, const Proto::Act::Module& a);
 
     // --- Targeting (#619, Simulation_Targeting.cpp) ---
     // What a pilot sees of something they may lock: where it is and how big, and whether it is a

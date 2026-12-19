@@ -193,7 +193,23 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
         p.dockedStationId = s.dockedStationId;
         p.stabilizer = s.ship->IsStabilizerOn();
         p.mining = s.ship->IsMiningOn();
-        p.weaponOn = s.weaponOn;
+        p.weaponOn = s.WeaponsOn();
+        {
+            // The module bar (#619 slice 3): what each slot is doing, from the runtime.
+            const Ships::ModuleRuntime& mods = s.Mods();
+            for (size_t i = 0; i < mods.Size(); ++i)
+            {
+                Proto::ModuleView v;
+                v.id = mods.Spec(i).id;
+                v.kind = (int)mods.Spec(i).kind;
+                v.on = mods.Spec(i).mines ? p.mining : mods.State(i).on;
+                v.group = mods.State(i).group;
+                v.cycle = mods.Spec(i).cycle;
+                v.left = mods.State(i).cycleLeft;
+                v.why = Ships::WhyName(mods.State(i).why);
+                p.modules.push_back(std::move(v));
+            }
+        }
         // Targeting (#619): the locks, the active one flagged, and who is locking this ship.
         p.lockMax = s.ship->GetStats().locks;
         p.lockRange = s.ship->GetStats().lockRange;

@@ -47,7 +47,7 @@ struct Scene
     // One shot at `who`, the cooldown spent.
     bool Fire(ClientSession& by, ClientSession& who, Simulation::PlayerCombatEvents& ev)
     {
-        by.fireTimer = 0.0f;
+        by.Mods().ClearCycles();
         return sim->StepPlayerFire(by, St(), who.ship->GetId(), 1.0f / 60.0f, &ev);
     }
 };
@@ -87,7 +87,7 @@ Scene PvpScene(float security, int police = 3)
     const Vector2 at = { 300000.0f, -300000.0f };
     s.shooter = &sim.CreateSession(s.sys, at, GetShipCatalog()[0].stats);
     s.shooter->accountName = "hunter";
-    s.shooter->weaponOn = true;
+    s.shooter->ArmWeapons(true);
     s.victim = &sim.CreateSession(s.sys, { at.x + 100.0f, at.y }, GetShipCatalog()[0].stats);
     s.victim->accountName = "trader";
     sim.Warm(s.St());
@@ -286,7 +286,7 @@ TEST_CASE("security status falls with crimes and recovers with time and pirate k
     pirate->SetId(987654);
     pirate->SetHull(1.0f);
     s.St().entities.push_back(std::move(pirate));
-    p.fireTimer = 0.0f;
+    p.Mods().ClearCycles();
     REQUIRE(s.sim->StepPlayerFire(p, s.St(), 987654, 1.0f / 60.0f, &ev));
     CHECK(ev.killedPirate);
     CHECK(p.account.GetSecurityStatus() == doctest::Approx(-1.0f + (float)r.statusPirateKill));

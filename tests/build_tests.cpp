@@ -439,8 +439,8 @@ namespace
 // One shot from `s` at `id`, the cooldown spent: what a held trigger does every half second.
 bool Shoot(Simulation& sim, ClientSession& s, int id)
 {
-    s.weaponOn = true;
-    s.fireTimer = 0.0f;
+    s.ArmWeapons(true);
+    s.Mods().ClearCycles();
     Simulation::PlayerCombatEvents ev;
     return sim.StepPlayerFire(s, *sim.SystemOf(s), id, 0.5f, &ev);
 }
@@ -729,7 +729,7 @@ TEST_CASE("an attack order closes in and fires until the target is gone (#39)")
     CHECK(ann.orderDetail == "target destroyed");
     CHECK(fired);  // the host draws these as beams
     CHECK(StructureById(sim, sys, id) == nullptr);
-    CHECK_FALSE(ann.weaponOn);  // armed for the order, and only for it
+    CHECK_FALSE(ann.WeaponsOn());  // armed for the order, and only for it
 
     // Something that is neither a ship nor a structure is not a target.
     int station = 0;

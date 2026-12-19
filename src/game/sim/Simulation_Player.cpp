@@ -44,7 +44,6 @@ namespace
 // reached and comes from its archetype (#34). What a shot takes off is the ship's: its
 // design's guns under a player (#279 step 5, ShipStats::damage), every
 // Ships::PLAYER_FIRE_INTERVAL -- the one cooldown, which a siege's warships are reckoned at too.
-using Ships::PLAYER_FIRE_INTERVAL;
 
 // What a ship's guns do to something `to`, moving at `vTo`, of `signature` (#619 slice 2): the
 // one hit rule, from where both ships are *now* and how they move -- the server's state, never
@@ -63,10 +62,32 @@ Ships::Shot ShotAt(const std::vector<Ships::Gun>& guns, float damage, const Ship
     return Ships::Gunnery(guns, d, omega, signature);
 }
 
-// How far a ship's guns reach: the longest of them, or the reference range with none.
-float ReachOfGuns(const std::vector<Ships::Gun>& guns)
+// The modules that fire now at something `dist` away from the muzzles (the edge, for a structure):
+// the weapons that are on, between runs, with the target inside their own reach (#619 slice 3).
+// Their cycles begin here -- and run to the end whatever is switched after -- and the guns come
+// back for the one hit rule. A weapon that is on and cannot fire says why on its slot.
+std::vector<Ships::Gun> FireReady(ClientSession& s, float dist)
 {
-    return guns.empty() ? Sim::PLAYER_WEAPON_RANGE : Ships::ProfileOf(guns).reach;
+    std::vector<Ships::Gun> fired;
+    Ships::ModuleRuntime&   mods = s.Mods();
+    const auto&             guns = s.ship->GetGuns();
+    for (size_t i = 0; i < mods.Size(); ++i)
+    {
+        const Ships::ModuleSpec& spec = mods.Spec(i);
+        if (spec.kind != Ships::ModuleKind::Weapon || spec.gun < 0 ||
+            (size_t)spec.gun >= guns.size() || !mods.State(i).on || !mods.Ready(i))
+            continue;
+        const Ships::Gun& g = guns[(size_t)spec.gun];
+        if (dist > Ships::ReachOf(g.spec))
+        {
+            mods.SetWhy(i, Ships::Why::OutOfRange);
+            continue;
+        }
+        mods.SetWhy(i, Ships::Why::None);
+        mods.Begin(i);
+        fired.push_back(g);
+    }
+    return fired;
 }
 
 // A station as a save names it (#227): the system it is in, its name, and which of that
@@ -283,7 +304,7 @@ void Simulation::ServerRespawnPlayer(ClientSession& s)
     s.ship->ReleaseHold();
     s.ship->SetMiningOn(false);
     s.ship->Stop();
-    s.weaponOn = false;
+    s.Mods().Halt();
     s.locks.clear();  // a new ship holds nothing locked (#619)
     s.activeLock = 0;
     s.missions.ClearOffers();
@@ -536,10 +557,18 @@ void Simulation::StepPlayerShip(ClientSession& s, const Proto::Command& cmd, flo
 bool Simulation::StepPlayerFire(ClientSession& s, SystemState& st, int targetId, float dt,
                                 PlayerCombatEvents* ev)
 {
-    if (s.fireTimer > 0.0f)
-        s.fireTimer -= dt;
-    if (!s.weaponOn || !s.ship || targetId == 0)
+    if (!s.ship)
         return false;
+    Ships::ModuleRuntime& mods = s.Mods();
+    mods.Advance(dt);  // a run in progress completes, on or off
+    mods.RunEffectless();
+    if (targetId == 0)
+    {
+        for (size_t i = 0; i < mods.Size(); ++i)
+            if (mods.Spec(i).kind == Ships::ModuleKind::Weapon && mods.State(i).on && mods.Ready(i))
+                mods.SetWhy(i, Ships::Why::NoLock);
+        return false;
+    }
 
     // The target, by id, in the player's system: a ship, something somebody built (#39), or
     // another pilot's ship (#431 slice 10), which belongs to a session rather than the system.
@@ -566,17 +595,17 @@ bool Simulation::StepPlayerFire(ClientSession& s, SystemState& st, int targetId,
     const float   dx = at.x - shipPos.x;
     const float   dy = at.y - shipPos.y;
     // A structure is hit at its edge: an outpost is far larger than any ship.
-    const bool  isStructure = found->GetKind() == EntityKind::Structure;
-    const float reach = ReachOfGuns(s.ship->GetGuns()) + (isStructure ? found->GetSize() : 0.0f);
-    if (std::sqrt(dx * dx + dy * dy) > reach || s.fireTimer > 0.0f)
+    const bool                    isStructure = found->GetKind() == EntityKind::Structure;
+    const std::vector<Ships::Gun> fired = FireReady(
+        s, std::max(0.0f, std::sqrt(dx * dx + dy * dy) - (isStructure ? found->GetSize() : 0.0f)));
+    if (fired.empty())
         return false;
-    s.fireTimer = PLAYER_FIRE_INTERVAL;
     const Vector2     vTarget = found->GetKind() == EntityKind::Npc
                                     ? static_cast<NpcShip*>(found)->GetVelocity()
                                     : Vector2{ 0.0f, 0.0f };
-    const Ships::Shot shot = ShotAt(s.ship->GetGuns(), s.ship->GetDamage(), s.ship->GetMix(),
-                                    shipPos, s.ship->GetVelocity(), at, vTarget, found->GetSize(),
-                                    isStructure ? found->GetSize() : 0.0f);
+    const Ships::Shot shot =
+        ShotAt(fired, s.ship->GetDamage(), s.ship->GetMix(), shipPos, s.ship->GetVelocity(), at,
+               vTarget, found->GetSize(), isStructure ? found->GetSize() : 0.0f);
     if (ev != nullptr)
     {
         ev->shotFrom = shipPos;
@@ -662,17 +691,17 @@ bool Simulation::FirePilot(ClientSession& s, SystemState& st, ClientSession& vic
 {
     // The hit is applied by the server to the victim's own ship, from where both ships are
     // now -- never from an interpolated position (CLAUDE.md, #157).
-    Ship&         target = *victim.ship;
-    const Vector2 shipPos = s.ship->GetPosition();
-    const Vector2 at = target.GetPosition();
-    const float   dx = at.x - shipPos.x;
-    const float   dy = at.y - shipPos.y;
-    if (std::sqrt(dx * dx + dy * dy) > ReachOfGuns(s.ship->GetGuns()) || s.fireTimer > 0.0f)
+    Ship&                         target = *victim.ship;
+    const Vector2                 shipPos = s.ship->GetPosition();
+    const Vector2                 at = target.GetPosition();
+    const float                   dx = at.x - shipPos.x;
+    const float                   dy = at.y - shipPos.y;
+    const std::vector<Ships::Gun> fired = FireReady(s, std::sqrt(dx * dx + dy * dy));
+    if (fired.empty())
         return false;
-    s.fireTimer = PLAYER_FIRE_INTERVAL;
     const Ships::Shot shot =
-        ShotAt(s.ship->GetGuns(), s.ship->GetDamage(), s.ship->GetMix(), shipPos,
-               s.ship->GetVelocity(), at, target.GetVelocity(), target.GetSize());
+        ShotAt(fired, s.ship->GetDamage(), s.ship->GetMix(), shipPos, s.ship->GetVelocity(), at,
+               target.GetVelocity(), target.GetSize());
     if (ev != nullptr)
     {
         ev->shotFrom = shipPos;
@@ -2205,6 +2234,20 @@ bool Simulation::SaveAccount(const ClientSession& s, const std::string& path)
         named.insert(design);
     }
     j["designs"] = library;
+    // The weapon groups a pilot set, by design (#619 slice 3): they ride with the design, so a
+    // design applied from the library comes back grouped as it was left. A field an older build
+    // ignores, so no version bump (#20).
+    json groups = json::object();
+    for (const auto& [design, by] : s.moduleGroups)
+    {
+        bool plain = true;
+        for (int g : by)
+            plain = plain && g == Ships::GROUP_DEFAULT;
+        if (!plain && named.count(design) != 0)
+            groups[design] = by;
+    }
+    if (!groups.empty())
+        j["moduleGroups"] = groups;
     // What this pilot has found (#346), by key, and the systems on their own charts (#431),
     // as "system:<id>". A field an older build ignores, so no version bump (#20); and an
     // older build reading it keeps no "system:" key -- it is no system's signature.
@@ -2613,6 +2656,23 @@ Save::Result Simulation::LoadAccount(ClientSession& s, const std::string& path)
                 continue;
             }
             s.designLibrary[name] = design;
+        }
+
+    // Weapon groups by design (#619 slice 3): read as far as they are well formed.
+    s.moduleGroups.clear();
+    s.modulesFor_ = "?";  // the runtime is made again, in these groups, when it is next asked for
+    if (j.contains("moduleGroups") && j["moduleGroups"].is_object())
+        for (auto g = j["moduleGroups"].begin(); g != j["moduleGroups"].end(); ++g)
+        {
+            if (!g.value().is_array() || g.value().size() > 32 || s.moduleGroups.size() >= 64)
+                continue;
+            std::vector<int> by;
+            for (const auto& x : g.value())
+                by.push_back(x.is_number_integer() && x.get<int>() >= 1 &&
+                                     x.get<int>() <= Ships::MAX_GROUPS
+                                 ? x.get<int>()
+                                 : Ships::GROUP_DEFAULT);
+            s.moduleGroups[g.key()] = std::move(by);
         }
 
     s.livery.clear();

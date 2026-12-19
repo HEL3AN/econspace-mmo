@@ -484,6 +484,17 @@ Commit to a target: lock a ship -- an NPC's or another player's -- or a structur
 | `active` | boolean |  | make it the lock the guns address (default: only if you hold none) |
 | `target_id` | number | yes | ship or structure id from observe |
 
+### `module`
+
+Work the ship's modules, the keys of the module bar. observe's MODULES lists every active module by its slot (1 is the base gun every ship has, then the fit's weapons and mining laser). Give 'slot' to switch one -- on true/false, else it toggles -- or 'group' (1-4) to switch every weapon in that group; weapons all start in group 1, which is what Space fires. 'move_to_group' with 'slot' puts a weapon in another group (kept with the design; also allowed docked). A weapon fires at your active lock once it is held, each module at its own cycle and reach -- one out of range waits and says so in MODULES -- and switching a module off never cuts a cycle already begun. With nothing given it only lists. 'fire' remains the master switch of every gun.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `group` | number |  | a weapon group, 1-4 |
+| `move_to_group` | number |  | move 'slot' to this weapon group (1-4) |
+| `on` | boolean |  | true switches on, false off; default toggles |
+| `slot` | number |  | a module's slot from observe's MODULES (1-based) |
+
 ### `unlock`
 
 Let go of a lock, freeing its slot; without target_id, every lock. Another held lock becomes the active one if it was.
