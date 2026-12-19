@@ -47,14 +47,14 @@ void DescribeFind(const AsteroidField& f, bool resolved, Proto::SignatureView& g
     g.matter = ResourceName(f.GetResource());
     if (!resolved)
         return;
-    if (!f.GetName().empty())
+    // What it is: an event's field by its name ("debris"); a belt keeps its archetype's.
+    if (f.GetArchetype() != nullptr && !f.GetArchetype()->phase.empty())
     {
+        g.phase = f.GetArchetype()->phase;
         g.kind = f.GetName();
         for (char& c : g.kind)
             c = (char)std::tolower((unsigned char)c);
     }
-    if (f.GetArchetype() != nullptr)
-        g.phase = f.GetArchetype()->phase;
     const WorldRules::Events& r = WorldRules::EventRules();
     for (const auto& w : r.richness)
     {
