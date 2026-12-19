@@ -1257,12 +1257,13 @@ void Game::DrawStatusContent(const Ui::Frame& f)
                      L.Row(Box().Id("cargo").GrowX(),
                            [&]
                            {
-                               L.Field("Cargo",
-                                       TextFormat("%d / %d", snapshot_.player.cargoUsed,
-                                                  snapshot_.player.cargoCap),
+                               L.Field("Hold",
+                                       InventoryList::Room(snapshot_.player.cargoUsed,
+                                                           snapshot_.player.cargoCap),
                                        L.Hovered("cargo") ? t.colors.accent : t.colors.text);
                            });
-                     L.Tooltip("cargo", "Inventory  (I)");
+                     L.Tooltip("cargo",
+                               "Inventory  (I): capacity is room (m3), goods are counted in units");
                      if (L.Clicked("cargo"))
                          desk_.Toggle(WIN_INVENTORY);
                  });

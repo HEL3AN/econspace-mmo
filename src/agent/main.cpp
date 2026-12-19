@@ -228,7 +228,7 @@ std::string CorpText(const Proto::CorpView& v)
                       "office, structure or station, for a fee from the treasury"
                     : "LOCKED, goods out only") +
                ", holds " + std::to_string(o.held) + " of " + std::to_string(o.units) +
-               " volume; rent " + std::to_string((long long)o.rent) + " cr every " +
+               " m3; rent " + std::to_string((long long)o.rent) + " cr every " +
                std::to_string((int)o.periodDays) + " days\n";
     for (const Proto::CorpInvite& i : v.invites)
         out += "Invite: " + i.name + " [" + i.ticker + "] from " + i.by +
@@ -1276,30 +1276,65 @@ std::vector<Tool> BuildTools()
               return out;
           } });
 
-    tools.push_back({ "sell_cargo",
-                      "Sell cargo at the station you are docked at. Sells everything of "
-                      "that good unless an amount is given; every unit lowers the price of "
-                      "the next, and every trade pays the market's fee. Sells from your hold, "
-                      "or from your hangar here with from='hangar'.",
-                      Obj({ { "resource", Str("resource name as observe lists it under "
-                                              "CARGO, e.g. 'Iron'") },
-                            { "amount", Num("how much (default: all of it)") },
-                            { "from", Str("'hold' (default) or 'hangar'") } },
-                          { "resource" }),
-                      [](const Rpc::Json& args)
-                      {
-                          RequireLive();
-                          if (!g_session.Snapshot().player.docked)
-                              throw Rpc::Error{ Rpc::INVALID_PARAMS,
-                                                "not docked; dock at a station first" };
-                          Proto::Act::Sell c;
-                          c.type = ResourceArg(args);
-                          c.amount = (int)NumberOr(args, "amount", 100000.0);
-                          c.from = args.value("from", std::string());
-                          g_session.SendAction(c);
-                          g_session.WaitUntil([] { return false; }, 0.5);  // let the ack land
-                          return std::string("sell sent; call observe to see the result");
-                      } });
+    tools.push_back(
+        { "sell_cargo",
+          "Sell cargo at the station you are docked at. Sells everything of that good unless an "
+          "amount is given; every unit lowers the price of the next, and every trade pays the "
+          "market's fee. Sells from your hold, or from your hangar here with from='hangar'. "
+          "Units an active mission still needs are RESERVED (observe shows them under CARGO): "
+          "they are left unsold, and the result says how many were sold and why it stopped, "
+          "unless force is true.",
+          Obj({ { "resource", Str("resource name as observe lists it under "
+                                  "CARGO, e.g. 'Iron'") },
+                { "amount", Num("how much (default: all of it)") },
+                { "from", Str("'hold' (default) or 'hangar'") },
+                { "force", Bool("also sell units a mission needs (default: no)") } },
+              { "resource" }),
+          [](const Rpc::Json& args)
+          {
+              RequireLive();
+              if (!g_session.Snapshot().player.docked)
+                  throw Rpc::Error{ Rpc::INVALID_PARAMS, "not docked; dock at a station first" };
+              const int                      type = ResourceArg(args);
+              const ResourceType             good = ResourceType::FromIndex(type);
+              const std::string              from = args.value("from", std::string());
+              const bool                     force = args.value("force", false);
+              const int                      asked = (int)NumberOr(args, "amount", 100000.0);
+              const InventoryList::SellCheck check =
+                  InventoryList::CheckSell(g_session.Snapshot(), good, asked, from, force);
+              const std::string where = from.empty() ? "hold" : from;
+              if (check.held <= 0)
+                  return "sell_cargo: sold 0 -- your " + where + " has no " + ResourceName(good);
+              const std::string why =
+                  check.heldBack > 0 ? "kept back " + std::to_string(check.heldBack) + " units (" +
+                                           check.note + "); force=true sells them too"
+                                     : std::string();
+              if (check.amount <= 0)
+                  return "sell_cargo: sold 0 -- " + why;
+              const double     moneyBefore = g_session.Snapshot().player.money;
+              const int        seq = g_session.LastEventSeq();
+              Proto::Act::Sell c;
+              c.type = type;
+              c.amount = check.amount;
+              c.from = from;
+              std::string noAck;
+              if (!Confirm(c, noAck))
+                  return "sell_cargo: " + noAck;
+              g_session.WaitUntil([] { return false; }, 0.3);  // let the snapshot land
+              const auto* now =
+                  InventoryList::Find(InventoryList::Reachable(g_session.Snapshot().player), where);
+              const int sold = check.held - (now != nullptr ? now->Amount(good) : check.held);
+              if (sold <= 0)
+                  return Refused("sell_cargo", seq, "the server sold nothing; call observe");
+              std::string out = "sell_cargo: sold " + InventoryList::Units(good, sold) + " for " +
+                                Money(g_session.Snapshot().player.money - moneyBefore) +
+                                " after the fee";
+              if (sold < asked && asked < 100000)
+                  out += " of the " + std::to_string(asked) + " asked";
+              if (!why.empty())
+                  out += "; " + why;
+              return out;
+          } });
 
     tools.push_back(
         { "buy",
@@ -1355,10 +1390,20 @@ std::vector<Tool> BuildTools()
                   return Refused("buy", seq,
                                  "the server sold nothing; call observe to see the market and "
                                  "your money as they are now");
-              return "buy: bought " + std::to_string(got) + " " + name + " for " +
-                     Money(moneyBefore - after.money) + " with the fee -- " + now->name + " now " +
-                     std::to_string(now->Used()) + " / " + std::to_string(now->capacity) +
-                     ", money " + Money(after.money);
+              const ResourceType good = ResourceType::FromIndex(type);
+              const int          wanted = (int)NumberOr(args, "amount", 100000.0);
+              std::string        out = "buy: bought " + InventoryList::Units(good, got) + " for " +
+                                       Money(moneyBefore - after.money) + " with the fee";
+              if (got < wanted && wanted < 100000)
+              {
+                  const std::string cut =
+                      InventoryList::BuyShortReason(g_session.Snapshot(), good, now->Room(good));
+                  out += "; only " + std::to_string(got) + " of the " + std::to_string(wanted) +
+                         " asked" + (cut.empty() ? std::string() : " -- " + cut);
+              }
+              return out + " -- " + now->name + " now " +
+                     InventoryList::Room(now->Used(), now->capacity) + ", money " +
+                     Money(after.money);
           } });
 
     // Goods between two containers where the ship is (#472): one function for move_goods and
@@ -1425,13 +1470,12 @@ std::vector<Tool> BuildTools()
         const int moved = a2 != nullptr ? before - a2->Amount(good) : before;
         if (moved <= 0 || b2 == nullptr)
             return Refused(tool, seq, "nothing moved; call inventory to see what is where");
+        const std::string what = InventoryList::Units(good, moved);
         if (a2 == nullptr)  // a can emptied out of reach of the list
-            return std::string(tool) + ": moved " + std::to_string(moved) + " " + name + " from " +
-                   a.name + " to " + b.name;
-        return std::string(tool) + ": moved " + std::to_string(moved) + " " + name + " from " +
-               a.name + " to " + b.name + " -- " + a2->name + " now " + std::to_string(a2->Used()) +
-               " / " + std::to_string(a2->capacity) + ", " + b2->name + " " +
-               std::to_string(b2->Used()) + " / " + std::to_string(b2->capacity);
+            return std::string(tool) + ": moved " + what + " from " + a.name + " to " + b.name;
+        return std::string(tool) + ": moved " + what + " from " + a.name + " to " + b.name +
+               " -- " + a2->name + " now " + InventoryList::Room(a2->Used(), a2->capacity) + ", " +
+               b2->name + " " + InventoryList::Room(b2->Used(), b2->capacity);
     };
     tools.push_back(
         { "jettison",
@@ -1467,7 +1511,8 @@ std::vector<Tool> BuildTools()
               const int now = (size_t)type < after.cargoByType.size() ? after.cargoByType[type] : 0;
               if (now >= have)
                   return Refused("jettison", seq, "nothing went out; call inventory");
-              return "jettison: " + std::to_string(have - now) + " " + name +
+              return "jettison: " +
+                     InventoryList::Units(ResourceType::FromIndex(type), have - now) +
                      " into a can beside the ship -- inventory lists it, by its can id";
           } });
 
@@ -1501,8 +1546,8 @@ std::vector<Tool> BuildTools()
               const Proto::HangarView& after = g_session.Snapshot().player.hangar;
               if (after.rented != units)
                   return Refused("rent_hangar", seq, "the rent did not change; call inventory");
-              return "rent_hangar: renting " + std::to_string(units) +
-                     " volume -- the hangar holds " + std::to_string(after.capacity) + ", money " +
+              return "rent_hangar: renting " + std::to_string(units) + " m3 -- the hangar holds " +
+                     std::to_string(after.capacity) + ", money " +
                      Money(g_session.Snapshot().player.money);
           } });
 

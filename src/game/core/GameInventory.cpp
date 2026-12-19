@@ -156,7 +156,7 @@ void Game::DrawAssetsTab(Ui::Layout& L)
     table.id = "assets";
     table.columns = { { "place", Size::Grow(), Ui::Align::Start, false },
                       { "system", Size::Fit(90.0f), Ui::Align::Start, false },
-                      { "volume", Size::Fit(40.0f), Ui::Align::End, false } };
+                      { "m3", Size::Fit(40.0f), Ui::Align::End, false } };
     table.rows = (int)assets_.size();
     table.cell = [&](int r, int c)
     {
@@ -179,7 +179,8 @@ void Game::DrawAssetsTab(Ui::Layout& L)
     const std::vector<ResourceType> types = AllResourceTypes();
     for (size_t i = 0; i < a.goods.size() && i < types.size(); i++)
         if (a.goods[i] > 0)
-            L.Field(ResourceName(types[i]), std::to_string(a.goods[i]), t.colors.text);
+            L.Field(ResourceName(types[i]), InventoryList::Units(types[i], a.goods[i]),
+                    t.colors.text);
     if (!a.system.empty() && a.system != snapshot_.systemId &&
         L.Button("assets_route", TextFormat("Route to %s", a.systemName.c_str())))
         PlotMapRoute(a.system);
@@ -202,6 +203,7 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
     const Container&                      sel = *InventoryList::Find(all, inventorySel_);
     static const std::vector<float>       NO_PRICES;
     const bool                            docked = mode_ == GameMode::Docked;
+    const InventoryList::Reserved         reserved = InventoryList::ReservedFor(snapshot_);
     const std::vector<InventoryList::Row> rows =
         InventoryList::Rows(sel, docked ? snapshot_.marketPrices : NO_PRICES, inventoryFilter_);
 
@@ -261,7 +263,7 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
                                : c.capacity > 0 ? (float)c.Used() / (float)c.capacity
                                                 : 0.0f;
             if (pooled && (i == 0 || all[i - 1].pool == 0))
-                L.Field("Storage", TextFormat("%d / %d", c.poolUsed, c.pool), t.colors.text);
+                L.Field("Storage", InventoryList::Room(c.poolUsed, c.pool), t.colors.text);
             L.Column(Box()
                          .Id("cont", (uint32_t)i)
                          .GrowX()
@@ -275,8 +277,8 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
                      [&]
                      {
                          L.Field(c.closed ? c.name + "  (closed)" : c.name,
-                                 pooled ? TextFormat("%d", c.Used())
-                                        : TextFormat("%d / %d", c.Used(), c.capacity),
+                                 pooled ? TextFormat("%d m3", c.Used())
+                                        : InventoryList::Room(c.Used(), c.capacity),
                                  c.closed ? t.colors.bad
                                  : isSel  ? t.colors.text
                                           : t.colors.dim);
@@ -286,7 +288,7 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
                          if (c.ore > 0)
                          {
                              L.Field("Ore hold",
-                                     TextFormat("%d / %d", std::min(c.OreUsed(), c.ore), c.ore),
+                                     InventoryList::Room(std::min(c.OreUsed(), c.ore), c.ore),
                                      t.colors.dim);
                              L.Bar((float)std::min(c.OreUsed(), c.ore) / (float)c.ore,
                                    t.colors.accent);
@@ -300,7 +302,7 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
         {
             const Proto::LockedHangarView& lk = snapshot_.player.locked[i];
             const int                      n = InventoryList::Volume(lk.goods);
-            L.Text(TextFormat("%s, %s: %d volume%s", lk.name.c_str(), lk.system.c_str(), n,
+            L.Text(TextFormat("%s, %s: %d m3%s", lk.name.c_str(), lk.system.c_str(), n,
                               lk.hostile ? " out of reach" : ""),
                    TextStyle::Small().Tint(lk.hostile ? t.colors.bad : t.colors.dim).Wrap());
             if (lk.why.empty())
@@ -317,9 +319,9 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
         for (const Proto::ShipmentView& s : snapshot_.player.shipments)
         {
             const int n = InventoryList::Volume(s.goods);
-            L.Text(TextFormat("On its way: %d volume from %s, %.0f h to go", n, s.from.c_str(),
-                              s.hours),
-                   TextStyle::Small().Tint(t.colors.dim).Wrap());
+            L.Text(
+                TextFormat("On its way: %d m3 from %s, %.0f h to go", n, s.from.c_str(), s.hours),
+                TextStyle::Small().Tint(t.colors.dim).Wrap());
         }
         if (all.size() < 2)
             L.Text(docked ? "Nothing else here holds goods for you."
@@ -333,7 +335,7 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
     table.id = "goods_" + inventorySel_;
     table.columns = { { "good", Size::Grow(), Ui::Align::Start, false },
                       { "amount", Size::Fit(44.0f), Ui::Align::End, false },
-                      { "vol", Size::Fit(28.0f), Ui::Align::End, false },
+                      { "m3", Size::Fit(40.0f), Ui::Align::End, false },
                       { "price", Size::Fit(40.0f), Ui::Align::End, false },
                       { "value", Size::Fit(48.0f), Ui::Align::End, false } };
     table.rows = (int)rows.size();
@@ -344,8 +346,11 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
         switch (c)
         {
             case 0: return Ui::Cell{ row.name, t.colors.text };
-            case 1: return Ui::Cell{ std::to_string(row.amount), t.colors.text };
-            case 2: return Ui::Cell{ std::to_string(row.volume), t.colors.dim };
+            case 1:
+                return Ui::Cell{ std::to_string(row.amount),
+                                 sel.id == "hold" && reserved.Of(row.type) > 0 ? t.colors.warn
+                                                                               : t.colors.text };
+            case 2: return Ui::Cell{ std::to_string(row.volume * row.amount), t.colors.dim };
             case 3:
                 return Ui::Cell{ row.price > 0.0f ? TextFormat("%.1f", row.price) : "-",
                                  t.colors.dim };
@@ -399,6 +404,11 @@ void Game::DrawInventoryContent(const Ui::Frame& f)
                           inventoryAmount_ =
                               (float)InventoryList::PresetAmount(p.preset, available);
               });
+        L.Text(InventoryList::Units(row.type, row.amount) + "  -  " +
+                   TextFormat("%d m3 a unit", row.volume),
+               TextStyle::Small().Tint(t.colors.dim).Wrap());
+        if (sel.id == "hold" && reserved.Of(row.type) > 0)
+            L.Text(reserved.Note(row.type), TextStyle::Small().Tint(t.colors.warn).Wrap());
         L.Row(Box().GrowX().Gap(t.metrics.rowGap),
               [&]
               {

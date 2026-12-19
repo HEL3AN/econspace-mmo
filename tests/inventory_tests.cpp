@@ -3,6 +3,7 @@
 #include "goods_named.h"
 #include "economy/Inventory.h"
 #include "sim/InventoryList.h"
+#include "missions/Mission.h"
 #include "sim/Observation.h"
 
 #include <string>
@@ -139,14 +140,15 @@ TEST_CASE("Inventory: the agent's inventory tool reads the same containers as th
     v.snapshot = &snap;
     std::string text = Obs::DescribeInventory(v);
     CHECK(text.find("INVENTORY in space") != std::string::npos);
-    CHECK(text.find("Hold (hold) 320 / 500: Iron 30, Crystal 4") != std::string::npos);
+    CHECK(text.find("Hold (hold) 320 / 500 m3: 30 Iron (300 m3), 4 Crystal (20 m3)") !=
+          std::string::npos);
     CHECK(text.find("Storage") == std::string::npos);
 
     snap.player.docked = true;
     snap.player.storageCap = 100;
     snap.player.storedByType.assign((size_t)Goods::Count(), 0);
     text = Obs::DescribeInventory(v);
-    CHECK(text.find("Storage (storage) 0 / 100: empty") != std::string::npos);
+    CHECK(text.find("Storage (storage) 0 / 100 m3: empty") != std::string::npos);
     CHECK(text.find("move_goods") != std::string::npos);
 }
 
@@ -181,4 +183,55 @@ TEST_CASE("an ore hold takes mined goods alone, and mined goods may fill the res
     to.goods = c.goods;
     to.goods[(size_t)circuits.Index()] = 100;
     CHECK(InventoryList::Movable(to, c, circuits, 1000) == 40);
+}
+
+// A hold's capacity is room and its list is units (#650); units a mission needs are reserved.
+TEST_CASE("Inventory: units with their room, and what a mission reserves")
+{
+    const ResourceType iron = Good::Iron();
+    const int          volume = Goods::Volume(iron);
+    CHECK(InventoryList::Units(iron, 50) == "50 Iron (" + std::to_string(50 * volume) + " m3)");
+    CHECK(InventoryList::HoldLine(500, 500) == "Hold 500 / 500 m3");
+
+    Proto::Snapshot snap;
+    snap.player = Pilot();
+    snap.player.cargoByType[(size_t)iron.Index()] = 50;
+    snap.player.docked = true;
+
+    // Nothing asks for it: all of it is free.
+    CHECK(InventoryList::ReservedFor(snap).Of(iron) == 0);
+    InventoryList::SellCheck free = InventoryList::CheckSell(snap, iron, 1000, "", false);
+    CHECK(free.amount == 50);
+    CHECK(free.heldBack == 0);
+
+    // A mining job for 31 Iron, derived from the missions every time.
+    Proto::MissionView m;
+    m.type = (int)MissionType::Mining;
+    m.title = "Mining";
+    m.resource = iron.Index();
+    m.targetCount = 31;
+    snap.missionActive.push_back(m);
+    const InventoryList::Reserved r = InventoryList::ReservedFor(snap);
+    CHECK(r.Of(iron) == 31);
+    CHECK(r.Free(iron, 50) == 19);
+    CHECK(r.Note(iron) == "31 reserved for Mining: 31 Iron");
+    CHECK(r.Of(Good::Crystal()) == 0);
+
+    // The tool's sale stops at the free units and says why; force sells the rest too.
+    const InventoryList::SellCheck stop = InventoryList::CheckSell(snap, iron, 100000, "", false);
+    CHECK(stop.amount == 19);
+    CHECK(stop.heldBack == 31);
+    CHECK(stop.note == "31 reserved for Mining: 31 Iron");
+    CHECK(InventoryList::CheckSell(snap, iron, 100000, "", true).amount == 50);
+    CHECK(InventoryList::CheckSell(snap, iron, 10, "", false).heldBack == 0);  // within the free
+    CHECK(InventoryList::CheckSell(snap, iron, 100000, "hold", false).amount == 19);
+
+    // More wanted than held: reserved is what the hold has, never more.
+    snap.missionActive[0].targetCount = 80;
+    CHECK(InventoryList::ReservedFor(snap).Of(iron) == 50);
+    CHECK(InventoryList::CheckSell(snap, iron, 5, "", false).amount == 0);
+
+    // A bounty reserves nothing.
+    snap.missionActive[0].type = (int)MissionType::Bounty;
+    CHECK(InventoryList::ReservedFor(snap).Of(iron) == 0);
 }

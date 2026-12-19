@@ -143,11 +143,12 @@ Sleep until something happens, then return what happened. This is how to wait ou
 
 ### `sell_cargo`
 
-Sell cargo at the station you are docked at. Sells everything of that good unless an amount is given; every unit lowers the price of the next, and every trade pays the market's fee. Sells from your hold, or from your hangar here with from='hangar'.
+Sell cargo at the station you are docked at. Sells everything of that good unless an amount is given; every unit lowers the price of the next, and every trade pays the market's fee. Sells from your hold, or from your hangar here with from='hangar'. Units an active mission still needs are RESERVED (observe shows them under CARGO): they are left unsold, and the result says how many were sold and why it stopped, unless force is true.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `amount` | number |  | how much (default: all of it) |
+| `force` | boolean |  | also sell units a mission needs (default: no) |
 | `from` | string |  | 'hold' (default) or 'hangar' |
 | `resource` | string | yes | resource name as observe lists it under CARGO, e.g. 'Iron' |
 

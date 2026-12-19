@@ -1679,7 +1679,7 @@ TEST_CASE("an outpost keeps goods for its owner's side, through an upgrade and a
         Obs::View view;
         view.snapshot = &back;
         CHECK(Obs::Describe(view, Obs::Detail::Brief)
-                  .find("STORAGE " + std::to_string(snap.player.storageUsed) + "/") !=
+                  .find("STORAGE " + std::to_string(snap.player.storageUsed) + " / ") !=
               std::string::npos);  // volume (#555): 30 Iron take more room than 30
     }
 

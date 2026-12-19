@@ -100,13 +100,14 @@ def first_id(observation, kind_word):
 
 
 def cargo_resources(observation):
-    """The names of what is in the hold, from the `CARGO  Iron 30, Ice 4` line.
+    """The names of what is in the hold, from the `CARGO  30 Iron (300 m3), 4 Ice (40 m3)` line.
 
-    Those names are what sell_cargo takes.
+    Those names are what sell_cargo takes. Units a mission needs are marked in brackets after
+    their good; sell_cargo keeps them unless it is given force.
     """
     for line in observation.splitlines():
         if line.startswith("CARGO"):
-            return [item.strip().rsplit(" ", 1)[0] for item in line[5:].split(",") if item.strip()]
+            return re.findall(r"\d+ ([A-Za-z][A-Za-z ]*?) \(\d+ m3\)", line)
     return []
 
 
