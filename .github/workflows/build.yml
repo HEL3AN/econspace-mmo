@@ -72,26 +72,20 @@ jobs:
 
   # Style gate, in its own job so it reports independently of the build.
   #
-  # It runs under MSYS2 rather than on a cheaper Ubuntu runner on purpose: clang-format
-  # output differs between major versions, so checking with a different build than
-  # contributors have locally would fail on code that is correctly formatted. Same
-  # toolchain here as in CONTRIBUTING.
+  # clang-format's output differs between versions, so the version is pinned, here and for
+  # contributors (CONTRIBUTING.md): the PyPI wheel `clang-format==22.1.8`. It used to be MSYS2's
+  # latest clang, until MSYS2 moved to 23 and every pull request failed on unchanged code.
+  # Raising the pin is a deliberate change that reformats the tree in the same commit.
   lint:
     name: Formatting
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Set up MSYS2 / clang-format
-        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
-        with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-clang
+      - name: Install clang-format (pinned)
+        run: pipx install clang-format==22.1.8
 
       - name: Check formatting
         run: |
