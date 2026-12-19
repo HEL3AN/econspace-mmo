@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 // What a frame costs, and where (#296).
 //
@@ -118,6 +119,28 @@ void Roll();
 
 // One line per phase and per counter, for stderr or a panel.
 std::string Report(const Summary& s);
+
+// Every frame on its own, for percentiles (#363): the averages above hide the hitch that is
+// what a player feels. Off by default; the bench turns it on. A frame's GPU figures are read
+// back a few frames after it, so the last few frames of a run have `gpu` false.
+struct Sample
+{
+    double frameMs = 0.0;  // BeginFrame to EndFrame
+    double cpuMs[(int)Phase::Count] = {};
+    double gpuMs[(int)Phase::Count] = {};
+    double solidMs = 0.0;  // CPU time handing built objects over (Section::Solid)
+    bool   gpu = false;
+};
+void                       RecordSamples(bool on);  // also clears what was recorded
+const std::vector<Sample>& Samples();
+
+// What the driver calls the card (GL_RENDERER, GL_VENDOR, GL_VERSION); empty before a window
+// exists. Named in a bench line and in the playtest report (#363).
+struct GpuName
+{
+    std::string renderer, vendor, version;
+};
+GpuName Gpu();
 
 }  // namespace Perf
 }  // namespace Render

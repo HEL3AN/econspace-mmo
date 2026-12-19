@@ -2,6 +2,7 @@
 //   econspace connect <host> <port> <name> <secret> [--zoom Z] [--warp X Y] [--map]
 //   [--select] [--menu] [--sensor [RANGE]]
 //   [--shot FILE [--frames N]] [--nohud] [--treated] [--perf] [--notreat] [--size W H]
+//   [--bench SCENE|all [--warmup N] [--frames N] [--builtlook N]]
 //   [--uiscale S] [--open IDS] [--theme ID] [--blur] [--cblind] [--click X Y FRAME]...
 //   [--say TEXT FRAME]... [--start ID|random] —
 //   connect to an econserver host
@@ -46,6 +47,8 @@ static int Usage(const char* exe)
                  "                 save frame N (default 60) to FILE as a PNG and exit\n"
                  "      --treated  ...through the screen treatment, as the player sees it\n"
                  "      --nohud    draw the world without the HUD\n"
+                 "      --bench S  a fixed scene (see docs/performance.md) or all, as JSON\n"
+                 "                 (--warmup N, --frames N, --builtlook 0-4; --start random)\n"
                  "      --perf     run N frames (--frames, default 60) uncapped and print\n"
                  "                 what they cost, CPU and GPU per phase, to stderr; F9\n"
                  "                 shows the same in game\n"
@@ -111,6 +114,8 @@ int main(int argc, char** argv)
     int               frames = 60;
     bool              nohud = false;
     bool              perf = false;
+    std::string       bench;  // --bench SCENE|all (#363)
+    int               benchWarm = 120, benchLook = -1;
     bool              notreat = false;
     bool              treated = false;
     int               width = 0, height = 0;
@@ -176,6 +181,12 @@ int main(int argc, char** argv)
             nohud = true;
         else if (std::strcmp(argv[i], "--perf") == 0)
             perf = true;
+        else if (std::strcmp(argv[i], "--bench") == 0 && i + 1 < argc)
+            bench = argv[++i];
+        else if (std::strcmp(argv[i], "--warmup") == 0 && i + 1 < argc)
+            benchWarm = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--builtlook") == 0 && i + 1 < argc)
+            benchLook = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--notreat") == 0)
             notreat = true;
         else if (std::strcmp(argv[i], "--treated") == 0)
@@ -282,12 +293,14 @@ int main(int argc, char** argv)
     {
         // A shot comes from a render texture; a hidden window keeps a scripted run from
         // stealing focus from whoever is using the machine (#293).
-        if (!shot.empty() || perf)
+        if (!shot.empty() || perf || !bench.empty())
             SetConfigFlags(FLAG_WINDOW_HIDDEN);
         Game game(std::move(conn));
         if (width > 0 && height > 0)
             game.SetResolution(width, height);
-        if (!shot.empty() || perf)
+        else if (!bench.empty())
+            game.SetResolution(1920, 1080);  // the target's resolution (#363)
+        if (!shot.empty() || perf || !bench.empty())
             game.UseNoLayoutFile();  // a script neither sees nor moves the player's windows
         game.SetPilotName(account, host + ":" + std::to_string(port));
         if (uiScale > 0.0f)
@@ -340,6 +353,8 @@ int main(int argc, char** argv)
             game.DisableTreatment();
         if (perf)
             game.MeasurePerf(frames);
+        if (!bench.empty())
+            game.StartBench(bench, benchWarm, frames == 60 ? 300 : frames, benchLook);
         game.Run();
         failed = game.EndedOnError();
     }  // the socket closes with Game, before winsock is unloaded

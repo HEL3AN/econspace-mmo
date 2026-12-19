@@ -402,6 +402,8 @@ add_executable(econspace
     src/game/core/GameChat.cpp     # the chat window: local, private, the operator (#347)
     src/game/core/GameBoard.cpp    # the Contracts window: the board and a form to post (#473)
     src/game/core/GameTrade.cpp    # the Trade window: a swap with a pilot docked here (#473)
+    src/game/core/GameBench.cpp    # the bench: a fixed scene, a frozen clock, JSON out (#363)
+    src/game/core/BenchScenes.cpp  # ...its scenes and its statistics, without a window
     src/game/core/GameScan.cpp     # the scanner window: a pass, and the signatures (#346)
     src/game/core/ErrorScreen.cpp  # why it could not get in, until the player closes it (#400)
     src/game/core/GameCorp.cpp     # the corporation window, tickers and corp mates (#347)
@@ -663,6 +665,8 @@ add_executable(tests
     src/game/core/Actions.cpp      # the actions every window offers, tested without one (#297)
     src/game/core/StationList.cpp  # the market's and the hangar's rows, tested without them (#297)
     src/game/core/Goal.cpp         # the goal prompt, tested without a window (#364)
+    src/game/core/BenchScenes.cpp  # the bench's scenes and statistics, tested without a window (#363)
+    tests/bench_tests.cpp
     src/game/core/Prediction.cpp   # the own ship's prediction, tested against the server (#358)
     src/game/core/Interpolation.cpp # ...and everything else's interpolation (#358)
     src/game/sim/Sensor.cpp        # the sensor screen, tested without a window (#123)

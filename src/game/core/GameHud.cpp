@@ -120,8 +120,7 @@ void Game::DrawWorld()
         // The camera goes with them: a material shades a fragment by where it fell
         // relative to the object, so it has to know where the object landed (#121).
         // On the world's clock, so this station turns as it does for everyone else (#192).
-        Render::Present(std::move(scene), lights, camera_, shapeBackend_,
-                        worldClock_.Now(GetTime()));
+        Render::Present(std::move(scene), lights, camera_, shapeBackend_, WorldNow());
     }
     Render::Perf::Mark(Render::Perf::Phase::World);
 
