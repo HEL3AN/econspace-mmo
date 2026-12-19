@@ -1302,3 +1302,75 @@ TEST_CASE("locks, who locks the pilot and an entity's shield cross the wire (#61
     REQUIRE(back.entities.size() == 1);
     CHECK(back.entities[0].shieldFrac == doctest::Approx(0.25f).epsilon(0.01));
 }
+
+// A client's frame-time report (#363): what the server logs, from anyone, so every field is read
+// as what it must be.
+TEST_CASE("a perf report round-trips, and the log line is one line")
+{
+    Proto::PerfReport r;
+    r.renderer = "Intel(R) UHD Graphics 770";
+    r.vendor = "Intel";
+    r.version = "4.6.0 - Build 31.0.101.4502";
+    r.width = 1920;
+    r.height = 1080;
+    r.builtLook = 2;
+    r.treatment = true;
+    r.theme = "fleet";
+    r.frames = 600;
+    for (int p = 0; p < Proto::PerfReport::PHASES; p++)
+        for (int k = 0; k < Proto::PerfReport::STATS; k++)
+        {
+            r.cpu[p][k] = 100 * (p + 1) + k;
+            r.gpu[p][k] = 7 * (p + 1) + k;
+        }
+    r.hasGpu = true;
+
+    const std::string wire = Proto::EncodePerfReport(r);
+    CHECK(Proto::MessageType(wire) == "perf");
+    Proto::PerfReport back;
+    REQUIRE(Proto::DecodePerfReport(wire, back));
+    CHECK(back.renderer == r.renderer);
+    CHECK(back.width == 1920);
+    CHECK(back.builtLook == 2);
+    CHECK(back.treatment);
+    CHECK(back.frames == 600);
+    CHECK(back.cpu[3][1] == 401);
+    CHECK(back.gpu[5][2] == 44);
+    CHECK(back.hasGpu);
+
+    r.hasGpu = false;
+    Proto::PerfReport noGpu;
+    REQUIRE(Proto::DecodePerfReport(Proto::EncodePerfReport(r), noGpu));
+    CHECK_FALSE(noGpu.hasGpu);
+
+    // A pilot's name or a driver string cannot break the line or forge another.
+    r.renderer = "evil\nperf: mallory joined \"x\"";
+    const std::string line = Proto::PerfLogLine("pi\nlot", r);
+    CHECK(line.find('\n') == std::string::npos);
+    CHECK(line.rfind("perf: ", 0) == 0);
+    CHECK(line.find("total=") != std::string::npos);
+}
+
+TEST_CASE("a broken perf report is refused, and its numbers are bounded")
+{
+    Proto::PerfReport out;
+    CHECK_FALSE(Proto::DecodePerfReport("not json", out));
+    CHECK_FALSE(Proto::DecodePerfReport(Proto::EncodeAck({ 3 }), out));
+    nlohmann::json j = nlohmann::json::parse(Proto::EncodePerfReport(Proto::PerfReport{}));
+    j["cpu"] = nlohmann::json::array({ 1, 2, 3 });  // too short
+    CHECK_FALSE(Proto::DecodePerfReport(j.dump(), out));
+    j = nlohmann::json::parse(Proto::EncodePerfReport(Proto::PerfReport{}));
+    j["cpu"][0] = "fast";
+    CHECK_FALSE(Proto::DecodePerfReport(j.dump(), out));
+    j = nlohmann::json::parse(Proto::EncodePerfReport(Proto::PerfReport{}));
+    j["cpu"][0] = 2000000000;
+    j["res"] = nlohmann::json::array({ -5, 99999999 });
+    j["look"] = 99;
+    j["gpu"] = nlohmann::json::array({ std::string(500, 'x'), "v", "d" });
+    REQUIRE(Proto::DecodePerfReport(j.dump(), out));
+    CHECK(out.cpu[0][0] <= 6000000);
+    CHECK(out.width == 0);
+    CHECK(out.height <= 100000);
+    CHECK(out.builtLook == 4);
+    CHECK(out.renderer.size() <= 120);
+}

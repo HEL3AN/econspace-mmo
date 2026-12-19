@@ -482,7 +482,8 @@ struct HostClient
     std::string challengeSalt;  // the salt the client was told to use
     std::string fileStored;     // what the account file holds, for an account that exists
     bool        isNewAccount = false;
-    double      silentFor = 0.0;  // seconds connected without a hello
+    double      silentFor = 0.0;    // seconds connected without a hello
+    double      perfQuiet = 1.0e9;  // seconds since a frame-time report was logged (#363)
     // Logged in, and choosing a start (#342 S2): no session until the answer comes.
     bool        awaitingStart = false;
     std::string authStored;  // a new account's secret, kept until there is a session for it
@@ -2262,6 +2263,7 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                 continue;
             if (hc.sessionId == 0)
                 hc.silentFor += frame;
+            hc.perfQuiet += frame;
             hc.tickBudget += frame * TICKS_PER_SECOND;
             if (hc.tickBudget > MAX_TICK_BURST)
                 hc.tickBudget = MAX_TICK_BURST;
@@ -2529,6 +2531,18 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                     Proto::Ack a;
                     if (s != nullptr && Proto::DecodeAck(msg, a))
                         hc.snapOut.Acknowledge(a.snapshot);
+                    continue;
+                }
+                // A frame-time report (#363): logged for the operator, at most one a minute from
+                // a pilot, and nothing else is done with it.
+                if (type == "perf")
+                {
+                    Proto::PerfReport r;
+                    if (s != nullptr && hc.perfQuiet >= 60.0 && Proto::DecodePerfReport(msg, r))
+                    {
+                        hc.perfQuiet = 0.0;
+                        Log::Printf("%s\n", Proto::PerfLogLine(hc.account, r).c_str());
+                    }
                     continue;
                 }
                 // Nor is a line of chat (#347): the hub has a limit of its own for talking.

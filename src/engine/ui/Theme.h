@@ -310,6 +310,12 @@ void SetBuiltLookSetting(int look);
 // that is three pixels long is found at all.
 bool BracketSetting();
 void SetBracketSetting(bool on);
+// "Share performance data with the server" (#363): every few minutes the client tells the
+// server it plays on its GPU and driver names, its resolution, the settings that decide what a
+// frame costs and how its frames went. On by default for the playtest; nothing else about the
+// machine goes with it.
+bool SharePerfSetting();
+void SetSharePerfSetting(bool on);
 // The goal prompt (#364): the line under the location plate that says what to do next. On
 // until the player turns it off, or has handed in enough missions to have learned the loop
 // -- how many is counted here, so the prompt does not come back with the next session.

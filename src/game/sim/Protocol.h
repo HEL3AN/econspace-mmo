@@ -38,7 +38,8 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    92;  // 92: range and tracking (#619): an entity's `v` (velocity) and a shot's `q` (how well it
+    93;  // 93: a client's frame-time report (#363): the message `perf`, new; nothing else changed;
+         // 92: range and tracking (#619): an entity's `v` (velocity) and a shot's `q` (how well it
          // hit), which the target card's hit figure and the beams are drawn from;
          // 91: exchange contracts (#473): the action `board` (post, accept, cancel) and a
          // PlayerView's `board`, the contracts a pilot may take here or has posted;
@@ -1460,6 +1461,32 @@ struct Interest
     double farRefresh = 1.0;
     float  farGrid = 10.0f;
 };
+
+// How a client's frames went (#363): sent every few minutes, so that a playtest's server log
+// names every machine that played and how it did. The GPU and driver as the driver names
+// them, the resolution, the settings that decide what a frame costs, and per phase the median,
+// 95th and 99th percentile of the frames in a window. Nothing else about the machine.
+struct PerfReport
+{
+    // update, world, treatment, hud, present, total -- in this order, on the wire too.
+    static constexpr int PHASES = 6;
+    static constexpr int STATS = 3;  // p50, p95, p99
+    std::string          renderer, vendor, version;
+    int                  width = 0, height = 0;
+    int                  builtLook = 0;
+    bool                 treatment = false;
+    std::string          theme;
+    int                  frames = 0;
+    // Hundredths of a millisecond. `gpu` is all zero when the driver gave no timer queries.
+    int  cpu[PHASES][STATS] = {};
+    int  gpu[PHASES][STATS] = {};
+    bool hasGpu = false;
+};
+std::string EncodePerfReport(const PerfReport& r);
+bool        DecodePerfReport(const std::string& s, PerfReport& out);
+// The server's log line for a report: `perf: pilot gpu="..." ...`, one line whatever the strings
+// held (control characters and quotes in them are replaced), the figures in milliseconds.
+std::string PerfLogLine(const std::string& pilot, const PerfReport& r);
 
 // What a client says it has: the number of the newest snapshot it rebuilt. Sent once a frame
 // in which one arrived; the server bases the next delta on it.

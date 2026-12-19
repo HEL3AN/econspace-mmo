@@ -290,3 +290,60 @@ bool Game::BenchAfterFrame()
     }
     return false;
 }
+
+// How a window of this client's frames went, sent to the server it plays on (#363).
+void Game::TelemetryAfterFrame()
+{
+    constexpr int    WINDOW = 600;   // frames timed
+    constexpr int    DRAIN = 8;      // frames for the GPU's figures to come back
+    constexpr double EVERY = 300.0;  // seconds between windows
+    // Not while something else is measuring or the frame is not the player's.
+    const bool busy = bench_ || perfFrames_ >= 0 || perfOverlay_ || !shotPath_.empty();
+    if (busy || !Ui::SharePerfSetting() || choosingStart_ || !clientLink_)
+    {
+        if (telemetryState_ != 0)
+        {
+            Render::Perf::RecordSamples(false);
+            if (!busy)
+                Render::Perf::Enable(false);
+        }
+        telemetryState_ = 0;
+        return;
+    }
+    if (telemetryState_ == 0)
+    {
+        if (GetTime() < telemetryNext_ || mode_ != GameMode::Flying)
+            return;
+        Render::Perf::Enable(true);
+        Render::Perf::RecordSamples(true);
+        telemetryState_ = 1;
+        telemetryFrames_ = 0;
+    }
+    else if (telemetryState_ == 1)
+    {
+        if (++telemetryFrames_ >= WINDOW)
+        {
+            telemetryState_ = 2;
+            telemetryFrames_ = 0;
+        }
+    }
+    else if (++telemetryFrames_ >= DRAIN)
+    {
+        Proto::PerfReport           r = Bench::ReportOf(Render::Perf::Samples(), (size_t)WINDOW);
+        const Render::Perf::GpuName gpu = Render::Perf::Gpu();
+        r.renderer = gpu.renderer;
+        r.vendor = gpu.vendor;
+        r.version = gpu.version;
+        r.width = screenWidth_;
+        r.height = screenHeight_;
+        r.builtLook = BuiltLookWanted();
+        r.treatment = treatment_.Config().enabled && treatment_.Available();
+        r.theme = Ui::ThemeSetting();
+        if (r.frames >= WINDOW / 2)
+            clientLink_->Send(Proto::EncodePerfReport(r));
+        Render::Perf::RecordSamples(false);
+        Render::Perf::Enable(false);
+        telemetryState_ = 0;
+        telemetryNext_ = GetTime() + EVERY;
+    }
+}

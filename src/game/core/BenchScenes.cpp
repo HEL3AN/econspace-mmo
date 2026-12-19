@@ -239,3 +239,51 @@ Stat Summarise(std::vector<double>& v)
     return st;
 }
 }  // namespace Bench
+
+Proto::PerfReport Bench::ReportOf(const std::vector<Render::Perf::Sample>& samples, size_t n)
+{
+    using Render::Perf::Phase;
+    n = std::min(n, samples.size());
+    Proto::PerfReport r;
+    r.frames = (int)n;
+    size_t withGpu = 0;
+    for (size_t i = 0; i < n; i++)
+        withGpu += samples[i].gpu ? 1 : 0;
+    r.hasGpu = withGpu > 0;
+    // update, world, treatment, hud, present, total
+    auto pick = [](const Render::Perf::Sample& s, int phase, bool gpu)
+    {
+        const double* a = gpu ? s.gpuMs : s.cpuMs;
+        switch (phase)
+        {
+            case 0: return a[(int)Phase::Update];
+            case 1: return a[(int)Phase::Sky] + a[(int)Phase::World] + a[(int)Phase::Overlay];
+            case 2: return a[(int)Phase::Treatment];
+            case 3: return a[(int)Phase::Hud];
+            case 4: return a[(int)Phase::Present];
+            default:
+            {
+                if (!gpu)
+                    return s.frameMs;
+                double t = 0.0;
+                for (int p = 0; p < (int)Phase::Count; p++)
+                    t += s.gpuMs[p];
+                return t;
+            }
+        }
+    };
+    for (int phase = 0; phase < Proto::PerfReport::PHASES; phase++)
+        for (int g = 0; g < 2; g++)
+        {
+            std::vector<double> v;
+            for (size_t i = 0; i < n; i++)
+                if (g == 0 || samples[i].gpu)
+                    v.push_back(pick(samples[i], phase, g == 1));
+            const Bench::Stat st = Bench::Summarise(v);
+            int (&dst)[Proto::PerfReport::STATS] = g == 0 ? r.cpu[phase] : r.gpu[phase];
+            dst[0] = (int)std::lround(st.p50 * 100.0);
+            dst[1] = (int)std::lround(st.p95 * 100.0);
+            dst[2] = (int)std::lround(st.p99 * 100.0);
+        }
+    return r;
+}

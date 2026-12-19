@@ -459,6 +459,7 @@ void Game::Run()
         Render::Perf::EndFrame();
         if (bench_ && BenchAfterFrame())
             break;
+        TelemetryAfterFrame();
 
         // The overlay averages over a second; --perf over the second half of its run.
         if (perfOverlay_ && perfFrames_ < 0 && GetTime() - perfRolled_ >= 1.0)

@@ -79,6 +79,10 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 - Planets, moons, stars, asteroids and nebulae are painted by shaders: coasts, cloud, ice caps, banded gas with storms, cratered rock, molten crust, granulated suns with a corona, gas lit from inside -- seeded, so two of a kind differ; the old compositions stand in where a shader will not compile (#426).
 - Built things get a finished surface, prototyped on the trade hub and the scout (#516, design in `documents/built_surfaces.md`): plating fitted to each part, bevelled seams, access panels, radiators that glow, solar cells, glass lit from inside on the night side, nozzles that heat up, lit windows on station decks, grime, wear and scorch -- and a livery by the culture that built it, never its side. Materials can map roles to surfaces (`roles`) and fall back to another (`fallback`).
 
+### Playtest telemetry
+
+- **The client reports how it runs.** Every five minutes, while flying, it times 600 frames and sends the server it plays on its graphics card and driver names, the window size, the built-object look, whether the screen treatment is on, the theme, and the median, 95th and 99th percentile of each phase's CPU and GPU time. The server writes one `perf:` line to its log with the pilot's name; nothing else about the machine is sent and nothing is stored. It is **on by default for the playtest**; **Settings > Share performance data with the server** turns it off. `econagent` sends nothing (#363).
+
 ### CI, tooling and docs
 - CI: two clients no longer share one output pipe (#451).
 - `.gitignore` covers per-machine settings and the rest of a world folder (#470).
