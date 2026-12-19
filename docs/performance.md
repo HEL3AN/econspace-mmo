@@ -94,6 +94,38 @@ perf: pilot gpu="Intel(R) UHD Graphics 770" vendor="Intel" driver="4.6.0 - Build
 the server log. The player can turn it off in Settings ("Share performance data with the
 server"); it is on by default for the playtest. `econagent` sends nothing.
 
+## Reference numbers
+
+A desktop discrete GPU (NVIDIA RTX 3060 Ti, driver 621.40), Release, 1920x1080, default settings
+(built look Shadows, treatment on, theme fleet), 400 frames, medians. On a card this fast the
+GPU's work is small and the driver holds the swap to the display's refresh (a frame of 8.3 ms
+whatever the scene), so the CPU columns here read the wait, and the figure to read is the GPU's
+work:
+
+| Scene | GPU work, default | GPU work, 2D built objects and no treatment |
+|---|---|---|
+| station | 0.8 ms | 1.1 ms |
+| station_far | 1.8 ms | 0.6 ms |
+| gate | 1.4 ms | 1.3 ms |
+| battle | 1.7 ms | 0.3 ms |
+| crowd | 1.9 ms | 0.7 ms |
+| hud | 1.3 ms | 1.0 ms |
+
+The treatment's passes are the largest single GPU cost in most scenes (0.5-1.3 ms of the
+default's 1-2 ms here); the HUD is the largest CPU cost in `battle` (about 5 ms of CPU: the overview, the
+radar and the target window) and `hud`. Two runs one after the other agree to within about
+0.1-0.9 ms on these GPU figures and 0-15% on the CPU work, on a machine that was also compiling.
+
+**Not yet measured on an integrated GPU.** The desktop these were taken on has an Intel UHD 770 as
+well, but its display is on the discrete card, and a Windows OpenGL context follows the display's
+adapter: setting the per-app graphics preference to "Power saving" for `econspace.exe` (registry
+key `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `GpuPreference=1;`) did not move the
+bench off the discrete card (the line's `gpu.renderer` said so). The 12 ms budget on the
+reference integrated GPU is therefore still to be confirmed by running `tools/bench.py` on a machine
+whose display is on the integrated GPU (the playtest laptop, or this desktop with its monitor on the
+motherboard output), and the playtest's `perf:` lines will say the same from every machine. The
+defaults have not been changed on a guess.
+
 ## Reference integrated GPU
 
 The gate for a release is the bench on a desktop's integrated GPU (Intel UHD 770; Windows
