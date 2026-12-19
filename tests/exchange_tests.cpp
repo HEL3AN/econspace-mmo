@@ -880,3 +880,553 @@ TEST_CASE("what a pilot sees of a trade and of the board reaches an agent too (#
     CHECK(board.find("you can take it") != std::string::npos);
     CHECK(read(ann).second.find("yours") != std::string::npos);
 }
+
+// --- Courier contracts (#473, slice 4): goods carried in a pilot's hold for a reward ---------
+
+namespace
+{
+struct Haul : Desk
+{
+    int         origin = 0, far = 0;  // two stations that keep hangars, in the home system
+    std::string farKey, farName;
+
+    Haul()
+    {
+        origin = GuildStation();
+        const SystemState* st = sim.SystemById(home);
+        for (const auto& e : st->entities)
+            if (e->GetKind() == EntityKind::Station && e->Has(Component::Storage) &&
+                e->GetId() != origin && far == 0)
+            {
+                far = e->GetId();
+                farKey = sim.HangarKey(*st, *e);
+                farName = e->GetName() + ", " + sim.SystemName(home);
+            }
+        REQUIRE(far != 0);
+    }
+
+    // A courier contract, as the verb has it: goods in the hold, a reward and a collateral.
+    void Post(ClientSession& s, ResourceType t, int n, long long reward, long long collateral,
+              const std::string& to = "", bool corp = false)
+    {
+        Proto::Act::Board b;
+        b.action = "post";
+        b.kind = "courier";
+        b.dest = farName;
+        b.giving = Of(t, n);
+        b.giving.credits = reward;
+        b.collateral = collateral;
+        b.to = to;
+        b.corp = corp;
+        std::vector<Proto::TradeAck> acks;
+        sim.ApplyAction(s, b, acks);
+    }
+    void Verb(ClientSession& s, const std::string& action, int id, bool corp = false)
+    {
+        Board(s, action, {}, {}, id, "", corp);
+    }
+    // An untaken courier contract, if there is one.
+    int Untaken(std::uint32_t pick = 0) const
+    {
+        std::vector<int> ids;
+        for (const auto& kv : sim.Contracts())
+            if (kv.second.IsCourier() && !kv.second.Carried())
+                ids.push_back(kv.first);
+        return ids.empty() ? 0 : ids[pick % ids.size()];
+    }
+    int CourierId() const
+    {
+        int id = 0;
+        for (const auto& kv : sim.Contracts())
+            if (kv.second.IsCourier())
+                id = std::max(id, kv.first);
+        return id;
+    }
+    void   DockFar(ClientSession& s) { s.dockedStationId = far; }
+    double Treasury() { return sim.MindOf(Fac::TradersGuild()).treasury; }
+};
+}  // namespace
+
+TEST_CASE("a courier takes the goods into their hold, carries them and hands them in for the "
+          "reward and the collateral back (#473 slice 4)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    ClientSession& bob = w.Pilot("bob");
+    w.Dock(ann);
+    w.Dock(bob);
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 30));
+    const double annMoney = ann.account.GetMoney(), bobMoney = bob.account.GetMoney();
+    const double treasury = w.Treasury();
+
+    w.Post(ann, Good::Iron(), 20, 400, 150);
+    const int id = w.CourierId();
+    REQUIRE(id != 0);
+    CHECK(w.sim.Contracts().at(id).giveGoods.Amount(Good::Iron()) == 20);
+    CHECK(ann.ship->GetCargoAmount(Good::Iron()) == 10);
+    CHECK(ann.account.GetMoney() ==
+          doctest::Approx(annMoney - 400.0 - WorldRules::ExchangeRules().postingFee));
+
+    // Bob reads it over the wire: where, the covered share, the service's quote.
+    Proto::Snapshot snap = w.sim.BuildSnapshot(bob, bob.systemId);
+    Proto::Snapshot back;
+    REQUIRE(Proto::DecodeSnapshot(Proto::EncodeSnapshot(snap), back));
+    REQUIRE(back.player.board.size() == 1);
+    const Proto::DealView& d = back.player.board[0];
+    CHECK(d.kind == "courier");
+    CHECK(d.dest == w.farName);
+    CHECK(d.giveCredits == 400);
+    CHECK(d.collateral == 150);
+    CHECK(d.value > 0.0);
+    CHECK(d.cover == doctest::Approx(150.0 / d.value));
+    CHECK(d.quoteFee > 0.0);
+    CHECK(d.quoteHours > 0.0);
+    CHECK(d.canAccept);
+    CHECK(Obs::DescribeBoard(back.player.board, back.time).find("COURIER") != std::string::npos);
+
+    // Taken: the collateral is held, the goods ride in bob's hold, and it is no longer offered.
+    w.Verb(bob, "accept", id);
+    REQUIRE(w.sim.Contracts().count(id) == 1);
+    CHECK(w.sim.Contracts().at(id).Carried());
+    CHECK(bob.ship->GetCargoAmount(Good::Iron()) == 20);
+    CHECK(bob.account.GetMoney() == doctest::Approx(bobMoney - 150.0));
+    CHECK(Told(ann, "was taken by bob"));
+    CHECK(w.sim.BoardFor(ann).size() == 1);
+    CHECK(w.sim.BoardFor(ann)[0].carrier == "bob");
+    // No one can cancel or take it now.
+    w.Verb(ann, "cancel", id);
+    CHECK(w.sim.Contracts().count(id) == 1);
+    CHECK(Told(ann, "is carrying it"));
+
+    // Handing in away from the destination is refused; at it, the goods go to ann's hangar.
+    w.Verb(bob, "deliver", id);
+    CHECK(Told(bob, "dock at"));
+    w.DockFar(bob);
+    CHECK(w.sim.BoardFor(bob)[0].canDeliver);
+    w.Verb(bob, "deliver", id);
+    CHECK(w.sim.Contracts().count(id) == 0);
+    CHECK(bob.ship->GetCargoAmount(Good::Iron()) == 0);
+    const Simulation::Hangar* h = w.sim.FindHangar(w.farKey, "ann");
+    REQUIRE(h != nullptr);
+    CHECK(h->goods.Amount(Good::Iron()) == 20);
+    const double fee = w.Treasury() - treasury - WorldRules::ExchangeRules().postingFee;
+    CHECK(fee >= 0.0);
+    CHECK(bob.account.GetMoney() == doctest::Approx(bobMoney + 400.0 - fee));
+    CHECK(ann.account.GetMoney() + bob.account.GetMoney() + fee +
+              WorldRules::ExchangeRules().postingFee ==
+          doctest::Approx(annMoney + bobMoney));
+    CHECK(Told(ann, "was delivered by bob"));
+    CHECK(Told(bob, "Delivered courier contract"));
+}
+
+TEST_CASE("a courier who cannot carry it, cannot pay, or does not keep it in the hold loses the "
+          "collateral to the issuer (#473 slice 4)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    ClientSession& bob = w.Pilot("bob", 100.0);
+    ClientSession& cy = w.Pilot("cy");
+    for (ClientSession* p : { &ann, &bob, &cy })
+        w.Dock(*p);
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 40));
+    const double annMoney = ann.account.GetMoney();
+
+    // Bob has not the collateral; the hold must have room.
+    w.Post(ann, Good::Iron(), 20, 100, 500);
+    const int id = w.CourierId();
+    REQUIRE(id != 0);
+    w.Verb(bob, "accept", id);
+    CHECK(Told(bob, "lack 500 cr of collateral"));
+    CHECK_FALSE(w.sim.Contracts().at(id).Carried());
+    while (cy.ship->AddCargo(Good::Iron(), 1))
+    {
+    }
+    w.Verb(cy, "accept", id);
+    CHECK_FALSE(w.sim.Contracts().at(id).Carried());
+    CHECK(Told(cy, "hold has room"));
+    cy.ship->ClearCargo();
+
+    // Jettisoned on the way: the next look finds the hold short, and the collateral is ann's.
+    w.Verb(cy, "accept", id);
+    REQUIRE(w.sim.Contracts().at(id).Carried());
+    const double cyMoney = cy.account.GetMoney();
+    cy.ship->RemoveCargo(Good::Iron(), 5);
+    w.sim.StepBoard();
+    CHECK(w.sim.Contracts().count(id) == 0);
+    CHECK(Told(cy, "no longer has the goods in their hold"));
+    CHECK(Told(ann, "failed"));
+    // The reward comes back (it was held) and the collateral is ann's: she is out the posting fee
+    // and the goods, which cy still has, and cy is out the collateral.
+    CHECK(ann.account.GetMoney() ==
+          doctest::Approx(annMoney - WorldRules::ExchangeRules().postingFee + 500.0));
+    CHECK(cy.account.GetMoney() == doctest::Approx(cyMoney));
+    CHECK(cy.ship->GetCargoAmount(Good::Iron()) == 15);
+}
+
+TEST_CASE("a courier contract runs out, or its courier's ship is lost, and the collateral and the "
+          "reward are the issuer's; untaken, it all goes back (#473 slice 4)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    ClientSession& bob = w.Pilot("bob");
+    for (ClientSession* p : { &ann, &bob })
+        w.Dock(*p);
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 40));
+    const double annMoney = ann.account.GetMoney(), bobMoney = bob.account.GetMoney();
+    const double fee = WorldRules::ExchangeRules().postingFee;
+
+    // Untaken at its deadline: the goods and the reward back, the posting fee not.
+    w.Post(ann, Good::Iron(), 10, 200, 100);
+    w.sim.SetTime(w.sim.Time() + 15.0 * 86400.0);
+    w.sim.StepBoard();
+    CHECK(w.CourierId() == 0);
+    CHECK(ann.ship->GetCargoAmount(Good::Iron()) + w.Hangar(ann, Good::Iron()) == 40);
+    CHECK(ann.account.GetMoney() == doctest::Approx(annMoney - fee));
+
+    // Taken, then too slow: bob keeps the goods, ann has the collateral.
+    w.Post(ann, Good::Iron(), 10, 200, 100);
+    int id = w.CourierId();
+    w.Verb(bob, "accept", id);
+    REQUIRE(w.sim.Contracts().at(id).Carried());
+    w.sim.SetTime(w.sim.Time() + 15.0 * 86400.0);
+    w.sim.StepBoard();
+    CHECK(w.sim.Contracts().count(id) == 0);
+    CHECK(bob.ship->GetCargoAmount(Good::Iron()) == 10);
+    CHECK(bob.account.GetMoney() == doctest::Approx(bobMoney - 100.0));
+    CHECK(ann.account.GetMoney() == doctest::Approx(annMoney - 2.0 * fee + 100.0));
+    CHECK(Told(ann, "ran out of time"));
+
+    // Taken, then the ship is lost with the goods: the same, at once.
+    w.Post(ann, Good::Iron(), 10, 200, 100);
+    id = w.CourierId();
+    w.Verb(bob, "accept", id);
+    REQUIRE(w.sim.Contracts().at(id).Carried());
+    w.sim.ServerRespawnPlayer(bob);
+    CHECK(w.sim.Contracts().count(id) == 0);
+    CHECK(Told(bob, "lost their ship"));
+    CHECK(ann.account.GetMoney() == doctest::Approx(annMoney - 3.0 * fee + 200.0));
+}
+
+TEST_CASE("the issuer of an untaken courier contract may send the goods by the NPC freight "
+          "service instead, which is one shipment model (#473 slice 4)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    w.Dock(ann);
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 20));
+    const double annMoney = ann.account.GetMoney();
+    w.Post(ann, Good::Iron(), 20, 300, 0);
+    const int id = w.CourierId();
+    REQUIRE(id != 0);
+    const auto view = w.sim.BoardFor(ann);
+    REQUIRE(view.size() == 1);
+    CHECK(view[0].canService);
+    const double quote = view[0].quoteFee;
+    REQUIRE(quote > 0.0);
+    w.Verb(ann, "service", id);
+    CHECK(w.sim.Contracts().count(id) == 0);
+    CHECK(ann.account.GetMoney() ==
+          doctest::Approx(annMoney - WorldRules::ExchangeRules().postingFee - quote));
+    CHECK(w.sim.ShipmentsFor("ann").size() == 1);
+    w.sim.SetTime(w.sim.Time() + 3.0 * 86400.0);
+    w.sim.StepShipments();
+    const Simulation::Hangar* h = w.sim.FindHangar(w.farKey, "ann");
+    REQUIRE(h != nullptr);
+    CHECK(h->goods.Amount(Good::Iron()) == 20);
+    // Not once somebody carries it.
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 5));
+    w.Post(ann, Good::Iron(), 5, 100, 0);
+    ClientSession& bob = w.Pilot("bob");
+    w.Dock(bob);
+    w.Verb(bob, "accept", w.CourierId());
+    w.Verb(ann, "service", w.CourierId());
+    CHECK(Told(ann, "is carrying it"));
+}
+
+TEST_CASE("a corporation takes a courier contract with its treasury, and is paid into it "
+          "(#473 slice 4)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    ClientSession& bob = w.Pilot("bob");
+    ClientSession& cy = w.Pilot("cy");
+    for (ClientSession* p : { &ann, &bob, &cy })
+        w.Dock(*p);
+    Corps::Registry& corps = w.sim.Corporations();
+    REQUIRE(corps.Create("bob", "Bob Haulage", "BOB", 1000.0).Ok());
+    const std::string id = corps.IdOf("bob");
+    corps.Credit(id, 1000.0);
+    corps.InviteTo("bob", "cy", { "cy" }, 1000.0);
+    REQUIRE(corps.Join("cy", "BOB", 1001.0).Ok());
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 20));
+    w.Post(ann, Good::Iron(), 20, 300, 400);
+    const int deal = w.CourierId();
+    REQUIRE(deal != 0);
+
+    // A member who is not an officer cannot act for it.
+    w.Verb(cy, "accept", deal, true);
+    CHECK_FALSE(w.sim.Contracts().at(deal).Carried());
+    CHECK(Told(cy, "only your corporation's CEO or a director"));
+    const double before = corps.Find(id)->treasury;
+    w.Verb(bob, "accept", deal, true);
+    REQUIRE(w.sim.Contracts().at(deal).Carried());
+    CHECK(w.sim.Contracts().at(deal).carrierCorp == id);
+    CHECK(corps.Find(id)->treasury == doctest::Approx(before - 400.0));
+    w.DockFar(bob);
+    w.Verb(bob, "deliver", deal);
+    CHECK(w.sim.Contracts().count(deal) == 0);
+    CHECK(corps.Find(id)->treasury >
+          before + 200.0);  // the reward less the fee, the collateral back
+}
+
+TEST_CASE("a corporation issues a courier contract from its office to its office there, and a "
+          "failure pays its treasury (#473 slice 4)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    ClientSession& bob = w.Pilot("bob");
+    w.Dock(ann);
+    w.Dock(bob);
+    Corps::Registry& corps = w.sim.Corporations();
+    REQUIRE(corps.Create("ann", "Ann Works", "ANN", 1000.0).Ok());
+    const std::string id = corps.IdOf("ann");
+    corps.Credit(id, 20000.0);
+    Corps::Act open;
+    open.verb = "office";
+    REQUIRE(w.sim.ApplyOfficeAct("ann", open).Ok());
+    // A rentable station elsewhere is the destination.
+    std::string destSystem, destStation, destKey;
+    for (const auto& l : w.sim.Universe().links)
+        for (const std::string& sid : { l.a, l.b })
+            if (destKey.empty() && sid != w.home && w.sim.SystemById(sid) != nullptr)
+                for (const auto& e : w.sim.SystemById(sid)->entities)
+                    if (destKey.empty() && e->GetKind() == EntityKind::Station &&
+                        e->Has(Component::Storage) &&
+                        static_cast<const Station&>(*e).GetFaction() != Factions::Unaffiliated())
+                    {
+                        destSystem = sid;
+                        destStation = e->GetName();
+                        destKey = w.sim.HangarKey(*w.sim.SystemById(sid), *e);
+                    }
+    REQUIRE_FALSE(destKey.empty());
+    w.sim.Learn(ann, destSystem);
+    const std::string destName = destStation + ", " + w.sim.SystemName(destSystem);
+    // No office at the destination yet: it cannot be posted there.
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 30));
+    REQUIRE(w.sim.MoveGoods(ann, "hold", "storage", Good::Iron().Index(), 30) == 30);
+    Exchange::Bundle give;
+    give.goods.push_back({ Good::Iron().Index(), 12, "storage" });
+    give.credits = 250;
+    Proto::Act::Board b;
+    b.action = "post";
+    b.kind = "courier";
+    b.dest = destName;
+    b.giving = give;
+    b.collateral = 60;
+    b.corp = true;
+    std::vector<Proto::TradeAck> acks;
+    w.sim.ApplyAction(ann, b, acks);
+    CHECK(w.CourierId() == 0);
+    CHECK(Told(ann, "no open office at the destination"));
+    // An office there too, rented by name.
+    Corps::Act there;
+    there.verb = "office";
+    there.name = destStation;
+    there.system = destSystem;
+    const Corps::Outcome farOffice = w.sim.ApplyOfficeAct("ann", there);
+    INFO(farOffice.error);
+    REQUIRE(farOffice.Ok());
+    const double treasury = corps.Find(id)->treasury;
+    w.sim.ApplyAction(ann, b, acks);
+    const int deal = w.CourierId();
+    REQUIRE(deal != 0);
+    CHECK(w.sim.Contracts().at(deal).issuer == Corps::OwnerOf(id));
+    CHECK(corps.Find(id)->treasury ==
+          doctest::Approx(treasury - 250.0 - WorldRules::ExchangeRules().postingFee));
+    w.Verb(bob, "accept", deal);
+    REQUIRE(w.sim.Contracts().at(deal).Carried());
+    // Delivered at the destination: into the corporation's office there.
+    bob.systemId = destSystem;
+    for (const auto& e : w.sim.SystemById(destSystem)->entities)
+        if (e->GetKind() == EntityKind::Station &&
+            w.sim.HangarKey(*w.sim.SystemById(destSystem), *e) == destKey)
+            bob.dockedStationId = e->GetId();
+    w.Verb(bob, "deliver", deal);
+    CHECK(w.sim.Contracts().count(deal) == 0);
+    int stored = 0;
+    for (const auto& kv : corps.Find(id)->offices)
+        if (kv.first == destKey)
+            stored = kv.second.goods.at("shared").Amount(Good::Iron());
+    CHECK(stored == 12);
+    CHECK(Told(ann, "was delivered by bob"));
+}
+
+TEST_CASE("a taken courier contract is saved with the world: the courier and what they put up "
+          "(#473 slice 4)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    ClientSession& bob = w.Pilot("bob");
+    w.Dock(ann);
+    w.Dock(bob);
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 20));
+    w.Post(ann, Good::Iron(), 20, 300, 120);
+    const int id = w.CourierId();
+    REQUIRE(id != 0);
+    w.Verb(bob, "accept", id);
+    REQUIRE(w.sim.Contracts().at(id).Carried());
+    // An untaken one beside it.
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 4));
+    w.Post(ann, Good::Iron(), 4, 50, 10);
+    const int open = w.CourierId();
+    REQUIRE(open != id);
+
+    const TempDir     tmp;
+    const std::string path = tmp.Path("world_courier.json");
+    REQUIRE(w.sim.SaveWorld(path));
+    Simulation b;
+    b.LoadUniverse(std::string(TEST_WORLD_DIR) + "universe.json");
+    b.AttachRegion(7, SYSTEMS);
+    b.Seed(1234u);
+    REQUIRE(b.LoadWorld(path) == Save::Result::Ok);
+    b.MaterializeAllSystems(SYSTEMS);
+    REQUIRE(b.Contracts().count(id) == 1);
+    const Contract& c = b.Contracts().at(id);
+    CHECK(c.IsCourier());
+    CHECK(c.carrier == "bob");
+    CHECK(c.collateral == 120);
+    CHECK(c.giveCredits == 300);
+    CHECK(c.dest == w.farKey);
+    CHECK(c.destName == w.farName);
+    CHECK(c.giveGoods.Amount(Good::Iron()) == 20);
+    REQUIRE(b.Contracts().count(open) == 1);
+    CHECK_FALSE(b.Contracts().at(open).Carried());
+
+    // Bob back on the restarted server with the goods in his hold hands them in.
+    ClientSession& bob2 = b.CreateSession(w.home, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+    bob2.accountName = "bob";
+    bob2.account.SetMoney(1000.0);
+    REQUIRE(bob2.ship->AddCargo(Good::Iron(), 20));
+    bob2.dockedStationId = w.far;
+    Proto::Act::Board hand;
+    hand.action = "deliver";
+    hand.id = id;
+    std::vector<Proto::TradeAck> acks;
+    b.ApplyAction(bob2, hand, acks);
+    CHECK(b.Contracts().count(id) == 0);
+    CHECK(bob2.account.GetMoney() > 1000.0 + 400.0);
+}
+
+TEST_CASE("nothing is made or lost across any run of courier contracts, collateral counted "
+          "(#473 slice 4)")
+{
+    Haul                        w;
+    std::vector<ClientSession*> pilots = { &w.Pilot("ann", 10000.0), &w.Pilot("bob", 10000.0),
+                                           &w.Pilot("cy", 10000.0) };
+    for (ClientSession* p : pilots)
+    {
+        w.Dock(*p);
+        REQUIRE(p->ship->AddCargo(Good::Iron(), 40));
+    }
+    long long lost = 0;  // goods that left the world: a wreck's share, a jettison
+    auto      goods = [&]()
+    {
+        long long n = 0;
+        for (ClientSession* p : pilots)
+            n += p->ship->GetCargoAmount(Good::Iron());
+        for (const auto& place : w.sim.Hangars())
+            for (const auto& h : place.second)
+                n += h.second.goods.Amount(Good::Iron());
+        for (const auto& kv : w.sim.Contracts())
+            if (!kv.second.Carried())  // a carried one's goods are in the courier's hold
+                n += kv.second.giveGoods.Amount(Good::Iron());
+        return n;
+    };
+    auto money = [&]()
+    {
+        double m = w.Treasury();
+        for (ClientSession* p : pilots)
+            m += p->account.GetMoney();
+        for (const auto& kv : w.sim.Contracts())
+        {
+            m += (double)kv.second.giveCredits;
+            if (kv.second.Carried())
+                m += (double)kv.second.collateral;
+        }
+        return m;
+    };
+    const long long iron = goods();
+    const double    cash = money();
+
+    std::uint32_t rng = 4242u;
+    auto          next = [&](std::uint32_t n)
+    {
+        rng = rng * 1664525u + 1013904223u;
+        return (rng >> 8) % n;
+    };
+    int delivered = 0, carried = 0;
+    for (int i = 0; i < 500; ++i)
+    {
+        ClientSession& who = *pilots[next(3)];
+        switch (next(8))
+        {
+            case 0:
+            case 1:
+                w.Post(who, Good::Iron(), (int)next(15) + 1, (long long)next(300) + 1,
+                       (long long)next(400));
+                break;
+            case 2:
+            case 3:
+                w.Verb(who, "accept", w.Untaken(next(7)));
+                for (const auto& kv : w.sim.Contracts())
+                    carried += kv.second.Carried() ? 1 : 0;
+                break;
+            case 4: who.dockedStationId = next(2) ? w.far : w.origin; break;
+            case 5:
+            {
+                // A carrier flies to the destination and hands in.
+                const int before = (int)w.sim.Contracts().size();
+                for (const auto& kv : w.sim.Contracts())
+                    if (kv.second.Carried())
+                    {
+                        for (ClientSession* p : pilots)
+                            if (p->accountName == kv.second.carrier)
+                            {
+                                p->dockedStationId = w.far;
+                                w.Verb(*p, "deliver", kv.first);
+                            }
+                        break;
+                    }
+                delivered += (int)w.sim.Contracts().size() < before ? 1 : 0;
+                break;
+            }
+            case 6:
+                if (next(4) == 0)
+                {
+                    const int before = who.ship->GetCargoAmount(Good::Iron());
+                    who.ship->RemoveCargo(Good::Iron(), std::min(before, (int)next(10)));
+                    lost += before - who.ship->GetCargoAmount(Good::Iron());
+                    w.sim.StepBoard();
+                }
+                break;
+            default: w.Verb(who, next(2) ? "cancel" : "service", w.Untaken(next(7))); break;
+        }
+        if (i % 100 == 99)
+        {
+            w.sim.SetTime(w.sim.Time() + 20.0 * 86400.0);
+            w.sim.StepBoard();
+            w.sim.StepShipments();
+        }
+        // Shipments in transit hold goods too: counted with the hangars once they land.
+        long long inTransit = 0;
+        for (ClientSession* p : pilots)
+            for (const Proto::ShipmentView& v : w.sim.ShipmentsFor(p->accountName))
+                inTransit += v.goods[(size_t)Good::Iron().Index()];
+        CHECK(goods() + inTransit + lost == iron);
+        CHECK(money() == doctest::Approx(cash));
+        for (ClientSession* p : pilots)
+            p->journal.clear();
+    }
+    INFO("carried " << carried);
+    CHECK(delivered >= 2);
+}

@@ -409,6 +409,12 @@ holds work.
 4. **Courier contracts**, with collateral, the NPC quote beside them, the shared shipment model
    and "send it by the service instead". *WORLD: the courier's state in the deal. Agent:
    `deal_act deliver`.*
+   *Built (#473 slice 4).* Calls: the reward is the credits of the giving bundle; the goods must
+   stay in the courier's hold (a ship lost, goods jettisoned or put away fail it at the next
+   macro pass, a lost ship at once); the market's fee is taken out of the reward on delivery; the
+   goods go to the issuer's hangar (or corporation's office) at the destination, room kept at
+   posting; a named receiver is not built; "send it by the service" is open to the issuer any
+   time before a courier takes it, and the goods arrive in the posting pilot's hangar.
 5. **Ships and structures in bundles.** Needs #472 slice 8 and #468 (both built). Listing
    rules, insurance not transferring, a structure's debts shown, refusals under siege. *Agent:
    covered by `deal_act`.*

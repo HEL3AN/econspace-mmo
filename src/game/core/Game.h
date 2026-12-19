@@ -696,6 +696,11 @@ private:
     float       giveAmount_ = 0.0f, giveCredits_ = 0.0f, askAmount_ = 0.0f, askCredits_ = 0.0f;
     float       boardDays_ = 7.0f;
     bool        boardCorp_ = false;
+    // A courier contract's form (#473 slice 4): goods to carry, where, the reward (the credits
+    // given) and the collateral asked of the courier.
+    bool        boardCourier_ = false;
+    std::string boardDest_;
+    float       boardCollateral_ = 0.0f;
     int         lossSeen_ = 0;  // the last loss (Proto::LossView::seq) already shown (#344)
     Ui::Layout  hallLayout_;
     // The inventory window (#472): the container shown, the good chosen in it, how many of it a

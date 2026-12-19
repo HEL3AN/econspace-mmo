@@ -461,7 +461,11 @@ const std::vector<Prompt>& Prompts()
           "contract pays for goods it is short of: buy them where they are cheap and hand them "
           "in docked at its station. If a faction has a bounty on you, pay_bounty before its ships "
           "find you. When the hangar offers a ship that suits the work better and you can "
-          "afford it, buy_ship -- and insure_ship it: a lost ship is gone, fit and all." },
+          "afford it, buy_ship -- and insure_ship it: a lost ship is gone, fit and all. Pilots' "
+          "courier contracts (deals) pay a reward to carry their goods to a station: deal_act "
+          "accept puts the collateral up and the goods in your hold, deal_act deliver hands them "
+          "in docked at the destination. Check what share of the goods' value the collateral "
+          "covers, and that the hold has room, before taking one." },
         { "patrol", "Hold a system and deal with hostiles you can handle",
           "Patrol the system you are in. Observe regularly. If hostiles appear, judge "
           "whether you can take them from their hull and numbers, and disengage if not — "
@@ -2279,9 +2283,23 @@ std::vector<Tool> BuildTools()
           "anywhere. Posting costs a flat fee and a pilot keeps only a few open; taking pays "
           "the market's fee. as_corp posts or takes for your corporation, from its office and "
           "treasury (the CEO or a director). What is not taken by its deadline goes back to "
-          "whoever posted it, and you are told in your journal even when you were away.",
+          "whoever posted it, and you are told in your journal even when you were away. "
+          "COURIER CONTRACTS (kind 'courier', #473): 'post' with kind courier puts up "
+          "give_resource and give_amount to be carried to dest (a station that keeps hangars, "
+          "'Station, System', one you know), reward (credits, held from that moment) and "
+          "collateral (what the courier must put up; free, set by you -- the deals tool says "
+          "what share of the goods' value it covers). A courier 'accept's it docked at the "
+          "origin: their collateral is held and the goods go into THEIR HOLD (it needs room) -- "
+          "they must stay in the hold, flown to dest through whatever lies between. Docked "
+          "at dest, 'deliver' with id hands them in: they go to the issuer's hangar (or "
+          "corporation's office) there, and the courier gets the reward (less the market's fee) "
+          "and the collateral back. Past the deadline, or when the goods are no longer in the "
+          "courier's hold (ship lost, jettisoned, put away), the collateral and the reward are "
+          "the issuer's. The deals tool shows the NPC freight service's quote for the route, the "
+          "ceiling of a courier's worth; 'service' with id (an untaken one of yours) sends the "
+          "goods by that service instead and returns the reward. as_corp works as for exchanges.",
           Obj({ { "action", Str("open, put, withdraw, confirm, cancel (a trade, or a contract "
-                                "with id), post or accept (contracts)") },
+                                "with id), post, accept, deliver or service (contracts)") },
                 { "with", Str("open: the pilot's name") },
                 { "resource", Str("put/withdraw: a good by name, e.g. 'Iron'") },
                 { "amount", Num("put/withdraw: how many of it") },
@@ -2300,6 +2318,10 @@ std::vector<Tool> BuildTools()
                 { "ask_amount", Num("post: how many of it") },
                 { "ask_credits", Num("post: whole credits wanted") },
                 { "to", Str("post: a pilot's name, or corp:TICKER; empty: anyone docked there") },
+                { "kind", Str("post: 'exchange' (default) or 'courier'") },
+                { "dest", Str("post courier: the station it goes to, 'Station, System'") },
+                { "reward", Num("post courier: whole credits paid on delivery") },
+                { "collateral", Num("post courier: whole credits the courier puts up") },
                 { "days", Num("post: how long it stays up (default 7, at most 14)") },
                 { "as_corp", Bool("post/accept: for your corporation, from its office and "
                                   "treasury") } },
@@ -2314,13 +2336,13 @@ std::vector<Tool> BuildTools()
               c.action = args["action"].get<std::string>();
               if (c.action != "open" && c.action != "put" && c.action != "withdraw" &&
                   c.action != "confirm" && c.action != "cancel" && c.action != "post" &&
-                  c.action != "accept")
+                  c.action != "accept" && c.action != "deliver" && c.action != "service")
                   throw Rpc::Error{ Rpc::INVALID_PARAMS,
                                     "action is one of open, put, withdraw, confirm, cancel, post, "
-                                    "accept" };
+                                    "accept, deliver, service" };
               // A contract: posting, taking, or cancelling one by its number.
-              if (c.action == "post" || c.action == "accept" ||
-                  (c.action == "cancel" && args.contains("id")))
+              if (c.action == "post" || c.action == "accept" || c.action == "deliver" ||
+                  c.action == "service" || (c.action == "cancel" && args.contains("id")))
               {
                   Proto::Act::Board b;
                   b.action = c.action;
@@ -2357,6 +2379,18 @@ std::vector<Tool> BuildTools()
                       side("ask", b.asking, false);
                       b.to = args.value("to", std::string());
                       b.days = (int)NumberOr(args, "days", 0);
+                      b.kind = args.value("kind", std::string());
+                      if (b.kind == "courier")
+                      {
+                          b.dest = args.value("dest", std::string());
+                          b.collateral = (long long)NumberOr(args, "collateral", 0);
+                          b.giving.credits += (long long)NumberOr(args, "reward", 0);
+                          if (b.dest.empty())
+                              throw Rpc::Error{
+                                  Rpc::INVALID_PARAMS,
+                                  "a courier contract needs dest, 'Station, System'"
+                              };
+                      }
                       if (b.giving.Empty())
                           throw Rpc::Error{ Rpc::INVALID_PARAMS,
                                             "post puts something up: give_resource and "
@@ -2426,7 +2460,10 @@ std::vector<Tool> BuildTools()
           "corporation's wherever they are. Each says who posts it, what it gives and what it "
           "asks -- a chart only as what is new to you, never where -- until when, the market's "
           "fee to take it, and whether you may take it now or why not. A price far from the "
-          "market's is marked WARNING. Take one with deal_act accept and its number.",
+          "market's is marked WARNING. Take one with deal_act accept and its number. A COURIER "
+          "contract says where the goods go, the reward, the collateral and what share of the "
+          "goods' value there it covers, the freight service's quote for the same route, and -- "
+          "once you carry one -- whether you may deliver it now.",
           Obj({}), [](const Rpc::Json&)
           {
               RequireLive();

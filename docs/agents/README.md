@@ -231,6 +231,10 @@ A few that are worth knowing before reading the reference:
   and `accept`: a bundle held at a station until somebody takes it, to anyone, a pilot or a
   corporation; `deals` lists the board, with the market's fee and a warning on a price far from
   the market's. What nobody takes by its deadline goes back to whoever posted it.
+  A courier contract (`post` with kind `courier`, a `dest`, a `reward` and a `collateral`) is
+  carried: `accept` puts the collateral up and the goods in your hold, `deliver` hands them in
+  docked at the destination, and `service` sends an untaken one of yours by the NPC freight
+  service instead. `deals` shows the covered share of the goods' value and the service's quote.
 - `pay_bounty` pays the station owner's bounty unless you name another faction.
 - The station verbs are not orders: they need you docked, they say why when they cannot
   happen, and they report what the server actually did -- the money paid, the job taken.

@@ -38,7 +38,9 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    93;  // 93: a client's frame-time report (#363): the message `perf`, new; nothing else changed;
+    94;  // 94: courier contracts (#473 slice 4): `board` carries `kind`, `dest` and `collateral`,
+         // and a DealView the courier's fields, the covered share and the NPC quote;
+         // 93: a client's frame-time report (#363): the message `perf`, new; nothing else changed;
          // 92: range and tracking (#619): an entity's `v` (velocity) and a shot's `q` (how well it
          // hit), which the target card's hit figure and the beams are drawn from;
          // 91: exchange contracts (#473): the action `board` (post, accept, cancel) and a
@@ -503,6 +505,12 @@ struct Board
     std::string      to;
     int              days = 0;
     bool             corp = false;
+    // Courier (#473 slice 4): kind "courier" posts `giving.goods` to carry to `dest` (a station's
+    // "Station, System"), `giving.credits` being the reward and `collateral` what the courier
+    // must put up. Actions: post, accept, cancel, deliver, service (send it by the NPC service).
+    std::string kind;
+    std::string dest;
+    long long   collateral = 0;
 };
 struct Deal
 {
@@ -776,7 +784,20 @@ struct DealView
     std::vector<Exchange::GoodLine> give, ask;
     long long                       giveCredits = 0, askCredits = 0;
     std::vector<std::string>        giveCharts;
-    double      fee = 0.0;  // what taking it costs the taker in the market's fee
+    double fee = 0.0;  // what taking it costs the taker in the market's fee
+    // Courier (#473 slice 4). `giveCredits` is the reward, `give` the goods carried.
+    std::string kind;  // "exchange" or "courier"
+    std::string dest;  // where it is carried: "Station, System"
+    long long   collateral = 0;
+    double      cover = 0.0;         // the share of the goods' value, there, the collateral covers
+    double      value = 0.0;         // that value
+    std::string carrier;             // the courier, once taken
+    bool        carried = false;     // this pilot is carrying it
+    bool        canDeliver = false;  // docked at its destination with the goods in the hold
+    double      quoteFee = 0.0;      // the NPC service's price for the same route; 0: none
+    double      quoteHours = 0.0;
+    std::string quoteWhy;            // why the service will not carry it
+    bool        canService = false;  // the issuer may send it by the service instead
     bool        canAccept = false;
     std::string why;   // when it cannot be taken now
     std::string note;  // a price far from the market's, said
