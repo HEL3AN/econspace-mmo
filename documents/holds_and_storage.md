@@ -197,6 +197,17 @@ is multiplied by 10, so ore loads are unchanged and refined goods take less room
 (`haulCargo`) count volume too, so the macro sim follows the same rule. **No mass**: it would
 touch `StepPlayerShip`, which both client and server compute (decision 9).
 
+**Shown the same everywhere (#650).** A capacity is room and a list of goods is units, and a
+newcomer who reads `Hold 500 / 500` beside `Iron 50` thinks the hold is full at 50. So a hold is
+written `Hold 500 / 500 m3` and a good `50 Iron (500 m3)`, by one helper
+(`InventoryList::Units`, `Room`, `HoldLine`) that the client's windows and econagent's text both
+call. **Units an active mission still needs are reserved**: a mining job's ore, a supply job's
+goods, a market contract's (`InventoryList::ReservedFor`, derived from the snapshot's missions
+each time, never saved). The cargo window and the market say "31 reserved for Mining: 31 Iron";
+selling into them asks for one more click in the client, and econagent's `sell_cargo` sells the
+free units, says how many it kept back and why, and sells the rest only with `force: true`.
+Moves between containers are not held back.
+
 ### 3. Specialised holds
 
 **One general hold now, an ore hold later as data**: a section or module

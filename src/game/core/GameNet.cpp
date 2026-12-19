@@ -6,6 +6,8 @@
 //
 // Part of the Game class; see Game.cpp.
 #include "core/Game.h"
+
+#include "sim/InventoryList.h"
 #include "core/Archetype.h"
 #include "sim/PlayerStep.h"
 
@@ -59,9 +61,30 @@ void Game::ApplyTradeAcks(const Proto::Snapshot& s)
     {
         const std::string good = ResourceName(ResourceType::FromIndex(a.type));
         if (a.sold > 0)
-            FlashMessage(TextFormat("Sold %d %s  +%.0f cr", a.sold, good.c_str(), a.revenue));
+            FlashMessage(TextFormat(
+                "Sold %s  +%.0f cr",
+                InventoryList::Units(ResourceType::FromIndex(a.type), a.sold).c_str(), a.revenue));
         if (a.bought > 0)
-            FlashMessage(TextFormat("Bought %d %s  -%.0f cr", a.bought, good.c_str(), a.cost));
+        {
+            // Cut short by the money, the hold or the stock: say which (#650).
+            std::string cut;
+            if (askedBuy_.type == a.type && askedBuy_.amount > a.bought &&
+                askedBuy_.amount < 100000)
+            {
+                const ResourceType              type = ResourceType::FromIndex(a.type);
+                const auto                      here = InventoryList::Reachable(s.player);
+                const InventoryList::Container* into =
+                    InventoryList::Find(here, askedBuy_.where.empty() ? "hold" : askedBuy_.where);
+                const std::string why =
+                    InventoryList::BuyShortReason(s, type, into != nullptr ? into->Room(type) : 0);
+                cut = TextFormat(" of %d", askedBuy_.amount);
+                if (!why.empty())
+                    cut += " (" + why + ")";
+            }
+            askedBuy_ = {};
+            FlashMessage(TextFormat("Bought %d %s%s  -%.0f cr", a.bought, good.c_str(), cut.c_str(),
+                                    a.cost));
+        }
     }
 }
 

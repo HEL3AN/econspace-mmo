@@ -11,6 +11,8 @@
 #include "core/Game.h"
 #include "core/Modules.h"
 
+#include "sim/InventoryList.h"
+
 #include "core/Actions.h"
 #include "core/Archetype.h"
 #include "core/Fitting.h"
@@ -59,10 +61,26 @@ void Game::SellCargo(ResourceType type, int amount, const std::string& where)
     SendAction(Proto::Act::Sell{ type.Index(), amount, where });
 }
 
+void Game::RequestSell(ResourceType type, int amount, const std::string& where)
+{
+    if (amount <= 0)
+        return;
+    const InventoryList::SellCheck check =
+        InventoryList::CheckSell(snapshot_, type, amount, where, false);
+    if (check.heldBack > 0)
+    {
+        pendingSell_ = { type.Index(), std::min(amount, check.held), where };
+        return;
+    }
+    pendingSell_ = {};
+    SellCargo(type, amount, where);
+}
+
 void Game::BuyCargo(ResourceType type, int amount, const std::string& where)
 {
     if (amount <= 0)
         return;
+    askedBuy_ = { type.Index(), amount, where };
     // The server counts what the stock, the hold and the money allow; ApplyTradeAcks says what
     // it came to, and a refusal comes back in the journal.
     SendAction(Proto::Act::Buy{ type.Index(), amount, where });
@@ -246,7 +264,10 @@ void Game::DrawMarketContent(const Ui::Frame& f)
     // A new row starts at all of it: the usual sale is the whole hold.
     if (marketSel_ >= 0 && sellAmountFor_ != marketSel_)
     {
-        sellAmount_ = (float)rows[marketSel_].hold;
+        // ...less what a mission needs, which is only sold on purpose (#650).
+        const InventoryList::Reserved rsv = InventoryList::ReservedFor(snapshot_);
+        const int                     free = rsv.Free(rows[marketSel_].type, rows[marketSel_].hold);
+        sellAmount_ = (float)(free > 0 ? free : rows[marketSel_].hold);
         buyAmount_ = (float)std::min(10, std::max(1, rows[marketSel_].canBuy));
         sellAmountFor_ = marketSel_;
     }
@@ -291,10 +312,18 @@ void Game::DrawMarketContent(const Ui::Frame& f)
         L.Field("Pays you", TextFormat("%.1f cr a unit", m.perUnit), t.colors.money);
         L.Field("Costs you", TextFormat("%.1f cr a unit", m.buyUnit), t.colors.money);
         const int volume = Goods::Volume(m.type);
-        L.Field("Room a unit takes", std::to_string(volume), t.colors.text);
+        L.Field("Room a unit takes", TextFormat("%d m3", volume), t.colors.text);
         L.Field("Costs you per room", TextFormat("%.1f cr", m.buyUnit / volume), t.colors.money);
-        L.Field("In the hold", std::to_string(m.hold), t.colors.text);
+        L.Field("In the hold", m.hold > 0 ? InventoryList::Units(m.type, m.hold) : "none",
+                t.colors.text);
+        const InventoryList::Reserved reserved = InventoryList::ReservedFor(snapshot_);
+        const int                     reservedHere = reserved.Of(m.type);
+        const int                     freeHere = reserved.Free(m.type, m.hold);
+        if (reservedHere > 0)
+            L.Text(reserved.Note(m.type), TextStyle::Small().Tint(t.colors.warn).Wrap());
         L.Field("The market holds", std::to_string(m.stock), t.colors.text);
+        if (pendingSell_.type != m.type.Index())
+            pendingSell_ = {};
 
         if (m.hold > 0)
         {
@@ -311,10 +340,32 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                   [&]
                   {
                       if (L.Button("sell", TextFormat("Sell %d", amount)))
-                          SellCargo(m.type, amount);
+                          RequestSell(m.type, amount);
                       if (L.Button("sellall", "Sell all", true))
-                          SellCargo(m.type, m.hold);
+                          RequestSell(m.type, m.hold);
                   });
+            // The units a mission needs are only sold on a second click (#650).
+            if (pendingSell_.type == m.type.Index())
+            {
+                const int into = std::max(0, pendingSell_.amount - freeHere);
+                L.Text(TextFormat("%d of these %d are reserved for a mission. Selling them "
+                                  "leaves it short.",
+                                  into, pendingSell_.amount),
+                       TextStyle::Small().Tint(t.colors.bad).Wrap());
+                if (L.Button("sellforce", TextFormat("Sell all %d anyway", pendingSell_.amount)))
+                {
+                    SellCargo(m.type, pendingSell_.amount);
+                    pendingSell_ = {};
+                }
+                if (freeHere > 0 &&
+                    L.Button("sellfree", TextFormat("Sell only the free %d", freeHere), true))
+                {
+                    SellCargo(m.type, freeHere);
+                    pendingSell_ = {};
+                }
+                if (L.Button("sellkeep", "Keep them"))
+                    pendingSell_ = {};
+            }
         }
 
         L.Divider();
@@ -359,7 +410,11 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                 used += n;
             const int room = std::max(0, hg.capacity - used);
             L.Divider();
-            L.Field("In your hangar", TextFormat("%d   (room for %d)", kept, room), t.colors.text);
+            L.Field("In your hangar",
+                    TextFormat("%s   (%d m3 free)",
+                               kept > 0 ? InventoryList::Units(m.type, kept).c_str() : "none",
+                               room),
+                    t.colors.text);
             L.Row(Box().GrowX().Gap(t.metrics.rowGap),
                   [&]
                   {
@@ -396,8 +451,8 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                   [&]
                   {
                       L.Field("Hold",
-                              TextFormat("%d / %d", snapshot_.player.cargoUsed,
-                                         snapshot_.player.cargoCap),
+                              InventoryList::Room(snapshot_.player.cargoUsed,
+                                                  snapshot_.player.cargoCap),
                               t.colors.text);
                       L.Field("Money", TextFormat("%.0f cr", player_.GetMoney()), t.colors.money);
                   });

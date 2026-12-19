@@ -1,6 +1,7 @@
 #include "sim/InventoryList.h"
 
 #include "core/Archetype.h"
+#include "missions/Mission.h"
 
 #include <algorithm>
 #include <cctype>
@@ -140,6 +141,118 @@ int Total(const std::vector<int>& goods)
     for (int g : goods)
         n += std::max(0, g);
     return n;
+}
+
+std::string Units(ResourceType type, int amount)
+{
+    return std::to_string(amount) + " " + ResourceName(type) + " (" +
+           std::to_string(amount * Goods::Volume(type)) + " m3)";
+}
+
+std::string DescribeUnits(const std::vector<int>& goods)
+{
+    std::string                     out;
+    const std::vector<ResourceType> types = AllResourceTypes();
+    for (size_t i = 0; i < goods.size() && i < types.size(); i++)
+        if (goods[i] > 0)
+            out += (out.empty() ? "" : ", ") + Units(types[i], goods[i]);
+    return out;
+}
+
+std::string Room(int used, int capacity)
+{
+    return std::to_string(used) + " / " + std::to_string(capacity) + " m3";
+}
+
+std::string HoldLine(int used, int capacity)
+{
+    return "Hold " + Room(used, capacity);
+}
+
+int Reserved::Of(ResourceType type) const
+{
+    const size_t i = (size_t)type.Index();
+    return i < units.size() ? units[i] : 0;
+}
+
+std::string Reserved::Note(ResourceType type) const
+{
+    const size_t i = (size_t)type.Index();
+    return i < notes.size() ? notes[i] : std::string();
+}
+
+int Reserved::Free(ResourceType type, int held) const
+{
+    return std::max(0, held - Of(type));
+}
+
+Reserved ReservedFor(const Proto::Snapshot& snap)
+{
+    const Proto::PlayerView& p = snap.player;
+    Reserved                 r;
+    const int                n = Goods::Count();
+    std::vector<int>         need((size_t)n, 0);
+    std::vector<std::string> by((size_t)n);
+    for (const Proto::MissionView& m : snap.missionActive)
+    {
+        const MissionType t = (MissionType)m.type;
+        if (t != MissionType::Mining && t != MissionType::Supply && t != MissionType::Contract)
+            continue;
+        if (m.resource < 0 || m.resource >= n || m.targetCount <= 0)
+            continue;
+        need[(size_t)m.resource] += m.targetCount;
+        by[(size_t)m.resource] += (by[(size_t)m.resource].empty() ? "" : ", ") + m.title + ": " +
+                                  std::to_string(m.targetCount) + " " +
+                                  ResourceName(ResourceType::FromIndex(m.resource));
+    }
+    r.units.assign((size_t)n, 0);
+    r.notes.assign((size_t)n, std::string());
+    for (int i = 0; i < n; i++)
+    {
+        const int held = (size_t)i < p.cargoByType.size() ? std::max(0, p.cargoByType[i]) : 0;
+        r.units[(size_t)i] = std::min(need[(size_t)i], held);
+        if (r.units[(size_t)i] > 0)
+            r.notes[(size_t)i] =
+                std::to_string(r.units[(size_t)i]) + " reserved for " + by[(size_t)i];
+    }
+    return r;
+}
+
+SellCheck CheckSell(const Proto::Snapshot& snap, ResourceType type, int wanted,
+                    const std::string& from, bool force)
+{
+    SellCheck        c;
+    const bool       hold = from.empty() || from == "hold";
+    const auto       all = Reachable(snap.player);
+    const Container* src = Find(all, hold ? "hold" : from);
+    c.held = src != nullptr ? src->Amount(type) : 0;
+    c.amount = std::max(0, std::min(wanted, c.held));
+    if (!hold)
+        return c;
+    const Reserved r = ReservedFor(snap);
+    c.reserved = r.Of(type);
+    c.note = r.Note(type);
+    if (!force && c.amount > r.Free(type, c.held))
+    {
+        const int free = r.Free(type, c.held);
+        c.heldBack = c.amount - free;
+        c.amount = free;
+    }
+    return c;
+}
+
+std::string BuyShortReason(const Proto::Snapshot& snap, ResourceType type, int room)
+{
+    const size_t i = (size_t)type.Index();
+    const int    stock = i < snap.marketStock.size() ? snap.marketStock[i] : 0;
+    const double ask = i < snap.marketAsk.size() ? snap.marketAsk[i] : 0.0;
+    if (stock <= 0)
+        return "the market has no more";
+    if (room < Goods::Volume(type))
+        return "no room left";
+    if (snap.player.money < ask)
+        return "not enough money";
+    return {};
 }
 
 std::string Describe(const std::vector<int>& goods)

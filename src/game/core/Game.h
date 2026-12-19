@@ -264,8 +264,11 @@ private:
     void DrawFitTab(Ui::Layout& L, bool wide);    // ...and the Fit tab: refit (#279)
     // Orders to the server (#343); `where` is the container sold from or bought into, empty for
     // the hold (#472).
-    void    SellCargo(ResourceType type, int amount, const std::string& where = std::string());
-    void    BuyCargo(ResourceType type, int amount, const std::string& where = std::string());
+    void SellCargo(ResourceType type, int amount, const std::string& where = std::string());
+    void BuyCargo(ResourceType type, int amount, const std::string& where = std::string());
+    // A sale from the market window (#650): goes straight out when it takes only free units,
+    // otherwise waits in `pendingSell_` for one more click on the units a mission needs.
+    void    RequestSell(ResourceType type, int amount, const std::string& where = std::string());
     RepTier DockedTier() const;  // what the docked station's owner thinks of this pilot
     // Docked at a player's structure rather than a station (#433, #438): it, found by the
     // snapshot's id each time it is asked -- never kept -- or null.
@@ -735,6 +738,20 @@ private:
     float rentUnits_ = 0.0f;  // the rent field (#472), and the rent it was last set from
     int   rentFor_ = -1;
     int   marketSel_ = 0;
+    // A sale held back for confirmation, and the purchase last asked for, whose acknowledgement
+    // says if it came up short (#650). Neither is saved or sent.
+    struct PendingSell
+    {
+        int         type = -1;
+        int         amount = 0;
+        std::string where;
+    } pendingSell_;
+    struct AskedBuy
+    {
+        int         type = -1;
+        int         amount = 0;
+        std::string where;
+    } askedBuy_;
     float sellAmount_ = 0.0f;   // how much of the chosen commodity to sell
     int   sellAmountFor_ = -1;  // ...chosen for this row; another row starts at its hold
     float buyAmount_ = 1.0f;    // how much of it to buy (#343)

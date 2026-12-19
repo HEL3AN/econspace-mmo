@@ -65,7 +65,7 @@ It mines a belt until the hold is full, docks, and sells the ore. What it prints
 connected to econspace
 tools: observe, move_to, dock, undock, mine, travel_to_system, abort_order, wait_for_event, sell_cargo
 SYSTEM Lysen (r22-1-1)  security 1.00  controlled by Traders Guild
-SHIP   hull 100/100  shields 60/60  cargo 0/50  money 500 cr
+SHIP   hull 100/100  shields 60/60  Hold 0 / 50 m3  money 500 cr
        flying  stabilizer on  weapons off  mining off
 NEARBY (31 shown, 6 further away not listed)
   #8    station  Lysen Exchange           3883u NE  dockable
@@ -77,7 +77,7 @@ mining field #13 until the hold is full
 docking at station #8
   events: [2] docked: Docked at Lysen Exchange | [3] order_done: dock: docked
 selling resource Iron -> sell sent; call observe to see the result
-SHIP   hull 100/100  shields 60/60  cargo 0/50  money 1000 cr
+SHIP   hull 100/100  shields 60/60  Hold 0 / 50 m3  money 1000 cr
 ```
 
 That file is about a hundred and fifty lines and is meant to be read. CI runs it against a real
@@ -129,9 +129,9 @@ the reader anything.
 
 ```text
 SYSTEM Lysen (r22-1-1)  security 1.00  controlled by Traders Guild
-SHIP   hull 100/100  shields 60/60  cargo 50/50  money 500 cr
+SHIP   hull 100/100  shields 60/60  Hold 50 / 50 m3  money 500 cr
        flying  stabilizer on  weapons off  mining off
-CARGO  Iron 50
+CARGO  5 Iron (50 m3)
 HOSTILE
   #41   pirate   Syndicate raider          900u S   Pirates  hull 100%
 NEARBY (31 shown, 6 further away not listed)
@@ -148,8 +148,8 @@ EVENTS
 | Section | What it says |
 |---|---|
 | `SYSTEM` | where you are, how safe it is, who controls it |
-| `SHIP` | hull, shields, cargo, money, and what the ship is doing |
-| `CARGO` | what is in the hold, **by name** — the names `sell_cargo` takes |
+| `SHIP` | hull, shields, the hold as `Hold used / capacity m3`, money, and what the ship is doing |
+| `CARGO` | what is in the hold, **by name** — the names `sell_cargo` takes: units with the room they take, `5 Iron (50 m3)`; units an active mission needs are marked `[27 reserved for ...]`, and `sell_cargo` keeps them unless `force` is true |
 | `HOSTILE` | anything that would shoot you, listed first and in full, because it is the reason to change plan |
 | `NEARBY` | everything else, nearest first. Stations and gates are always listed; other objects are capped (`detail: "full"` raises the cap) |
 | `MARKET` | when docked: per good, what the market pays / what it asks, and how many it holds -- the names `buy` takes |

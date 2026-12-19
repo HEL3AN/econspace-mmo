@@ -828,11 +828,11 @@ std::string DescribeDesigns(const View& view)
                                       : std::string("apply here from your own modules");
         else
             apply = "cannot apply: " + r.quote.problem;
-        out += Fmt("  \"%s\" -- %s (%s): speed %.0f  turn %.2f  cargo %d  mining %.1f/s  hull %.0f"
-                   "  guns %.0f/shot -- %s\n",
-                   r.name.c_str(), r.hull.c_str(), r.id.c_str(), r.stats.maxSpeed,
-                   r.stats.turnSpeed, r.stats.cargoCapacity, r.stats.miningRate, r.stats.hull,
-                   r.stats.damage, apply.c_str());
+        out += Fmt(
+            "  \"%s\" -- %s (%s): speed %.0f  turn %.2f  hold %d m3  mining %.1f/s  hull %.0f"
+            "  guns %.0f/shot -- %s\n",
+            r.name.c_str(), r.hull.c_str(), r.id.c_str(), r.stats.maxSpeed, r.stats.turnSpeed,
+            r.stats.cargoCapacity, r.stats.miningRate, r.stats.hull, r.stats.damage, apply.c_str());
     }
     return out;
 }
@@ -1030,17 +1030,19 @@ std::string DescribeInventory(const View& view, const std::string& account)
     std::string out =
         p.docked ? Fmt("INVENTORY docked at %s\n", StationName(view, p.dockedStationId).c_str())
                  : std::string("INVENTORY in space\n");
+    const InventoryList::Reserved reserved = InventoryList::ReservedFor(snap);
     for (size_t ci = 0; ci < all.size(); ci++)
     {
         const InventoryList::Container& c = all[ci];
         // A division shares the structure's room with the others: that room is said once, and
         // each division says only what it holds (#555).
         if (c.pool > 0 && (ci == 0 || all[ci - 1].pool == 0))
-            out += Fmt("Storage %d / %d volume, shared by its divisions\n", c.poolUsed, c.pool);
+            out += Fmt("Storage %d / %d m3, shared by its divisions\n", c.poolUsed, c.pool);
         if (c.pool > 0)
-            out += Fmt("%s (%s) %d", c.name.c_str(), c.id.c_str(), c.Used());
+            out += Fmt("%s (%s) %d m3", c.name.c_str(), c.id.c_str(), c.Used());
         else
-            out += Fmt("%s (%s) %d / %d", c.name.c_str(), c.id.c_str(), c.Used(), c.capacity);
+            out += Fmt("%s (%s) %s", c.name.c_str(), c.id.c_str(),
+                       InventoryList::Room(c.Used(), c.capacity).c_str());
         if (c.ore > 0)  // (#572)
             out += Fmt(" [ore hold %d of it: %d / %d, mined goods only]", c.ore,
                        std::min(c.OreUsed(), c.ore), c.ore);
@@ -1049,10 +1051,10 @@ std::string DescribeInventory(const View& view, const std::string& account)
             const Proto::HangarView& h = p.hangar;
             // A member's hangar in a corporation's structure has no rent: only the free room.
             if (h.rentPerUnit <= 0.0 || h.periodDays <= 0.0)
-                out += Fmt(" [%d volume, free: no rent here%s]", h.free,
+                out += Fmt(" [%d m3, free: no rent here%s]", h.free,
                            h.owed > 0.0 ? Fmt(", CLOSED: %.0f cr owed", h.owed).c_str() : "");
             else
-                out += Fmt(" [%d free + %d rented, at most %d here; rent %.1f cr per volume "
+                out += Fmt(" [%d free + %d rented, at most %d here; rent %.1f cr per m3 "
                            "every %.0f days%s]",
                            h.free, h.rented, h.most, h.rentPerUnit, h.periodDays,
                            h.owed > 0.0 ? Fmt(", CLOSED: %.0f cr owed", h.owed).c_str() : "");
@@ -1063,7 +1065,9 @@ std::string DescribeInventory(const View& view, const std::string& account)
         for (size_t i = 0; i < rows.size(); i++)
         {
             const InventoryList::Row& r = rows[i];
-            out += Fmt("%s %s %d", i == 0 ? ":" : ",", r.name.c_str(), r.amount);
+            out += Fmt("%s %s", i == 0 ? ":" : ",", InventoryList::Units(r.type, r.amount).c_str());
+            if (c.id == "hold" && reserved.Of(r.type) > 0)
+                out += " [" + reserved.Note(r.type) + "]";
             if (r.price > 0.0f)
                 out += Fmt(" (%.1f cr each here, %.0f cr)", r.price, r.value);
         }
@@ -1072,11 +1076,7 @@ std::string DescribeInventory(const View& view, const std::string& account)
     // Hangars at stations that refuse the pilot now, and what fetching them costs (#472).
     auto goodsText = [](const std::vector<int>& g)
     {
-        std::string t;
-        const auto& types = AllResourceTypes();
-        for (size_t i = 0; i < types.size() && i < g.size(); i++)
-            if (g[i] > 0)
-                t += Fmt("%s%s %d", t.empty() ? "" : ", ", ResourceName(types[i]).c_str(), g[i]);
+        const std::string t = InventoryList::DescribeUnits(g);
         return t.empty() ? std::string("nothing") : t;
     };
     for (const Proto::LockedHangarView& l : p.locked)
@@ -1105,14 +1105,9 @@ std::string DescribeAssets(const std::vector<Proto::AssetView>& assets)
     if (assets.empty())
         return "ASSETS: you keep nothing anywhere\n";
     std::string out = Fmt("ASSETS in %d places\n", (int)assets.size());
-    const auto& types = AllResourceTypes();
     for (const Proto::AssetView& a : assets)
     {
-        std::string goods;
-        for (size_t i = 0; i < types.size() && i < a.goods.size(); i++)
-            if (a.goods[i] > 0)
-                goods += Fmt("%s%s %d", goods.empty() ? "" : ", ", ResourceName(types[i]).c_str(),
-                             a.goods[i]);
+        const std::string goods = InventoryList::DescribeUnits(a.goods);
         out += Fmt("  %s [%s]%s%s%s: %s%s%s\n", a.name.c_str(), a.kind.c_str(),
                    a.systemName.empty() ? "" : " in ", a.systemName.c_str(),
                    a.system.empty() ? "" : Fmt(" (%s)", a.system.c_str()).c_str(),
@@ -1279,7 +1274,7 @@ std::string DescribeHangar(const View& view)
             status += ", refitted";
         const std::string name =
             t.name + (key / SHIP_STRIDE > 0 ? Fmt(" #%d", key / SHIP_STRIDE + 1) : std::string());
-        out += Fmt("  [%d] %-8s speed %.0f  turn %.1f  cargo %d  mining %.1f/s  hull %.0f  "
+        out += Fmt("  [%d] %-8s speed %.0f  turn %.1f  hold %d m3  mining %.1f/s  hull %.0f  "
                    "guns %.0f/shot  %s\n",
                    key, name.c_str(), st.maxSpeed, st.turnSpeed, st.cargoCapacity, st.miningRate,
                    st.hull, st.damage, status.c_str());
@@ -1307,7 +1302,7 @@ std::string DescribeHangar(const View& view)
                                              p.money >= t.price * mul ? "" : " (cannot afford)")
                                        : Fmt("list price %.0f cr", t.price);
         out +=
-            Fmt("  [%d] %-8s speed %.0f  turn %.1f  cargo %d  mining %.1f/s  hull %.0f  "
+            Fmt("  [%d] %-8s speed %.0f  turn %.1f  hold %d m3  mining %.1f/s  hull %.0f  "
                 "guns %.0f/shot  %s\n",
                 (int)i, t.name.c_str(), t.stats.maxSpeed, t.stats.turnSpeed, t.stats.cargoCapacity,
                 t.stats.miningRate, t.stats.hull, t.stats.damage, status.c_str());
@@ -1580,12 +1575,12 @@ std::string Describe(const View& view, Detail detail)
     // Docked is attached: the ship goes round with a station on an orbit (#298).
     const char* mode = p.docked ? "docked (attached, moves with the station)"
                                 : (p.warpPhase != 0 ? "in warp" : "flying");
-    out += Fmt("SHIP   hull %.0f/%.0f  armour %.0f/%.0f  shields %.0f/%.0f  cargo %d/%d  "
+    out += Fmt("SHIP   hull %.0f/%.0f  armour %.0f/%.0f  shields %.0f/%.0f  %s  "
                "money %.0f cr\n",
-               p.hull, p.maxHull, p.armour, p.maxArmour, p.shields, p.maxShields, p.cargoUsed,
-               p.cargoCap, p.money);
+               p.hull, p.maxHull, p.armour, p.maxArmour, p.shields, p.maxShields,
+               InventoryList::HoldLine(p.cargoUsed, p.cargoCap).c_str(), p.money);
     if (p.oreCap > 0)
-        out += Fmt("       ore hold: %d of the cargo capacity takes mined goods only\n", p.oreCap);
+        out += Fmt("       ore hold: %d of the hold's m3 takes mined goods only\n", p.oreCap);
     out += Fmt("       %s  stabilizer %s  weapons %s  mining %s%s\n", mode,
                p.stabilizer ? "on" : "off", p.weaponOn ? "ARMED" : "off", p.mining ? "on" : "off",
                p.autopilot ? "  autopilot engaged" : "");
@@ -1632,15 +1627,21 @@ std::string Describe(const View& view, Detail detail)
         out += Fmt("       holding: %s object %d at %.0f\n",
                    p.holdMode == 1 ? "orbiting" : "following", p.holdTargetId, p.holdRange);
 
-    // Cargo by name, so an agent can decide what to sell without a second call.
+    // Cargo by name, so an agent can decide what to sell without a second call: units, then the
+    // room they take (#650), and the ones a mission needs marked as reserved.
     if (!p.cargoByType.empty())
     {
-        std::string cargo;
-        const auto& types = AllResourceTypes();
+        std::string                   cargo;
+        const auto&                   types = AllResourceTypes();
+        const InventoryList::Reserved reserved = InventoryList::ReservedFor(snap);
         for (size_t i = 0; i < types.size() && i < p.cargoByType.size(); i++)
             if (p.cargoByType[i] > 0)
-                cargo += Fmt("%s%s %d", cargo.empty() ? "" : ", ", ResourceName(types[i]).c_str(),
-                             p.cargoByType[i]);
+            {
+                cargo +=
+                    (cargo.empty() ? "" : ", ") + InventoryList::Units(types[i], p.cargoByType[i]);
+                if (reserved.Of(types[i]) > 0)
+                    cargo += " [" + reserved.Note(types[i]) + "]";
+            }
         if (!cargo.empty())
             out += "CARGO  " + cargo + "\n";
     }
@@ -1648,22 +1649,15 @@ std::string Describe(const View& view, Detail detail)
     // take_cargo move.
     if (p.storageCap > 0)
     {
-        std::string kept;
-        const auto& types = AllResourceTypes();
-        for (size_t i = 0; i < types.size() && i < p.storedByType.size(); i++)
-            if (p.storedByType[i] > 0)
-            {
-                kept += Fmt("%s%s %d", kept.empty() ? "" : ", ", ResourceName(types[i]).c_str(),
-                            p.storedByType[i]);
-            }
-        // Volume, as the hold and the hangar count: all of it, in every division and hangar.
-        out += Fmt("STORAGE %d/%d volume", p.storageUsed, p.storageCap) +
+        const std::string kept = InventoryList::DescribeUnits(p.storedByType);
+        // Room, as the hold and the hangar count: all of it, in every division and hangar.
+        out += Fmt("STORAGE %s", InventoryList::Room(p.storageUsed, p.storageCap).c_str()) +
                (kept.empty() ? "" : "  " + kept) + "\n";
         // A corporation's storage by division, as a role sees it (#472 slice 5).
         for (const Proto::DivisionView& d : p.divisions)
         {
             const int n = InventoryList::Volume(d.goods);
-            out += Fmt("  %s (%s) %d volume%s%s\n", d.name.c_str(),
+            out += Fmt("  %s (%s) %d m3%s%s\n", d.name.c_str(),
                        d.id == "shared" ? "storage" : ("storage:" + d.id).c_str(), n,
                        d.canPut ? "" : ", no put", d.canTake ? "" : ", no take");
         }

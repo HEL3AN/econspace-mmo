@@ -64,6 +64,48 @@ constexpr int CAN_UNITS = 10000;
 std::string Describe(const std::vector<int>& goods);
 int         Total(const std::vector<int>& goods);   // units
 int         Volume(const std::vector<int>& goods);  // room (#472)
+// How cargo is written wherever it is shown -- the client's windows and econagent's text
+// (#650): units first, then the room they take, so "50 Iron (500 m3)" and a hold of
+// "500 / 500 m3" can be read together. A capacity is room, a list of goods is units; one
+// helper keeps the two from being mistaken for each other.
+std::string Units(ResourceType type, int amount);          // "50 Iron (500 m3)"
+std::string DescribeUnits(const std::vector<int>& goods);  // "50 Iron (500 m3), 3 Ice (3 m3)"
+std::string Room(int used, int capacity);                  // "500 / 500 m3"
+std::string HoldLine(int used, int capacity);              // "Hold 500 / 500 m3"
+
+// The goods an active mission still has to be handed in from the hold (#650): a mining job's
+// ore, a supply job's goods, a market contract's. Derived from the snapshot's missions each
+// time and never stored; a sale of these units is the pilot's to confirm.
+struct Reserved
+{
+    std::vector<int> units;  // per good, in AllResourceTypes order, at most what the hold has
+    std::vector<std::string> notes;  // per good: "31 reserved for Mine 31 Iron"; empty for none
+
+    int         Of(ResourceType type) const;
+    std::string Note(ResourceType type) const;
+    // What of `held` is free to sell or move.
+    int Free(ResourceType type, int held) const;
+};
+Reserved ReservedFor(const Proto::Snapshot& snap);
+
+// What a sale of `wanted` units of a good would take, given the reservation: `amount` goes
+// ahead, `heldBack` is reserved units the sale would also have eaten, unless `force`. Only the
+// hold has any reserved; `from` is the container's id ("" or "hold" for it).
+struct SellCheck
+{
+    int         held = 0;      // in the container
+    int         amount = 0;    // units to sell
+    int         heldBack = 0;  // reserved units left out of it
+    int         reserved = 0;  // the good's reserved units in all
+    std::string note;          // "31 reserved for ..."
+};
+SellCheck CheckSell(const Proto::Snapshot& snap, ResourceType type, int wanted,
+                    const std::string& from, bool force);
+
+// Why a purchase stopped short, for "bought 12 of 20 -- not enough money": `snap` as it is after
+// the purchase, `room` what the container has left for the good. Empty when nothing stopped it.
+std::string BuyShortReason(const Proto::Snapshot& snap, ResourceType type, int room);
+
 // The one with this id, or null.
 const Container* Find(const std::vector<Container>& all, std::string_view id);
 
