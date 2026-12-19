@@ -266,7 +266,7 @@ void Game::SetupWindows()
     // and no smaller than two gauges and a field. As tall as what it holds (#427): it was
     // made taller than that once, and the rest was an empty panel over the world.
     WindowSpec status = panel(WIN_STATUS, "Status", "Status: the ship and its pilot",
-                              Anchor::TopLeft, { 72.0f, 8.0f, 264.0f, 292.0f });
+                              Anchor::TopLeft, { 72.0f, 8.0f, 264.0f, 352.0f });
     status.resizable = true;
     status.minSize = { 200.0f, 150.0f };
     desk_.AddWindow(status, "STATUS", true, [this](Ui::Frame& f) { DrawStatusContent(f); });
@@ -292,7 +292,7 @@ void Game::SetupWindows()
     // The radar is a picture drawn by hand inside a layout (#297): its toolbar is laid out,
     // the scope takes whatever room is left, so it can be any size.
     WindowSpec radar = panel(WIN_RADAR, "Radar", "Radar: the space around you  (R)",
-                             Anchor::TopLeft, { 72.0f, 308.0f, 264.0f, 288.0f });
+                             Anchor::TopLeft, { 72.0f, 368.0f, 264.0f, 288.0f });
     radar.resizable = true;
     radar.minSize = { 180.0f, 180.0f };
     radar.context = CTX_SPACE;
@@ -409,7 +409,7 @@ void Game::SetupWindows()
     // are in space, which are put away while docked.
     WindowSpec station =
         panel(WIN_STATION, "Station", "The station: its owner, your standing, undocking",
-              Anchor::TopLeft, { 72.0f, 308.0f, 264.0f, 300.0f });
+              Anchor::TopLeft, { 72.0f, 368.0f, 264.0f, 300.0f });
     station.resizable = true;
     station.minSize = { 220.0f, 200.0f };
     station.context = CTX_DOCKED;
@@ -1140,20 +1140,12 @@ void Game::DrawMenuBar()
     DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, 1.0f, t.colors.border);
 }
 
-// What a module is called on the bar: the part's own name, the base gun's as it is.
-static std::string ModuleName(const std::string& id)
-{
-    if (id == "base.gun")
-        return "gun";
-    const size_t dot = id.find('.');
-    return dot == std::string::npos ? id : id.substr(dot + 1);
-}
-
 // The module bar (#619 slice 3, documents/combat_and_flight.md 3.5): the status window's WPN chip
-// grown into one slot per active module, numbered as the keys 1-8 are. A slot lights while its
-// module is on, fills as its cycle runs (a cycle always completes, so the fill outlasts a click
-// that switches it off), shows its group, and says on hover why an idle one is idle. A click is
-// the key. Colours are the instruments' (accent), never an object's (#117).
+// grown into one row per active module, numbered as the keys 1-8 are: the number, the module's
+// name, its weapon group, and when it is on but not firing, why ("no lock", "out of range"). A row
+// is lit while its module is on and carries a fill under it while a cycle runs (a cycle always
+// completes, so the fill outlasts a click that switches it off). A click is the key. Colours are
+// the instruments' (accent), never an object's (#117).
 void Game::DrawModuleBar(Ui::Layout& L)
 {
     using Ui::Box;
@@ -1162,48 +1154,54 @@ void Game::DrawModuleBar(Ui::Layout& L)
     const std::vector<Proto::ModuleView>& mods = snapshot_.player.modules;
     if (mods.empty())
         return;
-    L.Row(Box().GrowX().Gap(t.metrics.rowGap).Id("modbar"),
-          [&]
-          {
-              for (size_t i = 0; i < mods.size() && i < 8; ++i)
-              {
-                  const Proto::ModuleView& m = mods[i];
-                  const bool               weapon = m.kind == (int)Ships::ModuleKind::Weapon;
-                  const bool               hot = L.Hovered("slot", (uint32_t)i);
-                  const float              fill =
-                      m.cycle > 0.0f ? std::clamp(1.0f - m.left / m.cycle, 0.0f, 1.0f) : 1.0f;
-                  L.Column(
-                      Box()
-                          .Id("slot", (uint32_t)i)
-                          .GrowX()
-                          .Pad(t.metrics.gap * 0.5f, t.metrics.rowGap)
-                          .Gap(t.metrics.rowGap)
-                          .Fill(m.on ? Fade(t.colors.accent, 0.22f) : Color{ 0, 0, 0, 0 })
-                          .Border(m.on  ? t.colors.accent
-                                  : hot ? t.colors.dim
-                                        : t.colors.track,
-                                  t.metrics.border)
-                          .ThemeCorners(),
-                      [&]
-                      {
-                          L.Text(TextFormat("%d %s", (int)i + 1, ModuleName(m.id).c_str()),
-                                 TextStyle::Caption().Tint(m.on ? t.colors.accent : t.colors.dim));
-                          if (weapon)
-                              L.Text(TextFormat("G%d", m.group),
-                                     TextStyle::Caption().Tint(t.colors.dim));
-                          if (m.left > 0.0f)
-                              L.Bar(fill, t.colors.accent);
-                      });
-                  std::string tip = ModuleName(m.id) + ": " + (m.on ? "on" : "off");
-                  if (weapon)
-                      tip += ", group " + std::to_string(m.group);
-                  if (!m.why.empty())
-                      tip += " -- " + m.why;
-                  L.Tooltip("slot", tip + "  (key " + std::to_string(i + 1) + ")", (uint32_t)i);
-                  if (L.Clicked("slot", (uint32_t)i))
-                      SendAction(Proto::Act::Module{ (int)i + 1, 0, -1, false });
-              }
-          });
+    L.Column(Box().GrowX().Gap(t.metrics.rowGap).Id("modbar"),
+             [&]
+             {
+                 for (size_t i = 0; i < mods.size() && i < 8; ++i)
+                 {
+                     const Proto::ModuleView& m = mods[i];
+                     const bool               weapon = m.kind == (int)Ships::ModuleKind::Weapon;
+                     const bool               hot = L.Hovered("slot", (uint32_t)i);
+                     const Color              ink = m.on ? t.colors.accent : t.colors.dim;
+                     L.Column(Box()
+                                  .Id("slot", (uint32_t)i)
+                                  .GrowX()
+                                  .Pad(t.metrics.gap * 0.75f, t.metrics.rowGap)
+                                  .Fill(m.on ? Fade(t.colors.accent, 0.22f) : Color{ 0, 0, 0, 0 })
+                                  .Border(m.on  ? t.colors.accent
+                                          : hot ? t.colors.dim
+                                                : t.colors.track,
+                                          t.metrics.border)
+                                  .ThemeCorners(),
+                              [&]
+                              {
+                                  L.Row(Box().GrowX().Gap(t.metrics.gap),
+                                        [&]
+                                        {
+                                            L.Text(TextFormat("%d  %s", (int)i + 1,
+                                                              Obs::ModuleName(m.id).c_str()),
+                                                   TextStyle::Caption().Tint(ink));
+                                            L.Spacer();
+                                            if (weapon)
+                                                L.Text(TextFormat("G%d", m.group),
+                                                       TextStyle::Caption().Tint(t.colors.dim));
+                                        });
+                                  if (m.on && !m.why.empty())
+                                      L.Text(m.why, TextStyle::Caption().Tint(t.colors.warn));
+                                  if (m.left > 0.0f && m.cycle > 0.0f)
+                                      L.Bar(std::clamp(1.0f - m.left / m.cycle, 0.0f, 1.0f),
+                                            t.colors.accent);
+                              });
+                     L.Tooltip("slot",
+                               Obs::ModuleName(m.id) + (m.on ? ": on" : ": off") +
+                                   (weapon ? ", group " + std::to_string(m.group) : std::string()) +
+                                   (m.why.empty() ? std::string() : " -- " + m.why) + "  (key " +
+                                   std::to_string(i + 1) + ")",
+                               (uint32_t)i);
+                     if (L.Clicked("slot", (uint32_t)i))
+                         SendAction(Proto::Act::Module{ (int)i + 1, 0, -1, false });
+                 }
+             });
 }
 
 // The status window, declared with Ui::Layout (#297) -- the first window that is, and the

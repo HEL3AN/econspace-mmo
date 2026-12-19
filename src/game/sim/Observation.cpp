@@ -406,6 +406,15 @@ std::string MissionLine(const Obs::View& view, size_t index, const Proto::Missio
 
 namespace Obs
 {
+std::string ModuleName(const std::string& id)
+{
+    if (id == "base.gun")
+        return "Base gun";
+    ResourceType good;
+    if (ModuleGood(id, good))
+        return Goods::Def(good).name;
+    return id;
+}
 
 FactionId DockedFaction(const View& view)
 {
