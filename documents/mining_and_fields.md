@@ -1,7 +1,7 @@
 # Mining and resource fields: many kinds, born from the world's own events
 
-Status: **slices 1 and 2 built** (a field with a life; the event engine with Impact and
-Collision, section 9); the rest is design (refs #617; the
+Status: **slices 1-3 built** (a field with a life; the event engine with Impact and
+Collision; seeing it happen, section 9); the rest is design (refs #617; the
 owner's vision is in the issue, and the owner accepted every recommendation in section 10). It
 proposes how a resource field comes to exist, what kinds of resource there are and how each is
 gathered, how all of it stays inside the living economy (#584, `economy_scales.md`), how it
@@ -409,7 +409,19 @@ Each slice is playable alone and ends with a bench or a screenshot, not a belief
    planet) and `Collision` (moves a belt's ore). *Proves:* the ledger with the flow tally of
    `fleetbench` (4.4), reproducibility (the same seed and clock make the same field, and a
    saved world reloads it), hot/cold sameness.
-3. **See it happen.** The omen and the moment (the static in `arriving` phase, a flash), phase
+3. **See it happen** (built; looks in `data/archetypes.json` `field.incoming`, `field.debris.*`,
+   `field.fragments.*`, each with a `.small` signature twin; `omen` and `archetypes` per phase in
+   `data/events.json`). One static, three looks: it is placed when the omen begins as an
+   `AsteroidField` born in the future (`arriving`, cap 0, a satellite on an `Orbit` with `arriveAt`
+   -- it falls in from `omen.distance` orbit radii along the line it will have at the moment, by the
+   clock), and at each boundary of its own curve (`richEnd`, `thinEnd`) `SyncFieldLook` swaps its
+   archetype -- `fresh`, `mature`, `scattered`, a word each archetype carries as `phase` -- with
+   `MarkStaticChanged`, so nothing new is on the wire for the look. The news and the journal line
+   are told at the moment, not at the omen. A scan shows a field's matter at `scan.matterFrom` and,
+   resolved, its stage and a richness word (`events.richness`); the overview says "Iron, fresh" or
+   "incoming", the target card its stage, the sensor legend "fresh debris", and `observe` the same
+   word. The console's `event <kind> <system|pilot> [omen seconds]` runs the whole sequence. Original
+   plan: The omen and the moment (the static in `arriving` phase, a flash), phase
    archetypes (`.fresh`, `.mature`, `.scattered`), the public / signature split by size and the
    scanner showing the matter, the overview and sensor lines, econagent `observe`. *Proves:*
    gallery cards for the debris and fragments, a screenshot of the moment, a pilot who enters

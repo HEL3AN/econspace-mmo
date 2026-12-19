@@ -13,7 +13,9 @@
 #include "core/DataDir.h"
 #include "core/Faction.h"
 #include "economy/Resource.h"
+#include "core/Orbits.h"
 #include "entities/AsteroidField.h"
+#include "entities/Planet.h"
 #include "gen/Galaxy.h"
 #include "gen/Region.h"
 #include "entities/ShipType.h"
@@ -110,14 +112,28 @@ TEST_CASE("events.json is read strictly (#617)")
     // A misspelling is not an absence.
     CHECK_FALSE(
         FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"belt","moves":0.1,"hoursz":[1,2],
-        "archetypes":{"public":"field.asteroid"}}]})")));
+        "archetypes":{"public":{"fresh":"field.asteroid"}}}]})")));
     CHECK(FieldEvents::Error().find("hoursz") != std::string::npos);
     // An archetype that is not a field is no way to leave one.
     CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"belt","moves":0.1,
-        "archetypes":{"public":"station.trade_hub"}}]})")));
+        "archetypes":{"public":{"fresh":"station.trade_hub","mature":"station.trade_hub",
+        "scattered":"station.trade_hub"}}}]})")));
+    // A look is for one phase, and a large event's look is a seen one (slice 3).
+    CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"belt","moves":0.1,
+        "archetypes":{"public":{"fresh":"field.debris.mature","mature":"field.debris.mature",
+        "scattered":"field.debris.scattered"}}}]})")));
+    CHECK(FieldEvents::Error().find("phase") != std::string::npos);
+    CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"belt","moves":0.1,
+        "archetypes":{"public":{"fresh":"field.debris.fresh.small","mature":"field.debris.mature",
+        "scattered":"field.debris.scattered"}}}]})")));
+    // An omen needs its look and a planet to fall towards.
+    CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"planet","ores":{"Iron":1},
+        "omen":{"minutes":5,"distance":3},"archetypes":{"public":{"fresh":"field.debris.fresh",
+        "mature":"field.debris.mature","scattered":"field.debris.scattered"}}}]})")));
+    CHECK(FieldEvents::Error().find("arriving") != std::string::npos);
     CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"sky","moves":0.1}]})")));
     CHECK_FALSE(FieldEvents::Load(write(R"({"kinds":[{"id":"x","needs":"planet","ores":{"Iron":1},
-        "hours":[5,2],"archetypes":{"public":"field.asteroid"}}]})")));
+        "hours":[5,2],"archetypes":{"public":{"fresh":"field.debris.fresh"}}}]})")));
     CHECK(FieldEvents::Hash() == before);  // nothing changed by a file that did not read
 }
 
@@ -323,11 +339,145 @@ TEST_CASE(
     ClientSession& s = sim.CreateSession(system, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
     Simulation::FieldBirth b;
     std::string            why;
-    REQUIRE(sim.BirthFieldNow("impact", system, b, why));
+    REQUIRE(sim.BirthFieldNow("impact", system, b, why, 0.0));  // no omen: the moment is now
     CHECK(std::any_of(sim.Chronicle().begin(), sim.Chronicle().end(), [&](const ChronicleEntry& e)
                       { return e.kind == "field" && e.system == system; }));
     bool told = false;
     for (const Ev::Event& e : s.journal)
         told = told || e.text.find("stream of rock") != std::string::npos;
     CHECK(told);
+}
+
+TEST_CASE(
+    "an Impact has an omen, a moment and an aftermath: three looks, one static (#617 slice 3)")
+{
+    LoadData();
+    Simulation sim;
+    MakeWorld(sim, 13);
+    Run(sim, 4.0);
+    std::string system;
+    for (const auto& kv : sim.Systems())
+        for (const auto& e : kv.second.entities)
+            if (system.empty() && e->GetKind() == EntityKind::Planet)
+                system = kv.first;
+    REQUIRE_FALSE(system.empty());
+    ClientSession& s = sim.CreateSession(system, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+    const FieldEvents::Kind& kind = *FieldEvents::Find("impact");
+    const size_t             chronicle = sim.Chronicle().size();
+
+    Simulation::FieldBirth b;
+    std::string            why;
+    REQUIRE(sim.BirthFieldNow("impact", system, b, why, 120.0));  // two minutes of omen
+    AsteroidField* field = nullptr;
+    for (const auto& e : sim.SystemById(system)->entities)
+        if (e->GetKind() == EntityKind::Field && static_cast<AsteroidField&>(*e).HasLife() &&
+            static_cast<AsteroidField&>(*e).BornAt() == b.t0)
+            field = static_cast<AsteroidField*>(e.get());
+    REQUIRE(field != nullptr);
+    const int id = field->GetId();
+
+    // The omen: the body is there, falling in, with nothing to mine, and nobody has been told.
+    CHECK(std::string(field->PhaseAt(sim.Time())) == "arriving");
+    CHECK(field->GetArchetype()->phase == "arriving");
+    CHECK(field->OreAt(sim.Time()) == 0.0);
+    CHECK_FALSE(field->HasOre());
+    CHECK(sim.Chronicle().size() == chronicle);
+    // ...further out than the orbit it will be on, and closer as the clock runs: f(time).
+    const Orbit   orbit = *field->GetOrbit();
+    const Planet* planet = nullptr;
+    {
+        int n = 0;
+        for (const auto& e : sim.SystemById(system)->entities)
+            if (e->GetKind() == EntityKind::Planet && n++ == orbit.planet)
+                planet = static_cast<const Planet*>(e.get());
+    }
+    REQUIRE(planet != nullptr);
+    auto away = [&](double t)
+    {
+        const Vector2 at = Orbits::SatellitePosition(orbit, planet->PositionAt(t), t);
+        const Vector2 pp = planet->PositionAt(t);
+        return std::hypot(at.x - pp.x, at.y - pp.y);
+    };
+    CHECK(away(sim.Time()) > orbit.radius * 1.5f);
+    CHECK(away(sim.Time() + 60.0) < away(sim.Time()));
+    CHECK(away(b.t0) == doctest::Approx(orbit.radius).epsilon(1e-4));
+    // A pilot who arrives mid-omen is told of it, by the layout: the look is the omen's.
+    const std::string omen = FieldEvents::LookOf(kind, false, "arriving");
+    const std::string omenSmall = FieldEvents::LookOf(kind, true, "arriving");
+    bool              seen = false;
+    for (const Proto::EntityLayout& e : sim.BuildLayoutFor(s, system).entities)
+        if (e.id == id)
+            seen = e.archetype == omen || e.archetype == omenSmall;
+    // (a small event is a signature, hidden from this pilot until a scan)
+    CHECK((seen || field->GetArchetype()->Has(Component::Signature)));
+
+    // The moment: at t0 the look changes, the news goes out and the pilot is told.
+    Run(sim, 124.0);
+    CHECK(std::string(field->PhaseAt(sim.Time())) == "fresh");
+    CHECK(field->GetArchetype()->phase == "fresh");
+    CHECK(sim.Chronicle().size() == chronicle + 1);
+    bool told = false;
+    for (const Ev::Event& e : s.journal)
+        told = told || e.text.find("stream of rock") != std::string::npos;
+    CHECK(told);
+
+    // The aftermath: mature as it thins, scattered at the end, gone after.
+    Run(sim, field->MatureAt() - sim.Time() + 4.0);
+    CHECK(field->GetArchetype()->phase == "mature");
+    Run(sim, field->ScatteredAt() - sim.Time() + 4.0);
+    CHECK(field->GetArchetype()->phase == "scattered");
+    Run(sim, field->EndsAt() - sim.Time() + 4.0);
+    bool there = false;
+    for (const auto& e : sim.SystemById(system)->entities)
+        there = there || e->GetId() == id;
+    CHECK_FALSE(there);
+}
+
+TEST_CASE("a field mid-life keeps the look of its stretch across a save (#617 slice 3)")
+{
+    LoadData();
+    TempDir                 dir;
+    const std::string       seal = dir.MakeDir("regions");
+    const std::string       path = dir.Path("world.json");
+    Simulation::WorldHeader h;
+    std::string             system;
+    int                     id = 0;
+    double                  mature = 0.0;
+    {
+        Simulation sim;
+        MakeWorld(sim, 17, seal);
+        for (const auto& kv : sim.Systems())
+            for (const auto& e : kv.second.entities)
+                if (system.empty() && e->GetKind() == EntityKind::Planet)
+                    system = kv.first;
+        REQUIRE_FALSE(system.empty());
+        Simulation::FieldBirth b;
+        std::string            why;
+        REQUIRE(sim.BirthFieldNow("impact", system, b, why, 10.0));
+        for (const auto& e : sim.SystemById(system)->entities)
+            if (e->GetKind() == EntityKind::Field && static_cast<AsteroidField&>(*e).HasLife() &&
+                static_cast<AsteroidField&>(*e).BornAt() == b.t0)
+            {
+                id = e->GetId();
+                mature = static_cast<AsteroidField&>(*e).MatureAt();
+            }
+        REQUIRE(id != 0);
+        Run(sim, 30.0);  // past the moment
+        REQUIRE(sim.SaveWorld(path));
+        REQUIRE(Simulation::ReadWorldHeader(path, h));
+    }
+    Simulation again;
+    again.SetSealDir(seal);
+    REQUIRE(again.OpenGalaxy(Params(17), DATA, h.log));
+    REQUIRE(again.LoadWorld(path) == Save::Result::Ok);
+    again.MaterializeAllSystems(DATA + "systems/");
+    int fresh = 0;
+    for (const auto& kv : again.Systems())
+        for (const auto& e : kv.second.entities)
+            if (e->GetKind() == EntityKind::Field && static_cast<AsteroidField&>(*e).HasLife() &&
+                e->GetArchetype() != nullptr && e->GetArchetype()->phase == "fresh" &&
+                e->GetOrbit().has_value())
+                fresh++;
+    CHECK(fresh >= 1);
+    CHECK(mature > 0.0);
 }

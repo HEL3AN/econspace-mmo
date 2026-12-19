@@ -72,7 +72,7 @@ bool ReadKind(const nlohmann::json& j, size_t index, Kind& k, std::string& why)
     std::string bad;
     if (!OnlyKnownKeys(j,
                        { "id", "name", "weight", "needs", "ores", "share", "moves", "hours", "size",
-                         "orbit", "field", "archetypes", "line" },
+                         "orbit", "omen", "field", "archetypes", "line" },
                        bad))
     {
         why = where + ": " + bad;
@@ -144,25 +144,87 @@ bool ReadKind(const nlohmann::json& j, size_t index, Kind& k, std::string& why)
             !Number(orbit, "speed", k.orbitSpeed, at, why))
             return false;
     }
-    if (j.contains("archetypes"))
+    if (j.contains("omen"))
     {
         std::string           o;
-        const nlohmann::json& a = j["archetypes"];
-        if (!a.is_object() || !OnlyKnownKeys(a, { "public", "signature" }, o))
+        const nlohmann::json& omen = j["omen"];
+        if (!omen.is_object() || !OnlyKnownKeys(omen, { "minutes", "distance" }, o))
         {
-            why = at + ": archetypes is { public, signature }" + (o.empty() ? "" : " (" + o + ")");
+            why = at + ": omen is { minutes, distance }" + (o.empty() ? "" : " (" + o + ")");
             return false;
         }
-        k.publicArchetype = a.value("public", std::string());
-        k.signatureArchetype = a.value("signature", k.publicArchetype);
-    }
-    for (const std::string* id : { &k.publicArchetype, &k.signatureArchetype })
-    {
-        const Archetype* a = Archetypes::Find(*id);
-        if (a == nullptr || a->kind != EntityKind::Field)
-        {
-            why = at + ": archetype '" + *id + "' is not a field archetype";
+        if (!Number(omen, "minutes", k.omenMinutes, at, why) ||
+            !Number(omen, "distance", k.omenDistance, at, why))
             return false;
+        if (k.omenMinutes > 0.0 && (k.needs != "planet" || k.omenDistance <= 0.0))
+        {
+            why = at + ": an omen falls in towards a planet and says from how far (distance)";
+            return false;
+        }
+    }
+    if (!j.contains("archetypes") || !j["archetypes"].is_object() ||
+        !OnlyKnownKeys(j["archetypes"], { "public", "signature" }, why))
+    {
+        why = at + ": archetypes is { public, signature }, each a look for every phase" +
+              (why.empty() ? "" : " (" + why + ")");
+        return false;
+    }
+    const nlohmann::json& looks = j["archetypes"];
+    for (int quiet = 0; quiet < 2; quiet++)
+    {
+        const char* which = quiet != 0 ? "signature" : "public";
+        if (!looks.contains(which))
+        {
+            if (quiet != 0)
+            {
+                k.signatureLooks = k.publicLooks;  // one look for both: a kind may skip the twin
+                break;
+            }
+            why = at + ": archetypes.public is missing";
+            return false;
+        }
+        std::map<std::string, std::string>& out = quiet != 0 ? k.signatureLooks : k.publicLooks;
+        if (!looks[which].is_object() ||
+            !OnlyKnownKeys(looks[which], { "arriving", "fresh", "mature", "scattered" }, why))
+        {
+            why = at + ": archetypes." + which + " is { arriving, fresh, mature, scattered }" +
+                  (why.empty() ? "" : " (" + why + ")");
+            return false;
+        }
+        for (const char* phase : { "arriving", "fresh", "mature", "scattered" })
+        {
+            const bool wanted = std::string(phase) != "arriving" || k.omenMinutes > 0.0;
+            if (!looks[which].contains(phase))
+            {
+                if (!wanted)
+                    continue;
+                why = at + ": archetypes." + which + "." + phase + " is missing";
+                return false;
+            }
+            const std::string id = looks[which][phase].is_string()
+                                       ? looks[which][phase].get<std::string>()
+                                       : std::string();
+            const Archetype*  a = Archetypes::Find(id);
+            if (a == nullptr || a->kind != EntityKind::Field)
+            {
+                why = at + ": archetype '" + id + "' is not a field archetype";
+                return false;
+            }
+            if (a->phase != phase)
+            {
+                why = at + ": archetype '" + id + "' is for the phase '" + a->phase + "', not '" +
+                      phase + "'";
+                return false;
+            }
+            // Small events are a signature and large ones are seen: the split is the look's.
+            if (a->Has(Component::Signature) != (quiet != 0))
+            {
+                why = at + ": archetype '" + id + "' " +
+                      (quiet != 0 ? "has no signature, and a small event's look is hidden"
+                                  : "has a signature, and a large event's look is seen");
+                return false;
+            }
+            out[phase] = id;
         }
     }
     return true;
@@ -226,6 +288,28 @@ const Kind* Find(const std::string& id)
     for (const Kind& k : g_kinds)
         if (k.id == id)
             return &k;
+    return nullptr;
+}
+
+const std::string& LookOf(const Kind& k, bool signature, const std::string& phase)
+{
+    static const std::string none;
+    const auto&              looks = signature ? k.signatureLooks : k.publicLooks;
+    const auto               it = looks.find(phase);
+    return it == looks.end() ? none : it->second;
+}
+
+const Kind* KindOfLook(const std::string& archetype, bool* signature)
+{
+    for (const Kind& k : g_kinds)
+        for (int quiet = 0; quiet < 2; quiet++)
+            for (const auto& l : quiet != 0 ? k.signatureLooks : k.publicLooks)
+                if (l.second == archetype)
+                {
+                    if (signature != nullptr)
+                        *signature = quiet != 0;
+                    return &k;
+                }
     return nullptr;
 }
 

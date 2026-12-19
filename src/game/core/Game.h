@@ -60,6 +60,16 @@ struct Beam
     float   quality = 1.0f;  // how well the shot hit (#619 slice 2): the beam is drawn by it
 };
 
+// The moment an omen lands (#617 slice 3): a soft disc that swells and fades where it did, over
+// a couple of seconds. The client's own, started by the delta that swaps the omen's look for the
+// debris; nothing about it is sent, and a pilot who arrives later sees the field and no flash.
+struct Flash
+{
+    Vector2 pos;
+    float   size = 0.0f;  // the field's, in world units
+    double  startedAt = 0.0;
+};
+
 // A background star for the parallax sky: base position within the tile,
 // depth (fraction of camera shift), and brightness.
 struct BgStar
@@ -630,8 +640,9 @@ private:
     Interpolation interpolation_;
 
     // Combat (damage/cooldown are server-side; here only the weapon toggle and beam render).
-    bool              weaponOn_ = false;
-    std::vector<Beam> beams_;  // weapon beams for the current frame
+    bool               weaponOn_ = false;
+    std::vector<Beam>  beams_;    // weapon beams for the current frame
+    std::vector<Flash> flashes_;  // an impact's moment, for a couple of seconds (#617)
 
     // UI (#297). Every window, screen and popup is on the desk, which decides which is in
     // front, who the mouse belongs to this frame and what Esc closes. These are their ids;

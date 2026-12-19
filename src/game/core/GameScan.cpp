@@ -55,34 +55,47 @@ void Game::DrawScannerContent(const Ui::Frame& f)
                      return;
                  }
                  L.Text("SIGNATURES", TextStyle::Label());
-                 L.Scroll(
-                     Box().Id("sigs").Grow().Gap(t.metrics.rowGap),
-                     [&]
-                     {
-                         for (const Proto::SignatureView& g : scan.sigs)
-                         {
-                             if (g.progress < 1.0f)
-                             {
-                                 L.Field(g.code, TextFormat("unknown  %.0f%%", g.progress * 100.0f),
-                                         t.colors.dim);
-                                 continue;
-                             }
-                             const std::string what =
-                                 g.dest.empty() ? g.kind : g.kind + " to " + systemName(g.dest);
-                             L.Row(Box()
-                                       .GrowX()
-                                       .Gap(t.metrics.gap)
-                                       .Align(Ui::Align::Start, Ui::Align::Center),
-                                   [&]
-                                   {
-                                       L.Text(g.code, TextStyle::Strong().Tint(t.colors.good));
-                                       L.Text(what, TextStyle::Body());
-                                       L.Spacer();
-                                       if (L.Button("sel" + g.code, "Select"))
-                                           selected_ = FindEntityById(g.id);
-                                   });
-                         }
-                     });
+                 L.Scroll(Box().Id("sigs").Grow().Gap(t.metrics.rowGap),
+                          [&]
+                          {
+                              for (const Proto::SignatureView& g : scan.sigs)
+                              {
+                                  if (g.progress < 1.0f)
+                                  {
+                                      // The kind of matter shows before the rest (#617).
+                                      L.Field(g.code,
+                                              g.matter.empty()
+                                                  ? std::string(TextFormat("unknown  %.0f%%",
+                                                                           g.progress * 100.0f))
+                                                  : std::string(TextFormat("%s  %.0f%%",
+                                                                           g.matter.c_str(),
+                                                                           g.progress * 100.0f)),
+                                              t.colors.dim);
+                                      continue;
+                                  }
+                                  std::string what = g.dest.empty()
+                                                         ? g.kind
+                                                         : g.kind + " to " + systemName(g.dest);
+                                  // A field: what it is made of, how rich, and how far along
+                                  // (#617).
+                                  if (!g.matter.empty())
+                                      what += ", " + g.matter +
+                                              (g.richness.empty() ? "" : ", " + g.richness) +
+                                              (g.phase.empty() ? "" : ", " + g.phase);
+                                  L.Row(Box()
+                                            .GrowX()
+                                            .Gap(t.metrics.gap)
+                                            .Align(Ui::Align::Start, Ui::Align::Center),
+                                        [&]
+                                        {
+                                            L.Text(g.code, TextStyle::Strong().Tint(t.colors.good));
+                                            L.Text(what, TextStyle::Body());
+                                            L.Spacer();
+                                            if (L.Button("sel" + g.code, "Select"))
+                                                selected_ = FindEntityById(g.id);
+                                        });
+                              }
+                          });
              });
     L.End();
     L.Draw();

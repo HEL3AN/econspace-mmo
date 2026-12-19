@@ -950,6 +950,8 @@ void Simulation::StepStructures()
         // every system, hot or cold.
         if (field != nullptr && field->HasLife() && time_ >= field->EndsAt())
             RemoveStatic(systemId, id);
+        else if (field != nullptr && field->HasLife())
+            SyncFieldLook(systemId, *field);  // the moment, or the next stretch of its life (#617)
         // A wreck's time is up (#41): it is gone, searched or not, whether anyone is here to
         // see it or not -- this queue runs in every system on the same clock.
         if (wreck != nullptr && wreck->GetExpiresAt() > 0.0 && time_ >= wreck->GetExpiresAt())

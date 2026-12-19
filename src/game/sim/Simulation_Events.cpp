@@ -325,7 +325,12 @@ void Simulation::BirthFields()
     std::vector<FieldBirth> later;
     std::vector<FieldBirth> due;
     for (FieldBirth& b : fieldBirths_)
-        (b.t0 <= time_ ? due : later).push_back(std::move(b));
+    {
+        // The static is placed when its omen begins, ahead of the moment (slice 3).
+        const FieldEvents::Kind* k = FieldEvents::Find(b.kind);
+        const double             lead = k != nullptr ? k->omenMinutes * 60.0 : 0.0;
+        (b.t0 - lead <= time_ ? due : later).push_back(std::move(b));
+    }
     fieldBirths_ = std::move(later);
     // In the order they were decided, which is the order of their epochs.
     for (const FieldBirth& b : due)
@@ -365,6 +370,14 @@ bool Simulation::BirthField(const FieldBirth& b)
         o.radius = std::max((float)(p.GetSize() * kind->orbitRadius), p.GetSize() + 2.0f * b.size);
         o.speed = (float)(kind->orbitSpeed * o.radius);
         o.phase = (float)(rng.Unit() * TURN);
+        // Its omen: it falls in along the line it will have on arrival, from further out.
+        const double lead = kind->omenMinutes * 60.0;
+        if (lead > 0.0 && time_ < b.t0)
+        {
+            o.arriveAt = b.t0;
+            o.fallSecs = std::min(lead, b.t0 - time_);
+            o.fallFrom = (float)(kind->omenDistance * o.radius);
+        }
         orbit = o;
         at = Orbits::SatellitePosition(o, p.GetPosition(), time_);
         where = p.GetName();
@@ -397,13 +410,14 @@ bool Simulation::BirthField(const FieldBirth& b)
     if (belt != nullptr)
         belt->Take((double)amount);
 
-    const std::string archetype =
-        (double)amount >= r.publicOre ? kind->publicArchetype : kind->signatureArchetype;
-    auto field = std::make_unique<AsteroidField>(at, b.size, kind->field, ore, amount);
-    field->SetArchetype(archetype);
+    const bool quiet = (double)amount < r.publicOre;
+    auto       field = std::make_unique<AsteroidField>(at, b.size, kind->field, ore, amount);
     FieldCurve curve = WorldRules::FieldRules().curve;
     field->SetLife(b.t0, b.hours * HOUR, curve);
     field->Age(time_);
+    // The look of the stretch of its life it is born into: the omen, or -- for a field the
+    // pre-roll gave a past, or a kind with no omen -- the debris.
+    field->SetArchetype(FieldEvents::LookOf(*kind, quiet, field->PhaseAt(time_)));
     if (orbit)
         field->SetOrbit(*orbit);
     const int id = AddStatic(b.system, std::move(field), std::string());
@@ -413,20 +427,59 @@ bool Simulation::BirthField(const FieldBirth& b)
         Orbits::Place(st->entities, time_);
 
     // The news says what happened and where, never how much; a pilot who is there saw it. Only
-    // what is recent is news: a field a new region was given a past with is simply there.
-    if (time_ - b.t0 < std::max(0.01, r.epochHours) * HOUR)
-    {
-        const std::string text =
-            Fill(Fill(kind->line, "planet", where), "system", SystemName(b.system));
-        if (OnPublicCharts(b.system))
-            Announce("field", std::nullopt, b.system, text);
-        else
-            Record("field", std::nullopt, b.system, text);
-        for (auto& kv : sessions_)
-            if (kv.second.systemId == b.system)
-                kv.second.RecordEvent(Ev::Kind::Notice, text);
-    }
+    // what is recent is news: a field a new region was given a past with is simply there. A
+    // field with an omen says it at the moment, when the omen ends (SyncFieldLook).
+    if (time_ >= b.t0 && time_ - b.t0 < std::max(0.01, r.epochHours) * HOUR)
+        TellMoment(kind->id, b.system, where);
     return true;
+}
+
+void Simulation::TellMoment(const std::string& kindId, const std::string& systemId,
+                            const std::string& planet)
+{
+    const FieldEvents::Kind* kind = FieldEvents::Find(kindId);
+    if (kind == nullptr)
+        return;
+    const std::string text =
+        Fill(Fill(kind->line, "planet", planet), "system", SystemName(systemId));
+    if (OnPublicCharts(systemId))
+        Announce("field", std::nullopt, systemId, text);
+    else
+        Record("field", std::nullopt, systemId, text);
+    for (auto& kv : sessions_)
+        if (kv.second.systemId == systemId)
+            kv.second.RecordEvent(Ev::Kind::Notice, text);
+}
+
+void Simulation::SyncFieldLook(const std::string& systemId, AsteroidField& f)
+{
+    SystemState* st = SystemById(systemId);
+    if (st == nullptr || !f.HasLife() || f.GetArchetype() == nullptr)
+        return;
+    bool                     quiet = false;
+    const FieldEvents::Kind* kind = FieldEvents::KindOfLook(f.GetArchetype()->id, &quiet);
+    if (kind == nullptr)
+        return;  // a field of the console's, or of a kind the data no longer has
+    const std::string want = FieldEvents::LookOf(*kind, quiet, f.PhaseAt(time_));
+    if (want.empty() || want == f.GetArchetype()->id)
+        return;
+    const bool wasArriving = f.GetArchetype()->phase == "arriving";
+    f.SetArchetype(want);
+    MarkStaticChanged(*st, f.GetId());
+    if (wasArriving &&
+        time_ - f.BornAt() < std::max(0.01, WorldRules::EventRules().epochHours) * HOUR)
+    {
+        // The planet it struck, by the orbit it is on.
+        std::string where;
+        if (f.GetOrbit())
+        {
+            int n = 0;
+            for (const auto& e : st->entities)
+                if (e->GetKind() == EntityKind::Planet && n++ == f.GetOrbit()->planet)
+                    where = e->GetName();
+        }
+        TellMoment(kind->id, systemId, where);
+    }
 }
 
 void Simulation::SaveFields(nlohmann::json& j) const
@@ -501,7 +554,7 @@ void Simulation::LoadFields(const nlohmann::json& j)
 }
 
 bool Simulation::BirthFieldNow(const std::string& kind, const std::string& systemId,
-                               FieldBirth& out, std::string& why)
+                               FieldBirth& out, std::string& why, double leadSeconds)
 {
     const FieldEvents::Kind* k = FieldEvents::Find(kind);
     if (k == nullptr)
@@ -518,7 +571,8 @@ bool Simulation::BirthFieldNow(const std::string& kind, const std::string& syste
     out.slot = Gen::SlotOf(systemId);
     out.kind = kind;
     out.system = systemId;
-    out.t0 = time_;
+    // Its omen runs first, as it would if the epoch had decided it; a kind without one is now.
+    out.t0 = time_ + (leadSeconds >= 0.0 ? leadSeconds : k->omenMinutes * 60.0);
     out.hours = 0.5 * (k->hoursLo + k->hoursHi);
     out.size = (float)(0.5 * (k->sizeLo + k->sizeHi));
     out.seed = Gen::Key(regionSeed_, EVENT_KEY, (uint64_t)std::llround(time_), (uint64_t)out.slot);

@@ -1,6 +1,7 @@
 #include "sim/Overview.h"
 
 #include "core/Archetype.h"
+#include "economy/Resource.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -118,6 +119,14 @@ std::vector<Row> Build(const std::vector<Proto::EntitySnapshot>& entities, Vecto
         r.distance = std::hypot(e.pos.x - from.x, e.pos.y - from.y);
         r.hostile = h;
         r.kind = KindWord(e);
+        // A field with a life says what it is made of and where it is in its life (#617): the
+        // omen is "incoming", and what has landed is "Iron, fresh".
+        if (e.kind == Proto::EntityKind::Field && !e.phase.empty())
+            r.kind = e.phase == "arriving"
+                         ? std::string("incoming")
+                         : (e.ore >= 0 ? Lower(ResourceName(ResourceType::FromIndex(e.ore))) + ", "
+                                       : std::string()) +
+                               e.phase;
         r.name = LabelOf(e);
         rows.push_back(r);
     }

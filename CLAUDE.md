@@ -436,6 +436,12 @@ that speaks it), the client **`econspace`**, the server **`econserver`**, the MC
   Collision moves a belt's ore and makes none. A region that opens is pre-rolled with the same
   keys. Both default to inert (no chance, no kinds), so a world of files has none. A rule change
   does not touch a field alive: its curve and life are copied at birth.
+  **An event is seen in three looks of one static** (#617 slice 3): an omen (`arriving`: placed
+  before `t0`, a satellite falling in by `Orbit::arriveAt`, f(time)), then at each boundary of its
+  own curve `SyncFieldLook` gives it the archetype for its stretch (`fresh`, `mature`,
+  `scattered`: a `phase` the archetype carries, named per kind in `events.json`) through
+  `MarkStaticChanged`. Nothing about the look is on the wire; the client reads the phase off the
+  archetype. The news and journal line are told at the moment, not at the omen.
 - **Anything that moves is `f(time, seed)`** (#136), never integrated per frame. A part
   whose angle accumulated would drift between clients and two players would see the same
   station turned differently; as written nothing about motion crosses the wire. The turn is

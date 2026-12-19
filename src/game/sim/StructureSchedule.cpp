@@ -18,7 +18,12 @@ void StructureSchedule::Add(const std::string& systemId, const Entity& e)
         // A field with a life ends when its time is up (#617).
         const AsteroidField& f = static_cast<const AsteroidField&>(e);
         if (f.HasLife())
-            due_.insert({ f.EndsAt(), e.GetId(), systemId });
+        {
+            // ...and when it turns into the next stretch of its life, which has its own look
+            // (slice 3): the moment, then mature, then scattered.
+            for (double at : { f.BornAt(), f.MatureAt(), f.ScatteredAt(), f.EndsAt() })
+                due_.insert({ at, e.GetId(), systemId });
+        }
         return;
     }
     if (e.GetKind() != EntityKind::Structure)

@@ -1,5 +1,6 @@
 #include "sim/Protocol.h"
 
+#include "core/Archetype.h"
 #include "core/Route.h"
 #include "core/World.h"
 #include "economy/Resource.h"
@@ -1814,6 +1815,12 @@ json PlayerJson(const Proto::PlayerView& p)
                 gj["id"] = g.id;
             if (!g.dest.empty())
                 gj["dest"] = g.dest;
+            if (!g.matter.empty())
+                gj["mat"] = g.matter;
+            if (!g.phase.empty())
+                gj["ph"] = g.phase;
+            if (!g.richness.empty())
+                gj["rich"] = g.richness;
             sigs.push_back(std::move(gj));
         }
         j["scan"] = { { "until", p.scan.until },
@@ -2005,6 +2012,9 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
                 g.kind = Val(gj, "kind", std::string());
                 g.id = Val(gj, "id", 0);
                 g.dest = Val(gj, "dest", std::string());
+                g.matter = Val(gj, "mat", std::string());
+                g.phase = Val(gj, "ph", std::string());
+                g.richness = Val(gj, "rich", std::string());
                 p.scan.sigs.push_back(std::move(g));
             }
     }
@@ -3677,6 +3687,9 @@ static void CompleteHolds(EntitySnapshot& e, const EntityLayout& l, const Snapsh
     if (l.kind == EntityKind::Derelict)
         e.holds = l.holds;
     if (l.kind == EntityKind::Field)
+    {
+        if (const Archetype* a = Archetypes::Find(l.archetype))
+            e.phase = a->phase;
         for (const Snapshot::BeltOre& b : s.belts)
             if (b.id == l.id)
             {
@@ -3684,6 +3697,7 @@ static void CompleteHolds(EntitySnapshot& e, const EntityLayout& l, const Snapsh
                 e.oreMax = b.max;
                 e.oreCap = b.cap;
             }
+    }
 }
 
 void CompleteFromLayout(Snapshot& s, const std::map<int, EntityLayout>& layout)

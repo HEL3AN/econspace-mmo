@@ -17,6 +17,7 @@ Render::Item AsteroidField::Describe() const
     // A worked-out belt draws paler. Only the field knows how much is left, so it says
     // so here rather than the backend guessing from anything.
     it.intensity = (oreMax_ > 0) ? (float)(oreRemaining_ / oreMax_) : 0.0f;
+    it.heading = heading_;
     return it;
 }
 
@@ -53,6 +54,17 @@ double AsteroidField::CapAt(double now) const
     if (life_ <= 0.0)
         return (double)oreMax_;
     return (double)oreMax_ * curve_.Cap((now - bornAt_) / life_);
+}
+
+const char* AsteroidField::PhaseAt(double now) const
+{
+    if (life_ <= 0.0)
+        return "";
+    if (now < bornAt_)
+        return "arriving";
+    if (now < MatureAt())
+        return "fresh";
+    return now < ScatteredAt() ? "mature" : "scattered";
 }
 
 double AsteroidField::OreAt(double now) const

@@ -38,7 +38,9 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    94;  // 94: courier contracts (#473 slice 4): `board` carries `kind`, `dest` and `collateral`,
+    95;  // 95: a scanner line of a field carries what it is made of, its richness and its stage
+         // (#617 slice 3);
+         // 94: courier contracts (#473 slice 4): `board` carries `kind`, `dest` and `collateral`,
          // and a DealView the courier's fields, the covered share and the NPC quote;
          // 93: a client's frame-time report (#363): the message `perf`, new; nothing else changed;
          // 92: range and tracking (#619): an entity's `v` (velocity) and a shot's `q` (how well it
@@ -582,6 +584,10 @@ struct EntitySnapshot
     // snapshot's `belts` by CompleteFromLayout; -1 -- not a belt, or not told.
     int oreLeft = -1, oreMax = -1;
     int oreCap = -1;  // what it can hold at this moment (#617); equals oreMax for a belt
+    // Where a field with a life is in it (#617 slice 3): "arriving" (an omen, nothing to mine
+    // yet), "fresh", "mature" or "scattered"; empty for a belt. Read by CompleteFromLayout off
+    // the archetype the layout names, so it is not on the wire.
+    std::string phase{};
     // Another pilot under the law (#431 slice 10): flagged a criminal -- anyone may shoot them
     // without a crime -- and their security status, -10..+10.
     bool  criminal = false;
@@ -644,6 +650,12 @@ struct SignatureView
     std::string kind;             // resolved: "wormhole", "hidden base"; empty until then
     int         id = 0;           // resolved: the object's id in the layout
     std::string dest;             // a wormhole: the system it leads to
+    // A field's (#617 slice 3): what it is made of, shown once a pass has resolved enough of it
+    // (before the rest, as a signature's type is); then how far along it is, and how rich -- a
+    // word, never the number.
+    std::string matter{};    // "Iron"
+    std::string phase{};     // resolved: "arriving", "fresh", "mature", "scattered"
+    std::string richness{};  // resolved: "thin", "fair", "rich"...
 };
 // The ship's scanner (#346): a pass under way until `until` (world time; 0 -- none), and the
 // signatures of the system the ship is in, by code.

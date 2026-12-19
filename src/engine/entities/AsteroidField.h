@@ -64,6 +64,13 @@ public:
     double            EndsAt() const { return bornAt_ + life_; }
     double            Life() const { return life_; }
     const FieldCurve& Curve() const { return curve_; }
+    // Where it is in its life at `now`, by what a pilot would call it (#617, slice 3): "arriving"
+    // before it was born (the omen: nothing to mine yet), "fresh" while the curve is rising or
+    // full, "mature" while it thins, "scattered" in the last stretch, "" for a belt. The
+    // instants the first two turn into the next, for the schedule.
+    const char* PhaseAt(double now) const;
+    double      MatureAt() const { return bornAt_ + life_ * curve_.richEnd; }
+    double      ScatteredAt() const { return bornAt_ + life_ * curve_.thinEnd; }
     // What it can hold at world time `now`: the whole of what it was made with for a belt.
     double CapAt(double now) const;
     // What it holds at `now`: the cap less what was taken. A belt's is what is left.
@@ -71,6 +78,10 @@ public:
     // Brings what is held to `now` and says how much left unmined because the cap fell (the
     // dispersal); 0 for a belt.
     double Age(double now);
+    // Which way its composition lies (#617 slice 3): the arc of an impact's debris runs along
+    // the orbit it is on, so a client turns it to follow the planet. A belt has none; 0.
+    float heading_ = 0.0f;  // radians
+    void  SetHeading(float h) { heading_ = h; }
     // How much has been taken from it, by anyone; saved with it. A belt's is not kept.
     double Taken() const { return taken_; }
     void   SetTaken(double taken) { taken_ = taken > 0.0 ? taken : 0.0; }
