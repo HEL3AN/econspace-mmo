@@ -152,6 +152,7 @@ private:
     Proto::CorpView                     corp_;
     int                                 corpSeq_ = 0;
     int                                 lastEventSeq_ = 0;
+    mutable int                         observedSeq_ = 0;  // the journal's end at the last report
     int                                 commandSeq_ = 0;
     bool                                haveSnapshot_ = false;
     bool                                awaitingStart_ = false;

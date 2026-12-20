@@ -44,6 +44,9 @@ struct View
     // needs "Vela Hub (#12)" and "(system w-1-1)" because its tools take those ids; in a
     // window they are internals leaking, and the pointer and the map say where it is.
     bool forPlayer = false;
+    // What the journal gained since the last report, for a reader that keeps one (#651): a
+    // refusal arrives in a snapshot the report may not be made from. Null -- the snapshot's own.
+    const std::vector<Ev::Event>* events = nullptr;
 };
 
 // Renders the situation report. Never throws; missing optional inputs simply mean fewer

@@ -38,7 +38,8 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    101;  // 101: the answer to a deal action `list` also carries `dests`, the stations a courier
+    102;  // 102: the safety level (#651): the verb `safety` and a PlayerView's `safety`;
+          // 101: the answer to a deal action `list` also carries `dests`, the stations a courier
           // contract may be sent to ("Station, System"), and `postfee`, what posting costs (#648);
           // 100: energy and ammunition (#619 slice 4): a PlayerView's `en` (capacitor), `maxEn`,
           // `rch` (refill rate) and `shw` (seconds the shield waits after a hit), and a module's
@@ -545,6 +546,11 @@ struct Lock
 {
     int id = 0;  // begin locking this ship or structure; the first lock is the active one
 };
+// The pilot's safety level (#651): 0 green, 1 yellow, 2 red. Account state, so it is a verb.
+struct SetSafety
+{
+    int level = 0;
+};
 struct Unlock
 {
     int id = 0;  // free its slot; 0 -- every lock
@@ -576,8 +582,8 @@ using Action =
                  Act::RequestAssets, Act::Deliver, Act::SwitchShip, Act::BuyShip, Act::InsureShip,
                  Act::PayBounty, Act::AcceptOffer, Act::CompleteMission, Act::GiveOrder,
                  Act::AbortOrder, Act::Jump, Act::Loot, Act::Scan, Act::Deploy, Act::Dismantle,
-                 Act::SetDefence, Act::Deal, Act::Board, Act::Lock, Act::Unlock, Act::SetActive,
-                 Act::Fire, Act::Module>;
+                 Act::SetDefence, Act::Deal, Act::Board, Act::Lock, Act::SetSafety, Act::Unlock,
+                 Act::SetActive, Act::Fire, Act::Module>;
 
 // Entity kind. The wire uses the engine's enum rather than a parallel copy, so there is
 // no translation between "what the world says an object is" and "what the snapshot says",
@@ -991,6 +997,9 @@ struct PlayerView
     // left on their criminal flag (0 -- not flagged).
     float  securityStatus = 0.0f;
     double criminalLeft = 0.0;
+    // The pilot's safety level (#651): 0 green (a criminal act is refused), 1 yellow (asked
+    // about once), 2 red (allowed).
+    int safety = 0;
 };
 
 // Trade acknowledgment (server -> client): what a sale or a purchase came to, for the client

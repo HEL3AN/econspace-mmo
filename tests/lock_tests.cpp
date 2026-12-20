@@ -45,7 +45,16 @@ struct Scene
                                GetShipCatalog()[0].stats);
     }
     SystemState& World() { return *sim.SystemOf(*s); }
-    NpcShip*     Pirate(Vector2 at)
+    NpcShip*     Trader(Vector2 at)
+    {
+        auto n = std::make_unique<NpcShip>(at, Fac::TradersGuild(), NpcRole::Trader,
+                                           std::vector<Vector2>{});
+        n->SetId(++nextId);
+        NpcShip* out = n.get();
+        World().entities.push_back(std::move(n));
+        return out;
+    }
+    NpcShip* Pirate(Vector2 at)
     {
         auto n =
             std::make_unique<NpcShip>(at, Fac::Pirates(), NpcRole::Pirate, std::vector<Vector2>{});
@@ -254,6 +263,9 @@ TEST_CASE("two equal starter frigates fight: both lock, both fire, one is lost")
     a.accountName = "alpha";
     b.accountName = "bravo";
     f.sim.SetAllHot(true);
+    // Two pilots in a lawful system: shooting each other is a crime, so both are on red.
+    a.account.SetSafety(Player::Safety::Red);
+    b.account.SetSafety(Player::Safety::Red);
     Orders::Order oa, ob;
     oa.kind = ob.kind = Orders::Kind::Attack;
     oa.targetId = b.ship->GetId();
@@ -283,4 +295,78 @@ TEST_CASE("two equal starter frigates fight: both lock, both fire, one is lost")
     CHECK(firstShot >= Ships::LockTime(Archetypes::ShipCatalogue().rules, a.ship->GetSize(),
                                        Archetypes::ShipCatalogue().rules.scanRes) -
                            0.1f);
+}
+
+// The safety level (#651): the law is the server's, the level is the pilot's.
+TEST_CASE("green, the default, refuses a lock on a lawful trader and names the law")
+{
+    Scene    f;
+    NpcShip* trader = f.Trader({ 100.0f, 0.0f });
+    REQUIRE(f.s->account.GetSafety() == Player::Safety::Green);
+    REQUIRE(f.sim.SystemOf(*f.s)->agg.security > 0.0f);
+    f.Act(Proto::Act::Lock{ trader->GetId() });
+    CHECK(f.s->locks.empty());
+    const std::string said = LastNotice(*f.s);
+    CHECK(said.rfind("Refused: attacking a Traders Guild trader in a ", 0) == 0);
+    CHECK(said.find("is a crime under Traders Guild law (safety: green)") != std::string::npos);
+    // ...and nothing was charged: refusing is not committing.
+    CHECK_FALSE(f.s->account.IsCriminal());
+    // A pirate is no crime, at any level.
+    NpcShip* pirate = f.Pirate({ 100.0f, 60.0f });
+    f.Act(Proto::Act::Lock{ pirate->GetId() });
+    CHECK(f.s->locks.size() == 1);
+}
+
+TEST_CASE("an attack order on a lawful trader is refused on green and says why")
+{
+    Scene         f;
+    NpcShip*      trader = f.Trader({ 100.0f, 0.0f });
+    Orders::Order o;
+    o.kind = Orders::Kind::Attack;
+    o.targetId = trader->GetId();
+    f.sim.GiveOrder(*f.s, o);
+    f.sim.StepPlayerOrder(*f.s, f.World(), DT);
+    CHECK(f.s->orderStatus == Orders::Status::Failed);
+    CHECK(f.s->orderDetail.find("(safety: green)") != std::string::npos);
+    CHECK(f.s->locks.empty());
+}
+
+TEST_CASE("yellow asks once: the same lock again goes ahead, a late one is asked again")
+{
+    Scene    f;
+    NpcShip* trader = f.Trader({ 100.0f, 0.0f });
+    f.Act(Proto::Act::SetSafety{ 1 });
+    REQUIRE(f.s->account.GetSafety() == Player::Safety::Yellow);
+    f.Act(Proto::Act::Lock{ trader->GetId() });
+    CHECK(f.s->locks.empty());
+    CHECK(LastNotice(*f.s).rfind("Confirm: attacking a Traders Guild trader", 0) == 0);
+    CHECK(LastNotice(*f.s).find("(safety: yellow)") != std::string::npos);
+    f.Act(Proto::Act::Lock{ trader->GetId() });  // the answer
+    CHECK(f.s->locks.size() == 1);
+    // The answer is used up: after an unlock it is asked again.
+    f.Act(Proto::Act::Unlock{ trader->GetId() });
+    f.Act(Proto::Act::Lock{ trader->GetId() });
+    CHECK(f.s->locks.empty());
+    // An answer that comes too late is a new question.
+    f.sim.SetTime(f.sim.Time() + Simulation::CRIME_ASK_SECONDS + 1.0);
+    f.Act(Proto::Act::Lock{ trader->GetId() });
+    CHECK(f.s->locks.empty());
+    // Another target is a different question.
+    NpcShip* other = f.Trader({ 100.0f, 70.0f });
+    f.Act(Proto::Act::Lock{ other->GetId() });
+    CHECK(f.s->locks.empty());
+}
+
+TEST_CASE("red allows it, and the level is the account's: it is saved")
+{
+    Scene    f;
+    NpcShip* trader = f.Trader({ 100.0f, 0.0f });
+    f.Act(Proto::Act::SetSafety{ 2 });
+    f.Act(Proto::Act::Lock{ trader->GetId() });
+    CHECK(f.s->locks.size() == 1);
+    // The wire carries the level in both directions.
+    Proto::Action back;
+    REQUIRE(Proto::DecodeAction(Proto::EncodeAction(Proto::Act::SetSafety{ 1 }), back));
+    REQUIRE(std::holds_alternative<Proto::Act::SetSafety>(back));
+    CHECK(std::get<Proto::Act::SetSafety>(back).level == 1);
 }

@@ -309,6 +309,13 @@ std::string Session::Describe(Obs::Detail detail) const
     v.layout = &layout_.byId;
     v.universe = &universe_;
     v.galaxy = &galaxy_;
+    // What the journal gained since the last report, newest last: a refusal (#651) lands in a
+    // snapshot that may not be the one this report is made from.
+    std::vector<Ev::Event> fresh = EventsSince(observedSeq_);
+    if (fresh.size() > 8)
+        fresh.erase(fresh.begin(), fresh.end() - 8);
+    observedSeq_ = lastEventSeq_;
+    v.events = &fresh;
     return Obs::Describe(v, detail);
 }
 

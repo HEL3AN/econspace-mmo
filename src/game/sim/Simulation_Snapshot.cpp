@@ -324,6 +324,7 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
         }
         p.securityStatus = s.account.GetSecurityStatus();  // (#431 slice 10)
         p.criminalLeft = s.account.CriminalLeft();
+        p.safety = (int)s.account.GetSafety();  // (#651)
         p.skillXp = { (float)s.account.GetSkills().GetXp(SkillType::Piloting),
                       (float)s.account.GetSkills().GetXp(SkillType::Mining),
                       (float)s.account.GetSkills().GetXp(SkillType::Trading) };

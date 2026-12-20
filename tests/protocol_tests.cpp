@@ -121,6 +121,7 @@ TEST_CASE("every verb round-trips as an action (#354)")
     board.corp = true;
     all.emplace_back(board);
     all.emplace_back(Proto::Act::Lock{ 12 });
+    all.emplace_back(Proto::Act::SetSafety{ 1 });
     all.emplace_back(Proto::Act::Unlock{ 12 });
     all.emplace_back(Proto::Act::SetActive{ 13 });
     all.emplace_back(Proto::Act::Fire{ true });
@@ -196,11 +197,13 @@ TEST_CASE("every verb round-trips as an action (#354)")
     CHECK(As<Proto::Act::SetDefence>(r).id == 9);
     REQUIRE(RoundTrip(all[34], r));
     CHECK(As<Proto::Act::Lock>(r).id == 12);
-    REQUIRE(RoundTrip(all[36], r));
-    CHECK(As<Proto::Act::SetActive>(r).id == 13);
+    REQUIRE(RoundTrip(all[35], r));
+    CHECK(As<Proto::Act::SetSafety>(r).level == 1);
     REQUIRE(RoundTrip(all[37], r));
-    CHECK(As<Proto::Act::Fire>(r).on);
+    CHECK(As<Proto::Act::SetActive>(r).id == 13);
     REQUIRE(RoundTrip(all[38], r));
+    CHECK(As<Proto::Act::Fire>(r).on);
+    REQUIRE(RoundTrip(all[39], r));
     CHECK(As<Proto::Act::Module>(r).slot == 3);
     CHECK(As<Proto::Act::Module>(r).group == 2);
     CHECK(As<Proto::Act::Module>(r).on == 1);

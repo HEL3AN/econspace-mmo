@@ -2172,6 +2172,8 @@ bool Simulation::SaveAccount(const ClientSession& s, const std::string& path)
     j["securityStatus"] = s.account.GetSecurityStatus();
     if (s.account.IsCriminal())
         j["criminalLeft"] = s.account.CriminalLeft();
+    // The safety level (#651); an account without one is green, so nothing to bump.
+    j["safety"] = (int)s.account.GetSafety();
 
     const Skills& sk = s.account.GetSkills();
     j["skills"] = { { "piloting", sk.GetXp(SkillType::Piloting) },
@@ -2457,6 +2459,10 @@ Save::Result Simulation::LoadAccount(ClientSession& s, const std::string& path)
     s.account.SetSecurityStatus(status.is_number() ? status.get<float>() : 0.0f);
     const json flag = j.value("criminalLeft", json());
     s.account.SetCriminalLeft(flag.is_number() ? flag.get<double>() : 0.0);
+    {
+        const json sf = j.value("safety", json());
+        s.account.SetSafety(Player::SafetyOf(sf.is_number_integer() ? sf.get<int>() : 0));
+    }
     if (j.contains("skills"))
     {
         Skills& sk = s.account.GetSkills();

@@ -365,6 +365,17 @@ void Simulation::StepPlayerOrder(ClientSession& s, SystemState& st, float dt)
         // full gives up its oldest lock to it -- the order is what the pilot asked for last.
         if (s.FindLock(s.order.targetId) == nullptr)
         {
+            // The safety level stops an attack that is a crime before the ship is sent (#651);
+            // the refusal is already in the journal. At yellow, ordering it again is the answer.
+            if (SystemState* here = SystemOf(s))
+            {
+                const std::string law = CrimeRefusal(s, *here, s.order.targetId);
+                if (!law.empty())
+                {
+                    finish(Orders::Status::Failed, law);
+                    return;
+                }
+            }
             if ((int)s.locks.size() >= s.ship->GetStats().locks && !s.locks.empty())
                 Unlock(s, s.locks.front().target);
             LockTarget(s, s.order.targetId, true);

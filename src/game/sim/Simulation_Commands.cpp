@@ -242,6 +242,17 @@ struct Doer
     // Targeting and fire (#619). A lock is asked for and answered in the snapshot's locks (or a
     // Notice saying why not); the guns are on or off and fire only at a held active lock.
     void operator()(const Proto::Act::Lock& a) { sim.LockTarget(s, a.id); }
+    void operator()(const Proto::Act::SetSafety& a)  // (#651)
+    {
+        s.account.SetSafety(Player::SafetyOf(a.level));
+        s.crimeAskId = 0;
+        static const char* names[] = { "green", "yellow", "red" };
+        static const char* says[] = { "a criminal act is refused",
+                                      "a criminal act is asked about first",
+                                      "a criminal act goes ahead, and its price is yours" };
+        const int          l = (int)s.account.GetSafety();
+        s.RecordEvent(Ev::Kind::Notice, std::string("Safety ") + names[l] + ": " + says[l]);
+    }
     void operator()(const Proto::Act::Unlock& a) { sim.Unlock(s, a.id); }
     void operator()(const Proto::Act::SetActive& a) { sim.SetActiveLock(s, a.id); }
     void operator()(const Proto::Act::Fire& a) { s.ArmWeapons(a.on); }
