@@ -41,8 +41,9 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
         // they stay. What this costs is that a static object which changed mid-session is
         // invisible until the client re-enters the system -- which was already true of
         // its name and size, and is #38.
-        // A satellite moves with its planet (#210), so it stays too.
-        if (!e->GetOrbit())
+        // A satellite moves with its planet (#210), so it stays too, and a comet on its way
+        // through the system (#617 slice 4).
+        if (!e->GetOrbit() && !e->GetTrack())
             switch (e->GetKind())
             {
                 case EntityKind::Star:
@@ -57,7 +58,7 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
 
         // What this pilot has not found is not in the picture even as a moving point (#346): a
         // satellite is in every snapshot, so a hidden one must be left out of it here (#617).
-        if (e->GetOrbit() && HiddenFrom(s, it->second, *e))
+        if ((e->GetOrbit() || e->GetTrack()) && HiddenFrom(s, it->second, *e))
             continue;
 
         Proto::EntitySnapshot es;
@@ -450,7 +451,10 @@ static bool DescribeStatic(const Entity& e, Proto::EntityLayout& el)
             el.resource = f.GetResource().Index();
             // A field with a life says when it is gone (#617).
             if (f.HasLife())
+            {
                 el.expiresAt = f.EndsAt();
+                el.completesAt = f.BornAt();  // when an omen arrives (#617 slice 4)
+            }
             break;
         }
         case EntityKind::Gate:

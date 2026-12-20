@@ -27,6 +27,17 @@ struct Orbit
     float  fallFrom = 0.0f;
 };
 
+// A body on its way through the system (#617 slice 4, a comet): a straight line at a steady
+// velocity, where it stood at world time `at`. Its place is `from + vel * (time - at)` -- a
+// function of the clock like an orbit, never a sum of ticks, so a comet is where it is for
+// whoever asks and nothing about its motion crosses the wire but the snapshot's position.
+struct Track
+{
+    Vector2 from = { 0.0f, 0.0f };
+    Vector2 vel = { 0.0f, 0.0f };  // units a second
+    double  at = 0.0;
+};
+
 // Base class for everything that exists in space and knows how to draw itself:
 // star, planet, station, ship. Only subclasses are instantiated.
 class Entity
@@ -90,6 +101,9 @@ public:
     // A satellite's orbit, or nothing for an object that stands still (#210).
     const std::optional<Orbit>& GetOrbit() const { return orbit_; }
     void                        SetOrbit(const Orbit& o) { orbit_ = o; }
+    // A body on a path through the system, or nothing (#617 slice 4).
+    const std::optional<Track>& GetTrack() const { return track_; }
+    void                        SetTrack(const Track& t) { track_ = t; }
 
 protected:
     Vector2              pos_;
@@ -98,6 +112,7 @@ protected:
     EntityKind           kind_ = EntityKind::Unknown;
     int                  id_ = 0;
     std::optional<Orbit> orbit_;
+    std::optional<Track> track_;
     std::string          owner_;
     // Borrowed from the process-wide registry. Valid until the next Archetypes::Load(),
     // which every executable calls once at startup, before any world is built.

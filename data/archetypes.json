@@ -934,6 +934,284 @@
                 "hazard": { "radius": 0, "hidesShips": true }
             }
         },
+        {
+            "id": "field.comet.incoming",
+            "style": "region",
+            "name": "Incoming Comet",
+            "kind": "Field",
+            "phase": "arriving",
+            "stage": "incoming",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 2.2, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.4, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.7, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.6, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.814, "role": "light", "tint": [226, 236, 255], "alpha": 0.308, "minPixels": 30, "row": {"count": 20, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.288, "role": "light", "tint": [120, 175, 255], "alpha": 0.266, "minPixels": 30, "row": {"count": 24, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.38, 0.46], "spin": 0.4, "minPixels": 50},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.2, 0.7], [-0.5, -0.2]], "scale": [0.09, 0.13], "spin": 1.1}
+            ] },
+            "components": {}
+        },
+        {
+            "id": "field.comet.incoming.small",
+            "style": "region",
+            "name": "Incoming Comet (faint)",
+            "kind": "Field",
+            "phase": "arriving",
+            "stage": "incoming",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 2.2, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.4, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.7, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.6, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.814, "role": "light", "tint": [226, 236, 255], "alpha": 0.308, "minPixels": 30, "row": {"count": 20, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.288, "role": "light", "tint": [120, 175, 255], "alpha": 0.266, "minPixels": 30, "row": {"count": 24, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.38, 0.46], "spin": 0.4, "minPixels": 50},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.2, 0.7], [-0.5, -0.2]], "scale": [0.09, 0.13], "spin": 1.1}
+            ] },
+            "components": {
+                "signature": { "strength": 0.35 }
+            }
+        },
+        {
+            "id": "field.comet.fresh",
+            "style": "region",
+            "name": "Comet, tail streaming",
+            "kind": "Field",
+            "phase": "fresh",
+            "stage": "tail streaming",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 2.0, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.34, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.7, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.6, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.91, "role": "light", "tint": [226, 236, 255], "alpha": 0.34, "minPixels": 30, "row": {"count": 26, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.32, "role": "light", "tint": [120, 175, 255], "alpha": 0.29, "minPixels": 30, "row": {"count": 30, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.5, 0.6], "spin": 0.4, "minPixels": 60},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.3, 0.8], [-0.6, -0.2]], "scale": [0.12, 0.17], "spin": 1.1},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.7, -0.2], [0.2, 0.7]], "scale": [0.1, 0.15], "spin": 1.7},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[-0.5, 0.1], [-0.8, -0.3]], "scale": [0.09, 0.13], "spin": 0.7},
+                {"module": "nature.ice-chunk", "variant": "calved", "at": [[0.1, 0.5], [0.3, 0.8]], "scale": [0.12, 0.16], "spin": 0.5}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.2, "range": 80 }
+            }
+        },
+        {
+            "id": "field.comet.fresh.small",
+            "style": "region",
+            "name": "Comet, tail streaming",
+            "kind": "Field",
+            "phase": "fresh",
+            "stage": "tail streaming",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 2.0, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.34, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.7, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.6, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.91, "role": "light", "tint": [226, 236, 255], "alpha": 0.34, "minPixels": 30, "row": {"count": 26, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.32, "role": "light", "tint": [120, 175, 255], "alpha": 0.29, "minPixels": 30, "row": {"count": 30, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.5, 0.6], "spin": 0.4, "minPixels": 60},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.3, 0.8], [-0.6, -0.2]], "scale": [0.12, 0.17], "spin": 1.1},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.7, -0.2], [0.2, 0.7]], "scale": [0.1, 0.15], "spin": 1.7},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[-0.5, 0.1], [-0.8, -0.3]], "scale": [0.09, 0.13], "spin": 0.7},
+                {"module": "nature.ice-chunk", "variant": "calved", "at": [[0.1, 0.5], [0.3, 0.8]], "scale": [0.12, 0.16], "spin": 0.5}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.6, "range": 80 },
+                "signature": { "strength": 0.35 }
+            }
+        },
+        {
+            "id": "field.comet.mature",
+            "style": "region",
+            "name": "Comet, tail thinning",
+            "kind": "Field",
+            "phase": "mature",
+            "stage": "tail thinning",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 1.3, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.24, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.5, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.45, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.79, "role": "light", "tint": [226, 236, 255], "alpha": 0.3, "minPixels": 30, "row": {"count": 19, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.28, "role": "light", "tint": [120, 175, 255], "alpha": 0.26, "minPixels": 30, "row": {"count": 23, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.38, 0.46], "spin": 0.4, "minPixels": 50},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.2, 0.7], [-0.5, -0.2]], "scale": [0.09, 0.13], "spin": 1.1},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.6, -0.2], [0.2, 0.6]], "scale": [0.08, 0.12], "spin": 1.7}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.2, "range": 80 }
+            }
+        },
+        {
+            "id": "field.comet.mature.small",
+            "style": "region",
+            "name": "Comet, tail thinning",
+            "kind": "Field",
+            "phase": "mature",
+            "stage": "tail thinning",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 1.3, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.24, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.5, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.45, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.79, "role": "light", "tint": [226, 236, 255], "alpha": 0.3, "minPixels": 30, "row": {"count": 19, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.28, "role": "light", "tint": [120, 175, 255], "alpha": 0.26, "minPixels": 30, "row": {"count": 23, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.38, 0.46], "spin": 0.4, "minPixels": 50},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.2, 0.7], [-0.5, -0.2]], "scale": [0.09, 0.13], "spin": 1.1},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.6, -0.2], [0.2, 0.6]], "scale": [0.08, 0.12], "spin": 1.7}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.6, "range": 80 },
+                "signature": { "strength": 0.35 }
+            }
+        },
+        {
+            "id": "field.comet.scattered",
+            "style": "region",
+            "name": "Spent Comet",
+            "kind": "Field",
+            "phase": "scattered",
+            "stage": "spent, sublimating",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 1.0, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.14, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.3, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.25, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.658, "role": "light", "tint": [226, 236, 255], "alpha": 0.256, "minPixels": 30, "row": {"count": 11, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.236, "role": "light", "tint": [120, 175, 255], "alpha": 0.227, "minPixels": 30, "row": {"count": 15, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[-1.0, -0.6], [0.2, 0.7]], "scale": [0.07, 0.1], "spin": 0.9, "minPixels": 40},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.4, 0.0], [-0.6, -0.1]], "scale": [0.07, 0.1], "spin": 1.5},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.1, 0.6], [0.0, 0.5]], "scale": [0.06, 0.09], "spin": 2.2, "minPixels": 40},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[0.5, 1.0], [-0.5, 0.0]], "scale": [0.06, 0.09], "spin": 0.6},
+                {"module": "nature.ice-chunk", "variant": "calved", "at": [[-0.3, 0.3], [-0.3, 0.3]], "scale": [0.07, 0.1], "spin": 1.2}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.2, "range": 80 }
+            }
+        },
+        {
+            "id": "field.comet.scattered.small",
+            "style": "region",
+            "name": "Spent Comet",
+            "kind": "Field",
+            "phase": "scattered",
+            "stage": "spent, sublimating",
+            "facing": "star",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 1.0, "role": "light", "soft": true, "tint": [170, 215, 255], "alpha": 0.14, "blink": 4.1, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.3, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.25, "minPixels": 30},
+                {"form": "disc", "soft": true, "at": [-0.45, 0], "radius": 0.658, "role": "light", "tint": [226, 236, 255], "alpha": 0.256, "minPixels": 30, "row": {"count": 11, "step": [-0.34, 0], "turn": [3, 5], "taper": 0.93, "taperStep": true}},
+                {"form": "disc", "soft": true, "at": [-0.4, 0], "radius": 0.236, "role": "light", "tint": [120, 175, 255], "alpha": 0.227, "minPixels": 30, "row": {"count": 15, "step": [-0.34, 0], "taper": 0.95, "taperStep": true}},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[-1.0, -0.6], [0.2, 0.7]], "scale": [0.07, 0.1], "spin": 0.9, "minPixels": 40},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.4, 0.0], [-0.6, -0.1]], "scale": [0.07, 0.1], "spin": 1.5},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[0.1, 0.6], [0.0, 0.5]], "scale": [0.06, 0.09], "spin": 2.2, "minPixels": 40},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[0.5, 1.0], [-0.5, 0.0]], "scale": [0.06, 0.09], "spin": 0.6},
+                {"module": "nature.ice-chunk", "variant": "calved", "at": [[-0.3, 0.3], [-0.3, 0.3]], "scale": [0.07, 0.1], "spin": 1.2}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.6, "range": 80 },
+                "signature": { "strength": 0.35 }
+            }
+        },
+        {
+            "id": "field.vent",
+            "style": "region",
+            "name": "Ice Vent",
+            "kind": "Field",
+            "phase": "fresh",
+            "stage": "venting",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 1.5, "role": "light", "soft": true, "tint": [190, 228, 255], "alpha": 0.22, "blink": 5.3, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.8, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.45, "blink": 3.2, "minPixels": 30},
+                {"form": "capsule", "at": [0, 0.9], "angle": 90, "length": 1.6, "width": 0.35, "role": "light", "tint": [215, 238, 255], "alpha": 0.16, "blink": 4.4},
+                {"form": "disc", "at": [0, 1.9], "radius": 0.55, "role": "light", "soft": true, "tint": [215, 238, 255], "alpha": 0.2, "blink": 4.4},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.55, 0.65], "spin": 0.4, "minPixels": 50},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[-0.7, 0.7], [-0.5, 0.2]], "scale": [0.1, 0.16], "spin": 1.1},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.6, 0.6], [0.3, 1.2]], "scale": [0.07, 0.12], "spin": 1.7, "chance": 0.7},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.4, 0.4], [0.6, 1.6]], "scale": [0.06, 0.1], "spin": 0.7, "chance": 0.6}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.2, "range": 80 }
+            }
+        },
+        {
+            "id": "field.vent.small",
+            "style": "region",
+            "name": "Ice Vent",
+            "kind": "Field",
+            "phase": "fresh",
+            "stage": "venting",
+            "glyph": "*",
+            "sprite": "asteroids",
+            "color": [190, 220, 245, 255],
+            "layer": 2,
+            "size": 1200,
+            "material": "ice",
+            "shape": { "parts": [
+                {"form": "disc", "at": [0, 0], "radius": 1.5, "role": "light", "soft": true, "tint": [190, 228, 255], "alpha": 0.22, "blink": 5.3, "minPixels": 40},
+                {"form": "disc", "at": [0, 0], "radius": 0.8, "role": "light", "soft": true, "tint": [235, 248, 255], "alpha": 0.45, "blink": 3.2, "minPixels": 30},
+                {"form": "capsule", "at": [0, 0.9], "angle": 90, "length": 1.6, "width": 0.35, "role": "light", "tint": [215, 238, 255], "alpha": 0.16, "blink": 4.4},
+                {"form": "disc", "at": [0, 1.9], "radius": 0.55, "role": "light", "soft": true, "tint": [215, 238, 255], "alpha": 0.2, "blink": 4.4},
+                {"module": "nature.ice-chunk", "variant": "cluster", "at": [0, 0], "scale": [0.55, 0.65], "spin": 0.4, "minPixels": 50},
+                {"module": "nature.ice-chunk", "variant": "block", "at": [[-0.7, 0.7], [-0.5, 0.2]], "scale": [0.1, 0.16], "spin": 1.1},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.6, 0.6], [0.3, 1.2]], "scale": [0.07, 0.12], "spin": 1.7, "chance": 0.7},
+                {"module": "nature.ice-chunk", "variant": "shard", "at": [[-0.4, 0.4], [0.6, 1.6]], "scale": [0.06, 0.1], "spin": 0.7, "chance": 0.6}
+            ] },
+            "components": {
+                "mineable": { "extractRate": 1.6, "range": 80 },
+                "signature": { "strength": 0.35 }
+            }
+        },
 
         {
             "id": "derelict.wreck",

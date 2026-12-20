@@ -38,7 +38,9 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    96;  // 96: the module bar (#619): the verb `module` (switch a slot or a weapon group, regroup a
+    97;  // 97: a field with a life carries, as the layout's `completesAt`, the moment it is born --
+         // an omen's arrival -- and a comet is in every snapshot like a satellite (#617 slice 4);
+         // 96: the module bar (#619): the verb `module` (switch a slot or a weapon group, regroup a
          // slot) and a PlayerView's `mods`, each active module's on, group, cycle and why it idles;
          // 95: a scanner line of a field carries what it is made of, its richness and its stage
          // (#617 slice 3);
@@ -600,6 +602,12 @@ struct EntitySnapshot
     // yet), "fresh", "mature" or "scattered"; empty for a belt. Read by CompleteFromLayout off
     // the archetype the layout names, so it is not on the wire.
     std::string phase{};
+    // What a pilot calls that stretch ("tail streaming"), the phase's word when the archetype
+    // has none of its own; filled in the same way (#617 slice 4).
+    std::string stage{};
+    // Seconds until a field that is still an omen arrives, as of the snapshot; 0 -- not one. From
+    // the layout's `completesAt`, the instant it is born (#617 slice 4).
+    double arrivesIn = 0.0;
     // Another pilot under the law (#431 slice 10): flagged a criminal -- anyone may shoot them
     // without a crime -- and their security status, -10..+10.
     bool  criminal = false;
@@ -679,7 +687,7 @@ struct SignatureView
     // (before the rest, as a signature's type is); then how far along it is, and how rich -- a
     // word, never the number.
     std::string matter{};    // "Iron"
-    std::string phase{};     // resolved: "arriving", "fresh", "mature", "scattered"
+    std::string phase{};     // resolved: the stage's word: "fresh", "tail streaming"...
     std::string richness{};  // resolved: "thin", "fair", "rich"...
 };
 // The ship's scanner (#346): a pass under way until `until` (world time; 0 -- none), and the

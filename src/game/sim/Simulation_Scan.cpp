@@ -50,7 +50,8 @@ void DescribeFind(const AsteroidField& f, bool resolved, Proto::SignatureView& g
     // What it is: an event's field by its name ("debris"); a belt keeps its archetype's.
     if (f.GetArchetype() != nullptr && !f.GetArchetype()->phase.empty())
     {
-        g.phase = f.GetArchetype()->phase;
+        g.phase =
+            f.GetArchetype()->stage.empty() ? f.GetArchetype()->phase : f.GetArchetype()->stage;
         g.kind = f.GetName();
         for (char& c : g.kind)
             c = (char)std::tolower((unsigned char)c);

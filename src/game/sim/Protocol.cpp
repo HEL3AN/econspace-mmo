@@ -3732,7 +3732,12 @@ static void CompleteHolds(EntitySnapshot& e, const EntityLayout& l, const Snapsh
     if (l.kind == EntityKind::Field)
     {
         if (const Archetype* a = Archetypes::Find(l.archetype))
+        {
             e.phase = a->phase;
+            e.stage = a->stage.empty() ? a->phase : a->stage;
+            if (a->phase == "arriving" && l.completesAt > s.time)
+                e.arrivesIn = l.completesAt - s.time;
+        }
         for (const Snapshot::BeltOre& b : s.belts)
             if (b.id == l.id)
             {

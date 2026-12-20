@@ -813,6 +813,12 @@ void Simulation::MaterializeSystem(const WorldLoader::SystemInfo& info,
                 e->SetId(NextAgentId());
         KeyWorldObjects(st);
         ReplayChanges(st);
+        // A comet that crossed the system while the server was away has gone on (#617 slice 4):
+        // what is on a track is where the clock has it, before anyone looks. (The bodies that
+        // orbit stay where the loader put them until the first pass, as ever.)
+        for (auto& e : st.entities)
+            if (e->GetTrack())
+                e->SetPosition(Orbits::TrackPosition(*e->GetTrack(), time_));
         st.profile = ProfileOf(st);
         // Whatever structures the data wrote or the save brought back, on the clock
         // StepStructures reads (#295).
@@ -852,7 +858,11 @@ nlohmann::json StateOf(const Entity& e)
         if (f.HasLife())
         {
             if (f.Taken() > 0.0)
+            {
                 s["taken"] = std::round(f.Taken() * 100.0) / 100.0;
+                if (f.Periodic())
+                    s["takenCycle"] = f.TakenCycle();  // of which puff (#617 slice 4)
+            }
         }
         else if (f.GetOre() < f.GetOreMax() - 0.005)
             s["ore"] = std::round(f.GetOre() * 100.0) / 100.0;
@@ -932,6 +942,7 @@ void ApplyState(Entity& e, const nlohmann::json& s, double now)
     {
         AsteroidField& f = static_cast<AsteroidField&>(e);
         f.SetTaken(s["taken"].get<double>());
+        f.SetTakenCycle(s.value("takenCycle", -1LL));
         f.Age(now);
     }
     if (e.GetKind() == EntityKind::Structure)

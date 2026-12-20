@@ -33,6 +33,45 @@
                 "signature": { "fresh": "field.fragments.fresh.small", "mature": "field.fragments.mature.small", "scattered": "field.fragments.scattered.small" }
             },
             "line": "Two rocks of a belt in {system} have met; bright fragments are drifting off it."
+        },
+        {
+            "id": "comet",
+            "name": "Comet",
+            "weight": 3,
+            "needs": "star",
+            "ores": { "Ice": 1 },
+            "share": [0.4, 0.8],
+            "hours": [6, 12],
+            "size": [700, 1100],
+            "track": { "perihelion": [0.15, 0.35], "reach": 0.9 },
+            "curve": { "bloomEnd": 0.08, "bloomFrom": 0.5, "richEnd": 0.22, "thinEnd": 0.6, "thinTo": 0.1 },
+            "field": "Comet",
+            "title": "{system} comet {letter}",
+            "omen": { "minutes": 30 },
+            "archetypes": {
+                "public": { "arriving": "field.comet.incoming", "fresh": "field.comet.fresh", "mature": "field.comet.mature", "scattered": "field.comet.scattered" },
+                "signature": { "arriving": "field.comet.incoming.small", "fresh": "field.comet.fresh.small", "mature": "field.comet.mature.small", "scattered": "field.comet.scattered.small" }
+            },
+            "line": "A comet has fallen past the star of {system}; its tail is streaming and ice is coming off it as it crosses the system."
+        },
+        {
+            "id": "vent",
+            "name": "Vent",
+            "weight": 0.5,
+            "needs": "ice",
+            "ores": { "Ice": 1 },
+            "share": [0.3, 0.6],
+            "hours": [48, 96],
+            "size": [500, 800],
+            "orbit": { "radius": 1.25, "speed": 0 },
+            "curve": { "bloomEnd": 0.1, "bloomFrom": 0.2, "richEnd": 0.45, "thinEnd": 0.8, "thinTo": 0.1, "periodHours": 3 },
+            "field": "Ice Vent",
+            "title": "{planet} vent",
+            "archetypes": {
+                "public": { "fresh": "field.vent" },
+                "signature": { "fresh": "field.vent.small" }
+            },
+            "line": "The ice of {planet} in {system} has cracked open: a vent is throwing ice into space, in puffs every few hours."
         }
     ]
 }

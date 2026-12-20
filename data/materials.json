@@ -17,6 +17,25 @@
             }
         },
         {
+            "id": "ice",
+            "shader": "frost",
+            "fallback": "hull",
+            "bindings": {
+                "centre": "item.screenPos",
+                "radius": "item.screenSize",
+                "axis": "item.axis",
+                "lightDir": "light.dir",
+                "lightTint": "light.tint",
+                "lightSurface": "light.surface",
+                "lightAmount": "light.strength",
+                "ambient": "light.ambient",
+                "time": "clock.time",
+                "whiten": 0.3,
+                "frost": [0.85, 0.93, 1.0],
+                "shine": 1.0
+            }
+        },
+        {
             "id": "plating",
             "shader": "built",
             "fallback": "hull",

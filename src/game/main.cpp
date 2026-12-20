@@ -35,6 +35,7 @@ static int Usage(const char* exe)
                  "      --map      start with the galaxy map open (G/Esc closes it)\n"
                  "      --select   select the nearest thing shortly after joining\n"
                  "      --menu     ...and open its right-click menu\n"
+                 "      --mine-field F  select the nearest living field, follow it and mine it\n"
                  "      --select-ship, --lock F, --unlock F, --fire F\n"
                  "                 the nearest ship selected; L, Shift+L and F on frame F\n"
                  "      --dock     fly to the nearest station and dock, shortly after joining\n"
@@ -135,9 +136,10 @@ int main(int argc, char** argv)
         std::string text;
         int         frame;
     };
-    std::vector<Say> says;                         // --say TEXT FRAME (#347)
-    std::vector<int> scans;                        // --scan FRAME (#346)
-    std::vector<int> locksAt, unlocksAt, firesAt;  // --lock, --unlock, --fire FRAME (#619)
+    std::vector<Say> says;                          // --say TEXT FRAME (#347)
+    std::vector<int> scans;                         // --scan FRAME (#346)
+    std::vector<int> mineFieldsAt, selectFieldsAt;  // --mine-field FRAME (#617)
+    std::vector<int> locksAt, unlocksAt, firesAt;   // --lock, --unlock, --fire FRAME (#619)
     struct DragArg
     {
         Vector2 from, to;
@@ -238,6 +240,10 @@ int main(int argc, char** argv)
             unlocksAt.push_back(std::atoi(argv[++i]));
         else if (std::strcmp(argv[i], "--fire") == 0 && i + 1 < argc)
             firesAt.push_back(std::atoi(argv[++i]));
+        else if (std::strcmp(argv[i], "--select-field") == 0 && i + 1 < argc)
+            selectFieldsAt.push_back(std::atoi(argv[++i]));
+        else if (std::strcmp(argv[i], "--mine-field") == 0 && i + 1 < argc)
+            mineFieldsAt.push_back(std::atoi(argv[++i]));
         else if (std::strcmp(argv[i], "--say") == 0 && i + 2 < argc)
         {
             says.push_back({ argv[i + 1], std::atoi(argv[i + 2]) });
@@ -344,6 +350,10 @@ int main(int argc, char** argv)
             game.AddScriptedUnlock(f);
         for (int f : firesAt)
             game.AddScriptedFire(f);
+        for (int f : mineFieldsAt)
+            game.AddScriptedMineField(f);
+        for (int f : selectFieldsAt)
+            game.AddScriptedSelectField(f);
         if (fit)
             game.StartOnFit();
         if (!market.empty())

@@ -1855,16 +1855,32 @@ static void AdminCommand(Simulation& sim, Host::AccessList& access, const std::s
         // the kinds.
         std::string kind, where;
         double      lead = -1.0;  // seconds of omen; the kind's own if not said
+        double      hours = 0.0;  // how long it lasts; the kind's own if not said
         in >> kind >> where >> lead;
+        const bool leadGiven = !in.fail();
+        if (leadGiven && !(in >> hours))
+            hours = 0.0;
+        Vector2 aim = { 0.0f, 0.0f };
+        bool    aimed = false;
         for (const auto& kv : sim.Sessions())  // a pilot's name: where they are
             if (!where.empty() && kv.second.accountName == where)
+            {
                 where = kv.second.systemId;
+                if (kv.second.ship)  // a comet, then, is made to pass that pilot
+                {
+                    const float h = kv.second.ship->GetHeading();
+                    aim = { kv.second.ship->GetPosition().x + std::cos(h) * 1500.0f,
+                            kv.second.ship->GetPosition().y + std::sin(h) * 1500.0f };
+                    aimed = true;
+                }
+            }
         Simulation::FieldBirth b;
         std::string            why;
-        if (!sim.BirthFieldNow(kind, where, b, why, in.fail() ? -1.0 : lead))
-            Log::Printf(
-                "No event: %s. Usage: event <kind> <system | pilot> [omen seconds], kinds:%s\n",
-                why.c_str(), FieldEvents::Names().c_str());
+        if (!sim.BirthFieldNow(kind, where, b, why, leadGiven ? lead : -1.0, hours,
+                               aimed ? &aim : nullptr))
+            Log::Printf("No event: %s. Usage: event <kind> <system | pilot> [omen seconds "
+                        "[hours]], kinds:%s\n",
+                        why.c_str(), FieldEvents::Names().c_str());
         else
         {
             // Where it stands, so a pilot can be sent to watch (the omen is on its way there).
@@ -2016,22 +2032,23 @@ static void AdminCommand(Simulation& sim, Host::AccessList& access, const std::s
         }
     }
     else
-        Log::Printf("Commands: who | status | kick <name> [reason] | save | backup (save, then "
-                    "copy the world to backups/) | shutdown [seconds | cancel] | "
-                    "tide | open [region] (a mouth now, from the region named or the one "
-                    "nearest to breaking) | hole <system> [<to>] (a roaming hole now) | holes | "
-                    "field <system | pilot> <ore> <amount> <hours> [size] (a field with a life) | "
-                    "event <kind> <system | pilot> [omen seconds] (one of the world's own events, "
-                    "its omen first) | "
-                    "drift <region> (into the archive now) | pause | resume "
-                    "(growth) | destroy <name> (their ship is lost) | allow <name> | deny <name> | "
-                    "ban <name> [reason] | unban <name> | "
-                    "rename <system> <name | -> (a system's name, or `-` to clear it) | "
-                    "access (who may come in) | reload (allowlist.txt, bans.txt and "
-                    "names_blocked.txt) | "
-                    "say <text> (to everyone online) | mute <name> [minutes] | unmute <name>. "
-                    "With the "
-                    "server stopped: econserver regenerate <region>.\n");
+        Log::Printf(
+            "Commands: who | status | kick <name> [reason] | save | backup (save, then "
+            "copy the world to backups/) | shutdown [seconds | cancel] | "
+            "tide | open [region] (a mouth now, from the region named or the one "
+            "nearest to breaking) | hole <system> [<to>] (a roaming hole now) | holes | "
+            "field <system | pilot> <ore> <amount> <hours> [size] (a field with a life) | "
+            "event <kind> <system | pilot> [omen seconds [hours]] (one of the world's own events, "
+            "its omen first) | "
+            "drift <region> (into the archive now) | pause | resume "
+            "(growth) | destroy <name> (their ship is lost) | allow <name> | deny <name> | "
+            "ban <name> [reason] | unban <name> | "
+            "rename <system> <name | -> (a system's name, or `-` to clear it) | "
+            "access (who may come in) | reload (allowlist.txt, bans.txt and "
+            "names_blocked.txt) | "
+            "say <text> (to everyone online) | mute <name> [minutes] | unmute <name>. "
+            "With the "
+            "server stopped: econserver regenerate <region>.\n");
 }
 
 // raylib's own warnings (a region that could not be sealed, a pin not applied) into the

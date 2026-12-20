@@ -25,6 +25,13 @@ Vector2 SatellitePosition(const Orbit& o, Vector2 planet, double time)
     return { planet.x + cosf((float)a) * r, planet.y + sinf((float)a) * r };
 }
 
+Vector2 TrackPosition(const Track& t, double time)
+{
+    const double dt = time - t.at;
+    return { (float)((double)t.from.x + (double)t.vel.x * dt),
+             (float)((double)t.from.y + (double)t.vel.y * dt) };
+}
+
 void Place(std::vector<std::unique_ptr<Entity>>& entities, double time)
 {
     std::vector<const Planet*> planets;
@@ -40,6 +47,8 @@ void Place(std::vector<std::unique_ptr<Entity>>& entities, double time)
         const std::optional<Orbit>& o = e->GetOrbit();
         if (o && o->planet >= 0 && o->planet < (int)planets.size())
             e->SetPosition(SatellitePosition(*o, planets[o->planet]->GetPosition(), time));
+        else if (const std::optional<Track>& tr = e->GetTrack())
+            e->SetPosition(TrackPosition(*tr, time));
     }
 }
 }  // namespace Orbits

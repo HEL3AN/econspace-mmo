@@ -49,10 +49,30 @@ void AsteroidField::SetLife(double bornAt, double life, const FieldCurve& curve)
         oreRemaining_ = 0.0;
 }
 
+long long AsteroidField::CycleAt(double now) const
+{
+    return Periodic() && now >= bornAt_ ? (long long)std::floor((now - bornAt_) / curve_.period)
+                                        : 0;
+}
+
+double AsteroidField::TakenAt(double now) const
+{
+    return !Periodic() || takenCycle_ == CycleAt(now) ? taken_ : 0.0;
+}
+
 double AsteroidField::CapAt(double now) const
 {
     if (life_ <= 0.0)
         return (double)oreMax_;
+    if (Periodic())
+    {
+        // Each cycle is the whole curve over `period`; before the field began and after it
+        // ended there is none.
+        if (now < bornAt_ || now >= bornAt_ + life_)
+            return 0.0;
+        const double into = now - bornAt_ - (double)CycleAt(now) * curve_.period;
+        return (double)oreMax_ * curve_.Cap(into / curve_.period);
+    }
     return (double)oreMax_ * curve_.Cap((now - bornAt_) / life_);
 }
 
@@ -71,13 +91,18 @@ double AsteroidField::OreAt(double now) const
 {
     if (life_ <= 0.0)
         return oreRemaining_;
-    return std::max(0.0, CapAt(now) - taken_);
+    return std::max(0.0, CapAt(now) - TakenAt(now));
 }
 
 double AsteroidField::Age(double now)
 {
     if (life_ <= 0.0)
         return 0.0;
+    if (Periodic() && takenCycle_ != CycleAt(now))
+    {
+        taken_ = 0.0;  // a new puff: what was taken of the last is no concern of this one
+        takenCycle_ = CycleAt(now);
+    }
     const double ore = OreAt(now);
     const double lost = std::max(0.0, oreRemaining_ - ore);
     oreRemaining_ = ore;

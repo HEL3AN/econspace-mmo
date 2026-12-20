@@ -426,9 +426,30 @@ Each slice is playable alone and ends with a bench or a screenshot, not a belief
    scanner showing the matter, the overview and sensor lines, econagent `observe`. *Proves:*
    gallery cards for the debris and fragments, a screenshot of the moment, a pilot who enters
    during the omen sees it in progress.
-4. **Ice and comets.** `Comet pass` with a moving trail (position `f(time)`), the `ice`
-   material, sublimation's faster curve, `Vent` as the steady source. *Proves:* a field that
-   moves through a system and leaves, with no per-tick integration.
+4. **Ice and comets** (built; looks in `data/archetypes.json` `field.comet.*` and `field.vent*`,
+   kinds `comet` and `vent` in `data/events.json`, the `ice` material in `data/materials.json`
+   with `shaders/materials/frost.fs`). A comet is the same static, now on a `Track`
+   (`entities/Entity.h`): a straight line, `from + vel * (now - at)`, put by `Orbits::Place` like a
+   satellite, never integrated, and carried to the client by the snapshot as a satellite is (no new
+   message). It enters at `track.reach` of the system's radius when its omen begins (30 minutes
+   before the moment) and leaves at the same distance when its life ends, closest to the star at the
+   middle, at the speed that makes it last exactly that long (about 50 u/s for nine hours). Its
+   tail points away from the nearest star: an archetype's `facing: "star"`, turned on the client
+   by the stars it already has. A comet's ore follows its *own* curve (`curve` in the kind,
+   saved with the field): full for less of its life and gone sooner than rock, which is sublimation.
+   A vent (`needs: "ice"`) is a satellite on an ice planet's limb that lives two to four days and
+   puffs every `curve.periodHours`: the curve is run again each cycle (`FieldCurve::period`), what
+   was taken of the last puff is forgotten (`takenCycle`), its look is one all through. Its ore is
+   paid from the bank *once*, for every puff it will give. A field is named after its cause and
+   place by the kind's `title` (`FieldEvents::TitleOf`: "Helios comet B"), and an omen says when it
+   arrives ("arrives in 4 min": the layout's `completesAt` for a field is when it is born) in the
+   overview, the target card and `observe`. An archetype's `stage` is the word a pilot reads for
+   its phase ("tail streaming"). *Calls where this was silent:* no bend round the star (a straight
+   line is f(time) with no integration and reads the same at the scale a pilot sees); a comet's ice
+   is the `Ice` good that already exists, so no new goods; a vent is an event of days, not
+   permanent, so the bank and the cap on live fields still bound it; the console's
+   `event <kind> <where> [omen seconds [hours]]` can shorten both. *Proves:* a field that moves
+   through a system and leaves, with no per-tick integration.
 5. **Gas.** New gas goods and recipes, the `siphon` module and stat, the `field.gas` archetype
    with the `gas` material, the density gradient, the `Flare` kind that ties a star's visible
    flare to a nebula's cloud; `OreModel` learns the gas goods; Fit tab and `preview_fit` show

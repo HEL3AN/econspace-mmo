@@ -454,6 +454,12 @@ that speaks it), the client **`econspace`**, the server **`econserver`**, the MC
   `scattered`: a `phase` the archetype carries, named per kind in `events.json`) through
   `MarkStaticChanged`. Nothing about the look is on the wire; the client reads the phase off the
   archetype. The news and journal line are told at the moment, not at the omen.
+- **A comet is a field on a track, and a track is a line the clock decides** (#617 slice 4).
+  `Entity::GetTrack()` is `from + vel * (now - at)`; `Orbits::Place` puts it, the snapshot carries
+  it as it carries a satellite, and nothing is integrated. A field's name comes from the kind's
+  `title` through `FieldEvents::TitleOf` and an omen's arrival time from the layout's
+  `completesAt`; a vent runs its curve in cycles (`FieldCurve::period`), `taken` being of one
+  cycle (`takenCycle`).
 - **Anything that moves is `f(time, seed)`** (#136), never integrated per frame. A part
   whose angle accumulated would drift between clients and two players would see the same
   station turned differently; as written nothing about motion crosses the wire. The turn is

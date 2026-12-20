@@ -1,4 +1,5 @@
 #include "sim/Observation.h"
+#include "sim/Overview.h"
 
 #include "core/Archetype.h"
 #include "core/Fitting.h"
@@ -180,9 +181,12 @@ std::string Line(const Seen& s, const Proto::PlayerView& p,
         // A field the world's events made (#617): where it is in its life. An omen has nothing
         // to mine yet; it is a body falling in, and the moment comes when it arrives.
         if (e.phase == "arriving")
-            extra += "  incoming: nothing to mine until it arrives";
+            extra += e.arrivesIn > 0.0
+                         ? "  incoming: arrives in " + Overview::ArrivesIn(e.arrivesIn) +
+                               ", nothing to mine until then"
+                         : std::string("  incoming: nothing to mine until it arrives");
         else if (!e.phase.empty())
-            extra += "  " + e.phase;
+            extra += "  " + (e.stage.empty() ? e.phase : e.stage);
         if (e.oreMax > 0 &&
             e.phase != "arriving")  // what is left of it (#348), and of what it can hold now (#617)
             extra += e.oreCap >= 0 && e.oreCap < e.oreMax

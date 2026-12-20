@@ -1,5 +1,9 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
 #include "sim/Protocol.h"
 #include <functional>
 #include <string>
@@ -32,6 +36,21 @@ enum class Sort
     Name,
     Kind
 };
+
+// How long until a field that is still an omen arrives, in words ("4 min", "45 s", "1 h 10 min"):
+// what the overview, the target card and the agent's `observe` all say of it (#617 slice 4).
+inline std::string ArrivesIn(double seconds)
+{
+    const int s = std::max(1, (int)std::ceil(seconds));
+    char      buf[48];
+    if (s < 90)
+        snprintf(buf, sizeof(buf), "%d s", s);
+    else if (s < 3600)
+        snprintf(buf, sizeof(buf), "%d min", (s + 30) / 60);
+    else
+        snprintf(buf, sizeof(buf), "%d h %02d min", s / 3600, (s / 60) % 60);
+    return buf;
+}
 
 const char*                Label(Filter f);
 const std::vector<Filter>& AllFilters();
