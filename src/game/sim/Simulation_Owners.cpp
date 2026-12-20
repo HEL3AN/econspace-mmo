@@ -205,13 +205,11 @@ Corps::Outcome Simulation::TransferStructure(const std::string& account, const s
     if (to == from)
         return Refuse(name + " is " + OwnerName(to) + "'s already");
 
-    // The new party asks the holder's leave again: a structure is not a way past a refusal.
-    const std::string holder = LicenceHolder(*st);
-    const std::string party = StructureParty(to);
-    std::string       why;
-    if (!holder.empty() && !OwnSpace(party, holder) && !Admits(*st, holder, party, why))
-        return Refuse(HolderName(holder) + " would not license " + OwnerName(to) + " in " +
-                      SystemName(st->id) + ": " + why);
+    // What a sale asks: not under siege or attack, not still going up, the new owner under the
+    // cap on structures and licensed by the holder (the same rules, one function).
+    const std::string problem = StructureSaleProblem(*st, *t, to);
+    if (!problem.empty())
+        return Refuse(problem);
 
     HandOver(*st, *t, to);
     const std::string where = name + " in " + SystemName(st->id);

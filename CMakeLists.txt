@@ -661,6 +661,7 @@ add_executable(tests
     tests/paint_tests.cpp          # a pilot's own paint on a livery, within limits (#552)
     tests/berth_tests.cpp          # ships have places and holds of their own (#472)
     tests/assets_tests.cpp         # the assets view, place by place (#472)
+    tests/authority_tests.cpp      # the server decides: division rights, trade sums, job goods, hidden caches
     tests/exchange_tests.cpp       # direct trade between pilots, and charts as copies (#473)
     tests/chart_sales_tests.cpp    # charts sold to factions, priced by what they lack (#431 slice 16)
     tests/finds_tests.cpp          # rich belts and other hidden finds (#346)

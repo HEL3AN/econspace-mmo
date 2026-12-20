@@ -41,7 +41,7 @@ TEST_CASE("MissionList: active missions say how far along they are and where the
     snap.player.cargoByType[0] = 7;
 
     Proto::MissionView bounty = Job(MissionType::Bounty, 10, 0, 5, 2);
-    Proto::MissionView mining = Job(MissionType::Mining, 10, 0, 20);
+    Proto::MissionView mining = Job(MissionType::Mining, 10, 0, 20, 7);
     mining.resource = 0;  // the first good
     Proto::MissionView delivery = Job(MissionType::Delivery, 10, 99);
     Proto::MissionView done = Job(MissionType::Bounty, 10, 0, 3, 3);
@@ -64,7 +64,7 @@ TEST_CASE("MissionList: active missions say how far along they are and where the
     CHECK(rows[0].handInHere);
     CHECK_FALSE(rows[0].needs.empty());
 
-    // Mining counts what the hold carries.
+    // Mining counts the ore mined since the job was taken (the server keeps the count).
     CHECK(rows[1].status == "7 / 20");
 
     // A delivery ends at its destination, which is in another system: nothing to fly to here.

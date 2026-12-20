@@ -57,7 +57,8 @@ std::string Summary(const Obs::View& view, const Proto::MissionView& m)
         case MissionType::Delivery:
         {
             const std::string to = NameHere(view, m.destStationId);
-            return m.title + " to " + (to.empty() ? std::string("another system") : to);
+            return m.title + (m.targetCount > 0 ? ": " + what : std::string()) + " to " +
+                   (to.empty() ? std::string("another system") : to);
         }
         case MissionType::Supply:
         case MissionType::Contract: return m.title + ": " + what + in;
@@ -170,9 +171,8 @@ std::vector<Row> Build(const Obs::View& view, Board board)
         {
             case MissionType::Bounty: done = m.progress; break;
             case MissionType::Mining:
-                // What the hold carries is the progress: the ore is handed over at the end.
-                if (m.resource >= 0 && m.resource < (int)snap.player.cargoByType.size())
-                    done = snap.player.cargoByType[m.resource];
+                // The ore mined since the job was taken (the server counts it).
+                done = m.progress;
                 break;
             case MissionType::Delivery: break;
             case MissionType::Supply:
@@ -204,7 +204,9 @@ std::vector<Row> Build(const Obs::View& view, Board board)
             r.status = Count(done, m.targetCount);
         }
         else if ((MissionType)m.type == MissionType::Delivery)
-            r.status = "deliver";
+            r.status = m.targetCount > 0 ? "carry " + std::to_string(m.targetCount) + " " +
+                                               ResourceName(ResourceType::FromIndex(m.resource))
+                                         : std::string("deliver");
         if (r.ready)
             r.status = "ready";
         rows.push_back(std::move(r));

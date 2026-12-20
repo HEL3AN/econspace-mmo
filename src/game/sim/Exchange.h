@@ -49,6 +49,9 @@ struct Bundle
 
 // The most lines one bundle may carry on the wire, and the most a direct trade holds.
 inline constexpr size_t MAX_LINES = 32;
+// Units of one good on a line (and of one good in a whole trade): a sum of lines stays far from
+// what an int holds, and nothing a hold carries is anywhere near it.
+inline constexpr int MAX_UNITS = 1000000;
 // Credits a bundle may name: a double holds whole credits exactly to here.
 inline constexpr long long MAX_CREDITS = 1000000000000LL;
 

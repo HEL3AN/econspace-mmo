@@ -290,6 +290,15 @@ std::string Simulation::StructureSaleProblem(const SystemState& st, const Struct
         return t.GetName() + " is under attack: it cannot change hands until the shooting stops";
     if (!to.empty())
     {
+        // The new owner's count of structures is capped as a builder's is (#468): a structure
+        // handed over or sold is not a way past it.
+        std::string        corpId;
+        const Corps::Corp* corp = Corps::CorpOwner(to, corpId) ? corps_.Find(corpId) : nullptr;
+        const int          cap = Blueprints::PerAccount();
+        const int          most = corp != nullptr ? cap * (int)corp->members.size() : cap;
+        if (cap > 0 && StructuresOwnedBy(to) >= most)
+            return OwnerName(to) + " already has " + std::to_string(most) +
+                   " structures standing: no more may be taken over";
         // The new party asks the holder's leave again: a sale is not a way past a refusal.
         const std::string holder = LicenceHolder(st);
         const std::string party = StructureParty(to);

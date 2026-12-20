@@ -196,7 +196,8 @@ Reserved ReservedFor(const Proto::Snapshot& snap)
     for (const Proto::MissionView& m : snap.missionActive)
     {
         const MissionType t = (MissionType)m.type;
-        if (t != MissionType::Mining && t != MissionType::Supply && t != MissionType::Contract)
+        if (t != MissionType::Mining && t != MissionType::Supply && t != MissionType::Contract &&
+            t != MissionType::Delivery)
             continue;
         if (m.resource < 0 || m.resource >= n || m.targetCount <= 0)
             continue;

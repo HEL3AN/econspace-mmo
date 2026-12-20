@@ -405,6 +405,13 @@ std::string MissionLine(const Obs::View& view, size_t index, const Proto::Missio
     out += Fmt("       reward %.0f cr, %s standing %+.1f; hand in at %s\n", m.rewardMoney,
                FactionName(m.faction).c_str(), m.rewardRep,
                StationName(view, HandInStation(m)).c_str());
+    if ((MissionType)m.type == MissionType::Delivery && m.targetCount > 0)
+        out += Fmt("       you will carry %d %s (loaded into your hold when you take it; it "
+                   "cannot be sold or moved, and the job fails if it is gone)\n",
+                   m.targetCount, ResourceName(ResourceType::FromIndex(m.resource)).c_str());
+    if ((MissionType)m.type == MissionType::Mining)
+        out += Fmt("       mined %d / %d (only ore mined after you take the job counts)\n",
+                   m.progress, m.targetCount);
     if (m.marketValue > 0.0)
         out += Fmt("       market value %.0f cr (what the goods sell for there); reward %.0f cr\n",
                    m.marketValue, m.rewardMoney);
@@ -887,12 +894,29 @@ std::string MissionNeeds(const View& view, const Proto::MissionView& m)
             int held = 0;
             if (p != nullptr && m.resource >= 0 && m.resource < (int)p->cargoByType.size())
                 held = p->cargoByType[m.resource];
+            // Only ore mined since the job was taken counts (`progress`).
+            if (m.progress < m.targetCount)
+                return Fmt("mine %d more %s (mined %d of %d since you took it)",
+                           m.targetCount - m.progress,
+                           ResourceName(ResourceType::FromIndex(m.resource)).c_str(), m.progress,
+                           m.targetCount);
             if (held < m.targetCount)
                 return Fmt("carry %d %s (the hold has %d)", m.targetCount,
                            ResourceName(ResourceType::FromIndex(m.resource)).c_str(), held);
             break;
         }
-        case MissionType::Delivery: break;
+        case MissionType::Delivery:
+        {
+            int held = 0;
+            if (p != nullptr && m.resource >= 0 && m.resource < (int)p->cargoByType.size())
+                held = p->cargoByType[m.resource];
+            if (held < m.targetCount)
+                return Fmt("the %d %s you carry for it are not in the hold (it fails when you "
+                           "dock without them)",
+                           m.targetCount,
+                           ResourceName(ResourceType::FromIndex(m.resource)).c_str());
+            break;
+        }
         case MissionType::Supply:
         {
             int held = 0;
@@ -1910,6 +1934,9 @@ std::string Describe(const View& view, Detail detail)
             out += Fmt("  [%d] %s  %.0f cr", m.offerId, m.title.c_str(), m.rewardMoney);
             if (m.marketValue > 0.0)
                 out += Fmt(" (goods sell for %.0f cr)", m.marketValue);
+            if ((MissionType)m.type == MissionType::Delivery && m.targetCount > 0)
+                out += Fmt(" (you carry %d %s)", m.targetCount,
+                           ResourceName(ResourceType::FromIndex(m.resource)).c_str());
             out += "\n";
         }
     }
@@ -1922,8 +1949,13 @@ std::string Describe(const View& view, Detail detail)
         {
             const Proto::MissionView& m = snap.missionActive[i];
             const std::string         convoy = ConvoyStatus(m, "->");
-            out += Fmt("  [%d] %s  %d/%d%s%s%s\n", (int)i, m.title.c_str(), m.progress,
-                       m.targetCount, m.completable ? "  READY TO HAND IN" : "",
+            const bool                parcel = (MissionType)m.type == MissionType::Delivery;
+            out += Fmt("  [%d] %s  %s%s%s%s\n", (int)i, m.title.c_str(),
+                       parcel ? Fmt("carrying %d %s", m.targetCount,
+                                    ResourceName(ResourceType::FromIndex(m.resource)).c_str())
+                                    .c_str()
+                              : Fmt("%d/%d", m.progress, m.targetCount).c_str(),
+                       m.completable ? "  READY TO HAND IN" : "",
                        convoy.empty() ? "" : ("  convoy " + convoy).c_str(),
                        m.haulerId != 0 ? Fmt(" (hauler #%d)", m.haulerId).c_str() : "");
         }

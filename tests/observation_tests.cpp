@@ -300,7 +300,7 @@ TEST_CASE("the mission list numbers what accept and complete take, and says what
     Docked d;
     d.s.missionOffers.push_back(Job(MissionType::Delivery, 3, 44, 0, 0));
     d.s.missionActive.push_back(Job(MissionType::Bounty, 3, 0, 3, 1));
-    Proto::MissionView mining = Job(MissionType::Mining, 3, 0, 20, 0);
+    Proto::MissionView mining = Job(MissionType::Mining, 3, 0, 20, 20);
     mining.resource = 0;
     d.s.player.cargoByType[0] = 5;
     d.s.missionActive.push_back(mining);
@@ -320,6 +320,9 @@ TEST_CASE("the mission list numbers what accept and complete take, and says what
     CHECK(Has(out, "READY TO HAND IN"));
 
     CHECK(Obs::MissionNeeds(d.v, ready).empty());
+    // Ore bought or carried in does not count: only what was mined since the job was taken.
+    mining.progress = 6;
+    CHECK(Has(Obs::MissionNeeds(d.v, mining), "mine 14 more"));
 }
 
 TEST_CASE("outside a station there is no board, but the missions taken are still listed (#109)")
