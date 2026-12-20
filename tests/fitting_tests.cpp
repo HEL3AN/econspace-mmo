@@ -17,6 +17,7 @@
 #include "core/Fitting.h"
 #include "core/ShipDesign.h"
 #include "entities/Derelict.h"
+#include "entities/NpcShip.h"
 #include "entities/Ship.h"
 #include "entities/ShipType.h"
 #include "entities/Station.h"
@@ -141,6 +142,27 @@ TEST_CASE("a design definition goes over the wire and comes back the same design
         CHECK(stats.miningRate < GetShipCatalog()[0].stats.miningRate);  // no tractor
         CHECK(HullOf(d.id) == 0);
     }
+}
+
+TEST_CASE("an NPC flying a derived design has the archetype of its look")
+{
+    Fixture       f;
+    Ships::Design d = ArmedScout();
+    d.id = Ships::ContentId(d);
+    std::string why;
+    REQUIRE_MESSAGE(Archetypes::AddDesign(d, why), why);
+    const Archetype* look = Archetypes::ForDesign(d.id);
+    REQUIRE(look != nullptr);
+
+    // The look's id is `base@design`: it must resolve like any archetype's.
+    CHECK(Archetypes::Find(look->id) == look);
+
+    REQUIRE(Factions::Count() > 0);
+    FactionId pirates = *Factions::All().begin();
+    NpcShip   npc(Vector2{ 0.0f, 0.0f }, pirates, NpcRole::Pirate, {}, d.id);
+    REQUIRE(npc.GetArchetype() != nullptr);
+    CHECK(npc.GetArchetype() == look);
+    CHECK(npc.GetArchetype()->design == d.id);
 }
 
 TEST_CASE("the store files a design once, under its hash, and keeps it while it is named")

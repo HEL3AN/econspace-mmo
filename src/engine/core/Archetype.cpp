@@ -697,6 +697,15 @@ const Archetype* Find(const std::string& id)
     for (const Archetype& a : Current().archetypes)
         if (a.id == id)
             return &a;
+    // A look drawn for a derived design is `<base id>@<design id>` (AddDrawn): it resolves
+    // like any archetype, or an entity given its id would have none.
+    const size_t at = id.find('@');
+    if (at != std::string::npos)
+    {
+        auto it = Current().added.find(id.substr(at + 1));
+        if (it != Current().added.end() && it->second->look.id == id)
+            return &it->second->look;
+    }
     return nullptr;
 }
 
