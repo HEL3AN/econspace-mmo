@@ -278,6 +278,9 @@ jobs:
           [ "$(sudo grep -cx ci_pilot /var/lib/econspace/world/allowlist.txt)" = 1 ]
           grep -q "MemoryMax=1G" /etc/systemd/system/econserver.service.d/limits.conf
           ls -d /opt/econspace.before-*
+          # The hardened unit still serves its console, and how exposed it is, by systemd's measure.
+          sudo -u econspace /opt/econspace/econserver admin /var/lib/econspace/world status
+          systemd-analyze security econserver --no-pager | tail -1
           sudo systemctl stop econserver
           sudo journalctl -u econserver --no-pager | tail -20
 

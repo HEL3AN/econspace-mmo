@@ -44,5 +44,30 @@ PrivateDevices=yes
 ReadWritePaths=/var/lib/econspace
 UMask=0077
 
+# It reads strangers' bytes, so if that ever goes wrong the process should be able to do as
+# little as possible: no capabilities, IP sockets and a local one only, no kernel knobs, no
+# other users' processes, no new namespaces, no writable-and-executable memory, and only the
+# system calls an ordinary service makes. A machine that also keeps other services (and
+# their secrets) is why this matters; `systemd-analyze security econserver` scores it.
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+DevicePolicy=closed
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
 [Install]
 WantedBy=multi-user.target
