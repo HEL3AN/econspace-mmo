@@ -870,23 +870,6 @@ void Game::DrawGalaxyMap()
     // simulation of its own to ask (#3).
     std::string activeSys = snapshot_.systemId;
 
-    // How close each system's nearest neighbour is on screen. With a region beyond the
-    // wormhole (#140) the map holds twenty systems, and three lines of text under each one
-    // is a smear: a crowded system shows its details only while it is the one you are in
-    // or the one under the cursor, and the wheel brings the rest back.
-    auto nearestOnScreen = [&](const WorldLoader::SystemInfo& s)
-    {
-        float best = 1e9f;
-        for (const auto& o : systems)
-            if (&o != &s)
-            {
-                const float dx = (o.mapPos.x - s.mapPos.x) * scale;
-                const float dy = (o.mapPos.y - s.mapPos.y) * scale;
-                best = fminf(best, sqrtf(dx * dx + dy * dy));
-            }
-        return best;
-    };
-
     // Labels are placed, not just drawn (#259, #313): the system you are in and the one under
     // the cursor claim their text first, and any other label that would land on a claimed
     // one gives up its details, then its name. Spacing alone did not keep a neighbour's name
@@ -921,24 +904,6 @@ void Game::DrawGalaxyMap()
         const float   r = u(11.0f);
         claimed.push_back({ q.x - r, q.y - r, 2.0f * r, 2.0f * r });
     }
-
-    // Where every other star's name and short line will stand, so that a full block placed
-    // first does not take their place (#671).
-    struct Reserved
-    {
-        std::string id;
-        Rectangle   box;
-    };
-    std::vector<Reserved> reserved;
-    for (const auto& s : systems)
-        if (nearestOnScreen(s) >= u(45.0f))
-        {
-            const Vector2 q = toScreen(s.mapPos);
-            const float   w = (float)Ui::TextWidth(s.name.c_str(), namePx) + u(100.0f);
-            reserved.push_back({ s.id,
-                                 { q.x + u(14.0f), q.y - (float)namePx * 0.5f, w,
-                                   (float)namePx + u(2.0f) + (s.charted ? line : 0.0f) } });
-        }
 
     // What building in a system takes (#509), as its detail says it: whose leave and what it
     // costs a week; `kind` 1 for one the recipient's corporation holds, 2 for one anyone builds
@@ -976,6 +941,14 @@ void Game::DrawGalaxyMap()
         return std::string();
     };
 
+    // The hovered star's full block, drawn last next to the cursor (#671).
+    struct TipLine
+    {
+        std::string text;
+        Color       colour;
+    };
+    std::vector<TipLine> tip;
+
     // System nodes.
     for (const WorldLoader::SystemInfo* sp : order)
     {
@@ -986,13 +959,10 @@ void Game::DrawGalaxyMap()
         Vector2                        p = toScreen(s.mapPos);
         bool                           cur = (s.id == activeSys);
         const bool                     hovered = CheckCollisionPointCircle(m, p, u(12.0f));
-        const float                    room = nearestOnScreen(s);
-        // The full block is for the pilot's own system, the one under the cursor and the one
-        // the sidebar is about (#671); every other star is a name and one short line.
-        const bool full = cur || hovered || s.id == MapSelection();
-        bool       detail = full;
-        bool       named = full || room >= u(45.0f);
-        bool       showShort = false;
+        // Every star has its name and, where it fits, one short line (#671); the full block is
+        // a tooltip for the one under the cursor, and the sidebar says the rest of a selection.
+        bool named = false;
+        bool showShort = false;
         // The itinerary's marks (#432): a ring round the destination, a waypoint's number, and
         // a diamond for a favourite.
         if (s.id == navigation_.Destination())
@@ -1027,173 +997,105 @@ void Game::DrawGalaxyMap()
                 front = g.front;
                 break;
             }
-        // What the card says, measured (#649): its width was a guess from the name and the
-        // terms line, and a longer line -- the holder with its tax, what stands there, whose
-        // charts -- ran out of the card and off the panel's edge.
-        float cardW = 0.0f;
-        if (s.charted)
+        // The hovered star's block (#671): all there is to say, set out when the loop is done.
+        if (hovered)
         {
-            std::vector<std::string> said;
-            if (haveStats)
+            const Color secCol = security >= 0.7f   ? Color{ 120, 210, 130, 255 }
+                                 : security >= 0.4f ? GOLD
+                                                    : Color{ 230, 120, 60, 255 };
+            tip.push_back({ s.name + (s.designation.empty() ? "" : "  " + s.designation),
+                            cur ? Ui::ACCENT : Ui::TEXT });
+            if (!s.charted)
+                tip.push_back({ "uncharted", Ui::TEXT_DIM });
+            else
             {
-                said.push_back(TextFormat("sec %.1f  pir %d  econ %.0f%%", security, pirates,
-                                          prosperity * 100.0f));
-                said.push_back(held != nullptr
-                                   ? std::string(TextFormat(
-                                         "held by %s [%s]  tax %.1f%%", held->holderName.c_str(),
-                                         held->holderTicker.c_str(),
-                                         held->FeeOr((float)Goods::Rules().fee) * 100.0f)) +
-                                         (front ? "  front open" : "")
-                                   : FactionName(controller) + (front ? "  front open" : ""));
+                if (haveStats)
+                {
+                    tip.push_back({ TextFormat("sec %.1f  pir %d  econ %.0f%%", security, pirates,
+                                               prosperity * 100.0f),
+                                    secCol });
+                    tip.push_back(
+                        { held != nullptr
+                              ? std::string(
+                                    TextFormat("held by %s [%s]  tax %.1f%%",
+                                               held->holderName.c_str(), held->holderTicker.c_str(),
+                                               held->FeeOr((float)Goods::Rules().fee) * 100.0f)) +
+                                    (front ? "  front open" : "")
+                              : FactionName(controller) + (front ? "  front open" : ""),
+                          held != nullptr
+                              ? (held->holder == corpView_.id ? t.standing.friendly : Ui::TEXT)
+                              : FactionColor(controller) });
+                }
+                tip.push_back({ terms, termsKind == 1   ? t.standing.friendly
+                                       : termsKind == 2 ? Ui::TEXT_DIM
+                                                        : Ui::TEXT });
+                if (!fits.empty())
+                    tip.push_back({ fits.substr(2), Ui::TEXT_DIM });
+                tip.push_back({ Obs::DescribeObserved(s, snapshot_.time),
+                                s.observedLive ? Ui::TEXT : Fade(Ui::TEXT_DIM, 0.75f) });
+                std::string charts = Obs::ChartsOf(s);
+                if (s.drifted)
+                    charts += (charts.empty() ? "" : ", ") + Obs::DriftOf(s);
+                const char* whose = s.knownBy == "own"    ? "  -- your charts only"
+                                    : s.knownBy == "corp" ? "  -- your corporation's charts"
+                                                          : "";
+                if (!charts.empty())
+                    tip.push_back({ charts + whose, s.drifted ? t.colors.warn : Ui::TEXT_DIM });
+                if (cur)
+                    tip.push_back({ "you are here", Ui::ACCENT });
             }
-            said.push_back(Obs::DescribeObserved(s, snapshot_.time));
-            said.push_back(Obs::ChartsOf(s) + (s.drifted ? ", " + Obs::DriftOf(s) : std::string()) +
-                           (s.knownBy == "own"    ? "  -- your charts only"
-                            : s.knownBy == "corp" ? "  -- your corporation's charts"
-                                                  : ""));
-            for (const std::string& l : said)
-                cardW = fmaxf(cardW, (float)Ui::TextWidth(l.c_str(), notePx));
         }
-        const float gapX = u(14.0f);  // from the node to its labels
-        float       blockW = 0.0f;    // what a full block is wide, for what fits on a line
-        float       lx = p.x + gapX;  // where its labels start
-        // The name is centred on the node; line `i` of what is known sits under it.
-        float nameY = p.y - (float)namePx * 0.5f;
-        auto  lineY = [&](int i)
+        // Where its label goes (#427, #671): to the right of the node, then the left, each
+        // first with the short line and then the name alone, then above and below. The short
+        // line is dropped before the name is; a label is skipped only where nothing fits.
+        const float gapX = u(14.0f);
+        float       lx = p.x + gapX;
+        float       nameY = p.y - (float)namePx * 0.5f;
+        auto        lineY = [&](int i)
         { return (int)(nameY + (float)namePx + u(2.0f) + (float)(i - 1) * line); };
+        const std::string shortText =
+            s.charted && haveStats ? std::string(cur ? "you are here \xC2\xB7 " : "") +
+                                         TextFormat("sec %.1f \xC2\xB7 pir %d", security, pirates)
+                                   : std::string();
         {
-            // What its labels would cover: the name line, and the lines under it.
             float nameW = (float)Ui::TextWidth(s.name.c_str(), namePx);
             if (!s.designation.empty())
                 nameW += u(8.0f) + (float)Ui::TextWidth(s.designation.c_str(), notePx);
-            const float termsW = s.charted ? (float)Ui::TextWidth(terms.c_str(), notePx) : 0.0f;
-            const float detailW =
-                fmaxf(fmaxf(fmaxf(nameW, termsW), cardW), u(s.charted ? 190.0f : 80.0f));
-            blockW = detailW;
-            const int       lines = !s.charted ? 1
-                                    : cur      ? 6
-                                               : (Obs::ChartsOf(s).empty() && !s.drifted ? 4 : 5);
-            const float     bottom = (float)lineY(lines) + line - nameY;
-            const Rectangle nameBox{ p.x + gapX, nameY, nameW, (float)namePx + u(2.0f) };
-            const Rectangle leftBox{ p.x - gapX - nameW, nameY, nameW, (float)namePx + u(2.0f) };
-            const Rectangle detailBox{ p.x + gapX, nameY, detailW, bottom };
-            // In order: everything to the right, the name to the right, the name to the left
-            // of the node. A label that fits nowhere is left to the cursor.
-            if (full)
+            const float shortW = fmaxf(
+                nameW, shortText.empty() ? 0.0f : (float)Ui::TextWidth(shortText.c_str(), notePx));
+            const float nameH = (float)namePx + u(2.0f);
+            const float twoH = nameH + line;
+            const auto  ok = [&](Rectangle r)
             {
-                // Always shown in full, so it chooses where instead (#427): "you are here"
-                // was written across a neighbour's disc. Beside the node to the right, then
-                // the left; then raised or lowered a line at a time, then a little further
-                // out -- the first place that covers no other system, or else the one that
-                // covers fewest. Off the picture counts as covering everything.
-                auto covered = [&](Rectangle r)
-                {
-                    // The width is the longest line's, measured (#649).
-                    if (r.x < area.x || r.y < area.y || r.x + r.width > area.x + area.width ||
-                        r.y + r.height > area.y + area.height)
-                        return 1000;
-                    int n = 0;
-                    for (const Rectangle& c : claimed)
-                        n += CheckCollisionRecs(r, c) ? 1 : 0;
-                    for (const Reserved& rv : reserved)
-                        n += rv.id != s.id && CheckCollisionRecs(r, rv.box) ? 1 : 0;
-                    return n;
-                };
-                std::vector<Rectangle> places;
-                const float raise[] = { 0.0f, 1.0f, -1.0f, 2.0f, -2.0f, 3.0f, -3.0f, 4.0f };
-                for (float away : { 0.0f, u(24.0f), u(60.0f) })
-                    for (float step : raise)
-                        for (bool right : { true, false })
-                            places.push_back(
-                                { right ? p.x + gapX + away : p.x - gapX - away - detailW,
-                                  nameY - step * line, detailW, bottom });
-                // Then anywhere in the picture, nearest to the node first (#671): a start's
-                // neighbours stand close, and the free ground may be a screen's width away.
-                {
-                    std::vector<Rectangle> sweep;
-                    for (float y = area.y; y + bottom <= area.y + area.height; y += line)
-                        for (float x = area.x; x + detailW <= area.x + area.width; x += u(24.0f))
-                            sweep.push_back({ x, y, detailW, bottom });
-                    const auto dist = [&](const Rectangle& r)
-                    {
-                        const float cx = fminf(fmaxf(p.x, r.x), r.x + r.width);
-                        const float cy = fminf(fmaxf(p.y, r.y), r.y + r.height);
-                        return (cx - p.x) * (cx - p.x) + (cy - p.y) * (cy - p.y);
-                    };
-                    std::stable_sort(sweep.begin(), sweep.end(),
-                                     [&](const Rectangle& a, const Rectangle& b)
-                                     { return dist(a) < dist(b); });
-                    places.insert(places.end(), sweep.begin(), sweep.end());
-                }
-                Rectangle best = detailBox;
-                int       fewest = covered(best);
-                for (const Rectangle& r : places)
-                    if (fewest > 0 && covered(r) < fewest)
-                    {
-                        best = r;
-                        fewest = covered(r);
-                    }
-                lx = best.x;
-                nameY = best.y;
-                claimed.push_back(best);
-                // Over the lines of the map, so that they do not run through the text.
-                DrawRectangleRec({ best.x - u(3.0f), best.y - u(1.0f), best.width + u(6.0f),
-                                   best.height + u(2.0f) },
-                                 Fade(Ui::PANEL_BG, 0.85f));
-                // Moved off its node: a faint line says whose it is.
-                if (best.x != detailBox.x || best.y != detailBox.y)
-                {
-                    const bool    right = best.x > p.x;
-                    const Vector2 to{ right ? best.x - u(3.0f) : best.x + nameW + u(3.0f),
-                                      nameY + (float)namePx * 0.5f };
-                    DrawLineEx(p, to, 1.0f, Fade(Ui::ACCENT, 0.35f));
-                }
-            }
-            else
+                return unclaimed(r) && r.x >= area.x && r.x + r.width <= area.x + area.width &&
+                       r.y >= area.y && r.y + r.height <= area.y + area.height;
+            };
+            struct Place
             {
-                // A label that would run off the panel is not shown (#649), as one that would
-                // cover another system's is not: name and a short line where there is room,
-                // the name alone, the name on the other side, else the cursor brings it (#671).
-                const auto within = [&](Rectangle r)
-                {
-                    return r.x >= area.x && r.x + r.width <= area.x + area.width && r.y >= area.y &&
-                           r.y + r.height <= area.y + area.height;
-                };
-                const auto ok = [&](Rectangle r) { return unclaimed(r) && within(r); };
-                detail = false;
-                const bool        canShort = s.charted && haveStats;
-                const std::string shortText =
-                    canShort
-                        ? std::string(TextFormat("sec %.1f \xC2\xB7 pir %d", security, pirates))
-                        : std::string();
-                const float shortW =
-                    fmaxf(nameW, canShort ? (float)Ui::TextWidth(shortText.c_str(), notePx) : 0.0f);
-                const float     twoH = (float)namePx + u(2.0f) + line;
-                const Rectangle rShort{ p.x + gapX, nameY, shortW, twoH };
-                const Rectangle lShort{ p.x - gapX - shortW, nameY, shortW, twoH };
-                if (!named)
-                    ;
-                else if (canShort && ok(rShort))
-                {
-                    showShort = true;
-                    claimed.push_back(rShort);
-                }
-                else if (ok(nameBox))
-                    claimed.push_back(nameBox);
-                else if (canShort && ok(lShort))
-                {
-                    showShort = true;
-                    lx = lShort.x;
-                    claimed.push_back(lShort);
-                }
-                else if (ok(leftBox))
-                {
-                    lx = leftBox.x;
-                    claimed.push_back(leftBox);
-                }
-                else
-                    named = false;
+                Rectangle box;
+                bool      shortLine;
+            };
+            std::vector<Place> places;
+            if (!shortText.empty())
+            {
+                places.push_back({ { p.x + gapX, nameY, shortW, twoH }, true });
+                places.push_back({ { p.x - gapX - shortW, nameY, shortW, twoH }, true });
             }
+            places.push_back({ { p.x + gapX, nameY, nameW, nameH }, false });
+            places.push_back({ { p.x - gapX - nameW, nameY, nameW, nameH }, false });
+            places.push_back(
+                { { p.x - nameW * 0.5f, p.y - u(16.0f) - nameH, nameW, nameH }, false });
+            places.push_back({ { p.x - nameW * 0.5f, p.y + u(16.0f), nameW, nameH }, false });
+            for (const Place& pl : places)
+                if (ok(pl.box))
+                {
+                    named = true;
+                    showShort = pl.shortLine;
+                    lx = pl.box.x;
+                    nameY = pl.box.y;
+                    claimed.push_back(pl.box);
+                    break;
+                }
         }
         // Uncharted (#144): a gate from somewhere known leads there, and that is all anyone
         // knows -- an empty ring and a designation, no numbers.
@@ -1201,11 +1103,7 @@ void Game::DrawGalaxyMap()
         {
             DrawCircleLines((int)p.x, (int)p.y, u(7.0f), Ui::TEXT_DIM);
             if (named)
-            {
                 Ui::Text(s.name.c_str(), (int)lx, (int)nameY, namePx, Ui::TEXT_DIM);
-                if (detail)
-                    Ui::Text("uncharted", (int)lx, lineY(1), notePx, Ui::TEXT_DIM);
-            }
             continue;
         }
         // A drifted region's (#431 slice 15): kept on the charts, faint, no way there.
@@ -1220,6 +1118,8 @@ void Game::DrawGalaxyMap()
         if (named)
         {
             Ui::Text(s.name.c_str(), (int)lx, (int)nameY, namePx, cur ? Ui::ACCENT : Ui::TEXT);
+            if (cur)  // bolder: the star you are at
+                Ui::Text(s.name.c_str(), (int)lx + 1, (int)nameY, namePx, Ui::ACCENT);
             // A named system keeps its designation beside the name (#145), on its baseline.
             if (!s.designation.empty())
                 Ui::Text(s.designation.c_str(),
@@ -1239,71 +1139,40 @@ void Game::DrawGalaxyMap()
         // claim may be laid or a structure besieged there. Behind the line, none.
         if (front)
             DrawCircleLines((int)p.x, (int)p.y, ring + u(4.0f), Fade(t.colors.warn, 0.8f));
-        if (haveStats && !detail)
+        if (haveStats)
         {
-            // The controller as the ring's colour, and one short line under the name (#671).
+            // The controller as the ring's colour, and one short line under the name.
             DrawCircleLines((int)p.x, (int)p.y, ring, Fade(FactionColor(controller), 0.7f));
             if (showShort)
-                Ui::Text(TextFormat("sec %.1f \xC2\xB7 pir %d", security, pirates), (int)lx,
-                         lineY(1), notePx,
+                Ui::Text(shortText.c_str(), (int)lx, lineY(1), notePx,
                          security >= 0.7f   ? Color{ 120, 210, 130, 255 }
                          : security >= 0.4f ? GOLD
                                             : Color{ 230, 120, 60, 255 });
         }
-        else if (haveStats)
-        {
-            Color secCol = security >= 0.7f   ? Color{ 120, 210, 130, 255 }
-                           : security >= 0.4f ? GOLD
-                                              : Color{ 230, 120, 60, 255 };
-            Ui::Text(
-                TextFormat("sec %.1f  pir %d  econ %.0f%%", security, pirates, prosperity * 100.0f),
-                (int)lx, lineY(1), notePx, secCol);
-            // Territory controller (L3) — in the faction's color; or the corporation that holds
-            // it, with the tax its markets take (#431 slice 5).
-            const std::string holder =
-                held != nullptr ? TextFormat("held by %s [%s]  tax %.1f%%",
-                                             held->holderName.c_str(), held->holderTicker.c_str(),
-                                             held->FeeOr((float)Goods::Rules().fee) * 100.0f)
-                                : FactionName(controller);
-            if (held != nullptr)
-                Ui::Text(holder.c_str(), (int)lx, lineY(2), notePx,
-                         held->holder == corpView_.id ? t.standing.friendly : Ui::TEXT);
-            else
-                Ui::Text(holder.c_str(), (int)lx, lineY(2), notePx, FactionColor(controller));
-            if (front)
-                Ui::Text("  front open", (int)lx + Ui::TextWidth(holder.c_str(), notePx), lineY(2),
-                         notePx, t.colors.warn);
-            // What building here takes (#509).
-            Ui::Text(terms.c_str(), (int)lx, lineY(3), notePx,
-                     termsKind == 1   ? t.standing.friendly
-                     : termsKind == 2 ? Ui::TEXT_DIM
-                                      : Ui::TEXT);
-            // What its NPCs fly goes on the line only where the block has room for it (#671).
-            if (!fits.empty() &&
-                (float)lx + (float)Ui::TextWidth((terms + fits).c_str(), notePx) <= lx + blockW)
-                Ui::Text(fits.c_str(), (int)lx + Ui::TextWidth(terms.c_str(), notePx), lineY(3),
-                         notePx, Ui::TEXT_DIM);
-            // The node ring is tinted with the controller's color.
-            DrawCircleLines((int)p.x, (int)p.y, ring, Fade(FactionColor(controller), 0.7f));
-        }
-        // What stands there (#431 slice 14): live where this pilot, a corporation mate or a
-        // structure of theirs is; elsewhere as last seen, dimmed, with how long ago.
-        if (detail)
-            Ui::Text(Obs::DescribeObserved(s, snapshot_.time).c_str(), (int)lx, lineY(4), notePx,
-                     s.observedLive ? Ui::TEXT : Fade(Ui::TEXT_DIM, 0.75f));
-        if (cur)
-            Ui::Text("you are here", (int)lx, lineY(5), notePx, Ui::TEXT_DIM);
-        // ...and whose charts it is on, when they are not the public ones (#431).
-        const char* whose = s.knownBy == "own"    ? "  -- your charts only"
-                            : s.knownBy == "corp" ? "  -- your corporation's charts"
-                                                  : "";
-        // Whose charts made it public, and who got here first: "charted by Syndicate".
-        std::string charts = detail ? Obs::ChartsOf(s) : std::string();
-        if (detail && s.drifted)  // ...and that its region drifted away (#431 slice 15)
-            charts += (charts.empty() ? "" : ", ") + Obs::DriftOf(s);
-        if (!charts.empty())
-            Ui::Text(TextFormat("%s%s", charts.c_str(), whose), (int)lx, lineY(cur ? 6 : 5), notePx,
-                     s.drifted ? t.colors.warn : Ui::TEXT_DIM);
+    }
+
+    // The hovered star's block, last, over everything and inside the map (#671).
+    if (!tip.empty())
+    {
+        float w = 0.0f;
+        for (const TipLine& l : tip)
+            w = fmaxf(w, (float)Ui::TextWidth(l.text.c_str(), notePx));
+        const float pad = u(6.0f);
+        w += 2.0f * pad;
+        const float h = (float)tip.size() * line + 2.0f * pad;
+        float       x = m.x + u(18.0f);
+        float       y = m.y + u(14.0f);
+        if (x + w > area.x + area.width)
+            x = m.x - u(18.0f) - w;
+        if (y + h > area.y + area.height)
+            y = m.y - u(14.0f) - h;
+        x = fmaxf(area.x, fminf(x, area.x + area.width - w));
+        y = fmaxf(area.y, fminf(y, area.y + area.height - h));
+        DrawRectangleRec({ x, y, w, h }, Fade(Ui::PANEL_BG, 0.96f));
+        DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Fade(Ui::ACCENT, 0.5f));
+        for (size_t i = 0; i < tip.size(); ++i)
+            Ui::Text(tip[i].text.c_str(), (int)(x + pad), (int)(y + pad + (float)i * line), notePx,
+                     tip[i].colour);
     }
 
     EndScissorMode();
