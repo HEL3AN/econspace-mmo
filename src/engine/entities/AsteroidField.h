@@ -77,6 +77,10 @@ public:
     bool   Periodic() const { return life_ > 0.0 && curve_.period > 0.0; }
     double MatureAt() const { return Periodic() ? EndsAt() : bornAt_ + life_ * curve_.richEnd; }
     double ScatteredAt() const { return Periodic() ? EndsAt() : bornAt_ + life_ * curve_.thinEnd; }
+    // The most ore an hour a crew may take from it (#654): the whole of what it was made with
+    // spread over its rich phase, so a crew finishes it when the curve stops holding it full
+    // and no sooner. 0 for a belt (no life, no pace) and for a curve with no rich phase.
+    double CrewPace() const;
     // What it can hold at world time `now`: the whole of what it was made with for a belt.
     double CapAt(double now) const;
     // What it holds at `now`: the cap less what was taken. A belt's is what is left.

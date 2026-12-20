@@ -438,7 +438,9 @@ that speaks it), the client **`econspace`**, the server **`econserver`**, the MC
   It is a static added and removed only through `AddStatic`/`RemoveStatic`, and ended by
   `StructureSchedule`. Ore the cap takes unmined is *dispersed* (a sink, `Market::Flow`); the
   coarse pass's crews take an absolute rate from the miner design (`Simulation::WorkFields`),
-  not a share of what is left, and only while the shelf has room. `fleetbench` prints the flows.
+  not a share of what is left, and only while the shelf has room, never faster than the cap over the
+  curve's rich phase (`CrewPace`) and not before the leg from the nearest market (#654). `fleetbench`
+  prints the flows.
 - **The world's events leave fields, from a bank, decided once** (#617, `Simulation_Events.cpp`,
   kinds in `data/events.json`, rules in `world_rules.json` `events`). Per epoch and live region
   `Gen::Key(seed, EVENT_KEY, epoch, slot)` says whether, what, where and how big; a *birth* is

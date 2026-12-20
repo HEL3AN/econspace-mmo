@@ -76,6 +76,15 @@ double AsteroidField::CapAt(double now) const
     return (double)oreMax_ * curve_.Cap((now - bornAt_) / life_);
 }
 
+double AsteroidField::CrewPace() const
+{
+    // A vent runs its curve once a period, so its rich phase is the period's.
+    const double span = Periodic() ? curve_.period : life_;
+    if (life_ <= 0.0 || !(curve_.richEnd > 0.0) || !(span > 0.0))
+        return 0.0;
+    return (double)oreMax_ / (curve_.richEnd * span / 3600.0);
+}
+
 const char* AsteroidField::PhaseAt(double now) const
 {
     if (life_ <= 0.0)

@@ -270,3 +270,115 @@ TEST_CASE("a comet sublimates faster than rock disperses: the same ore, a shorte
     for (double share : { 0.3, 0.4, 0.5, 0.6, 0.7 })
         CHECK(comet->curve.Cap(share) < rock.Cap(share));
 }
+
+TEST_CASE("a crew's pace is the field's cap over its rich phase, and zero where there is none "
+          "(#654)")
+{
+    REQUIRE(FieldEvents::Load(DATA + "events.json"));
+    REQUIRE(WorldRules::Load(DATA + "world_rules.json"));
+    const FieldCurve rock = WorldRules::FieldRules().curve;
+    AsteroidField    belt({ 0.0f, 0.0f }, 100.0f, "Belt", Good::Iron(), 1000);
+    CHECK(belt.CrewPace() == 0.0);  // a belt has no life and no pace
+
+    AsteroidField f({ 0.0f, 0.0f }, 100.0f, "Loose", Good::Iron(), 2400);
+    f.SetLife(0.0, 24.0 * 3600.0, rock);
+    REQUIRE(rock.richEnd > 0.0);
+    CHECK(f.CrewPace() == doctest::Approx(2400.0 / (rock.richEnd * 24.0)));
+
+    FieldCurve none = rock;  // no rich phase: no pace, and no division by it
+    none.richEnd = 0.0;
+    AsteroidField g({ 0.0f, 0.0f }, 100.0f, "Loose", Good::Iron(), 2400);
+    g.SetLife(0.0, 24.0 * 3600.0, none);
+    CHECK(g.CrewPace() == 0.0);
+
+    // A comet reads its own curve: the same ore over a shorter rich phase is a faster pace.
+    const FieldEvents::Kind* comet = FieldEvents::Find("comet");
+    REQUIRE(comet != nullptr);
+    AsteroidField c({ 0.0f, 0.0f }, 100.0f, "Comet", Good::Ice(), 2400);
+    c.SetLife(0.0, 24.0 * 3600.0, comet->curve);
+    CHECK(c.CrewPace() == doctest::Approx(2400.0 / (comet->curve.richEnd * 24.0)));
+    CHECK(c.CrewPace() > f.CrewPace());
+}
+
+// Four thousand units from the first market: a crew's leg is a few seconds.
+static Vector2 NextToMarket(const SystemState& st)
+{
+    for (const auto& e : st.entities)
+        if (e->Has(Component::Market))
+            return { e->GetPosition().x + 4000.0f, e->GetPosition().y };
+    return { 4000.0f, 0.0f };
+}
+
+TEST_CASE("a crew near a market leaves a new field whole for ten minutes, and has it by the end "
+          "of its rich phase (#654)")
+{
+    Simulation sim;
+    StartServer(sim);
+    const std::string system = TradingSystem(sim);
+    REQUIRE_FALSE(system.empty());
+    SystemState&       st = *sim.SystemById(system);
+    const ResourceType iron = Good::Iron();
+    const double       t0 = sim.Time();
+    const int          id = sim.PlaceField(system, iron, 20000, 24.0, 600.0, NextToMarket(st));
+    REQUIRE(id != 0);
+    const double richEnd = WorldRules::FieldRules().curve.richEnd;
+    for (int i = 0; i < 300; i++)  // ten minutes
+        sim.MaintainWorld(2.0f);
+    AsteroidField* f = FieldIn(st, id);
+    REQUIRE(f != nullptr);
+    const double now = sim.Time();
+    CHECK(now - t0 == doctest::Approx(600.0).epsilon(0.01));
+    CHECK(f->GetOre() >= 0.9 * f->CapAt(now));
+    CHECK(f->Taken() > 0.0);  // it is being worked, only not all at once
+    // To the end of the rich phase: little is left of what it held.
+    const double end = t0 + richEnd * 24.0 * 3600.0;
+    while (sim.Time() < end)
+        sim.MaintainWorld(2.0f);
+    f = FieldIn(st, id);
+    REQUIRE(f != nullptr);
+    CHECK(f->GetOre() <= 0.1 * 20000.0);
+}
+
+TEST_CASE("a crew's first take waits for the leg from the nearest market (#654)")
+{
+    const Ships::Miner m =
+        Ships::RoleMiner(Archetypes::ShipCatalogue(), Factions::Id(Factions::Unaffiliated()));
+    {
+        // A field far from every market: nothing taken before the crew could have arrived.
+        Simulation sim;
+        StartServer(sim);
+        const std::string system = TradingSystem(sim);
+        REQUIRE_FALSE(system.empty());
+        SystemState&  st = *sim.SystemById(system);
+        const Vector2 far = { 900000.0f, 0.0f };
+        double        nearest = 1e18;
+        for (const auto& e : st.entities)
+            if (e->Has(Component::Market))
+                nearest = std::min(nearest, (double)std::hypot(e->GetPosition().x - far.x,
+                                                               e->GetPosition().y - far.y));
+        REQUIRE(m.speed > 0.0f);
+        const double leg = nearest / (double)m.speed;
+        REQUIRE(leg > 120.0);
+        const int id = sim.PlaceField(system, Good::Iron(), 20000, 24.0, 600.0, far);
+        REQUIRE(id != 0);
+        const double t0 = sim.Time();
+        while (sim.Time() < t0 + leg * 0.5)
+            sim.MaintainWorld(2.0f);
+        CHECK(FieldIn(st, id)->Taken() == 0.0);
+        while (sim.Time() < t0 + leg + 60.0)
+            sim.MaintainWorld(2.0f);
+        CHECK(FieldIn(st, id)->Taken() > 0.0);
+    }
+    {
+        // Beside the market the leg is a few seconds: the first minute is worked.
+        Simulation sim;
+        StartServer(sim);
+        const std::string system = TradingSystem(sim);
+        SystemState&      st = *sim.SystemById(system);
+        const int id = sim.PlaceField(system, Good::Iron(), 20000, 24.0, 600.0, NextToMarket(st));
+        REQUIRE(id != 0);
+        for (int i = 0; i < 30; i++)
+            sim.MaintainWorld(2.0f);
+        CHECK(FieldIn(st, id)->Taken() > 0.0);
+    }
+}
