@@ -96,7 +96,9 @@ std::string ChatLineText(const Proto::ChatLine& l)
     if (l.channel == Chat::SERVER)
         return "[server] " + l.text;
     if (l.channel == Chat::NEWS)
-        return "[news] " + l.text;
+        return l.history
+                   ? "[news, " + Chat::AgeText((long long)std::time(nullptr) - l.at) + "] " + l.text
+                   : "[news] " + l.text;
     if (l.channel == Chat::CORP)
         return "[corp " + l.corp + "] " + (l.from.empty() ? l.text : l.from + ": " + l.text);
     return "[notice] " + l.text;

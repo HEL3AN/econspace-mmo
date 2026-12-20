@@ -260,6 +260,10 @@
         "shipHour": 150,
         "regrowHours": 0.5
     },
+    "news": {
+        "replayHours": 24,
+        "replayMax": 20
+    },
     "charts": {
         "system": 300,
         "station": 150,

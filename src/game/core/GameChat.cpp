@@ -174,67 +174,79 @@ void Game::DrawChatContent(const Ui::Frame& f)
                     if (room > step && L.ScaleFactor() > 0.0f)
                         log.Height(Size::Fixed((std::floor((room + gapPx) / step) * step - gapPx) /
                                                L.ScaleFactor()));
-                    L.Column(Box().Id("logroom").Grow().Align(Ui::Align::Start, Ui::Align::End),
-                             [&]
-                             {
-                                 L.Scroll(log,
-                                          [&]
-                                          {
-                                              if (chatLines_.empty())
-                                                  L.Text("Nothing said yet. Enter to talk.",
-                                                         TextStyle::Small().Tint(t.colors.dim));
-                                              for (const Proto::ChatLine& l : chatLines_)
-                                              {
-                                                  std::string s = Clock(l.at);
-                                                  if (!s.empty())
-                                                      s += "  ";
-                                                  Color c = t.colors.text;
-                                                  if (l.channel == Chat::LOCAL)
-                                                  {
-                                                      s += Tagged(l.from) + ": " + l.text;
-                                                      if (l.history)
-                                                          c = t.colors.dim;
-                                                      else if (Lower(l.from) == me)
-                                                          c = t.colors.titleText;
-                                                  }
-                                                  else if (l.channel == Chat::PRIVATE)
-                                                  {
-                                                      s += Lower(l.from) == me
-                                                               ? "to " + l.to + ": " + l.text
-                                                               : l.from + " (private): " + l.text;
-                                                      c = t.colors.accent;
-                                                  }
-                                                  else if (l.channel == Chat::CORP)
-                                                  {
-                                                      // The corporation's channel (#347); the
-                                                      // server's word on it -- who joined, who left
-                                                      // -- has no name.
-                                                      s +=
-                                                          "[" + l.corp + "] " +
-                                                          (l.from.empty() ? l.text
-                                                                          : l.from + ": " + l.text);
-                                                      c = l.from.empty() ? t.colors.dim
-                                                                         : t.standing.friendly;
-                                                  }
-                                                  else if (l.channel == Chat::SERVER)
-                                                  {
-                                                      s += "SERVER: " + l.text;
-                                                      c = t.colors.warn;
-                                                  }
-                                                  else if (l.channel == Chat::NEWS)
-                                                  {
-                                                      s += "NEWS: " + l.text;
-                                                      c = t.colors.accent;
-                                                  }
-                                                  else
-                                                  {
-                                                      s += l.text;
-                                                      c = t.colors.dim;
-                                                  }
-                                                  L.Text(s, TextStyle::Small().Tint(c).Wrap());
-                                              }
-                                          });
-                             });
+                    L.Column(
+                        Box().Id("logroom").Grow().Align(Ui::Align::Start, Ui::Align::End),
+                        [&]
+                        {
+                            L.Scroll(
+                                log,
+                                [&]
+                                {
+                                    if (chatLines_.empty())
+                                        L.Text("Nothing said yet. Enter to talk.",
+                                               TextStyle::Small().Tint(t.colors.dim));
+                                    for (const Proto::ChatLine& l : chatLines_)
+                                    {
+                                        std::string s = Clock(l.at);
+                                        if (!s.empty())
+                                            s += "  ";
+                                        Color c = t.colors.text;
+                                        if (l.channel == Chat::LOCAL)
+                                        {
+                                            s += Tagged(l.from) + ": " + l.text;
+                                            if (l.history)
+                                                c = t.colors.dim;
+                                            else if (Lower(l.from) == me)
+                                                c = t.colors.titleText;
+                                        }
+                                        else if (l.channel == Chat::PRIVATE)
+                                        {
+                                            s += Lower(l.from) == me
+                                                     ? "to " + l.to + ": " + l.text
+                                                     : l.from + " (private): " + l.text;
+                                            c = t.colors.accent;
+                                        }
+                                        else if (l.channel == Chat::CORP)
+                                        {
+                                            // The corporation's channel (#347); the
+                                            // server's word on it -- who joined, who left
+                                            // -- has no name.
+                                            s += "[" + l.corp + "] " +
+                                                 (l.from.empty() ? l.text : l.from + ": " + l.text);
+                                            c = l.from.empty() ? t.colors.dim : t.standing.friendly;
+                                        }
+                                        else if (l.channel == Chat::SERVER)
+                                        {
+                                            s += "SERVER: " + l.text;
+                                            c = t.colors.warn;
+                                        }
+                                        else if (l.channel == Chat::NEWS)
+                                        {
+                                            // A replayed line says when, so a
+                                            // day-old impact does not read as now.
+                                            if (l.history)
+                                            {
+                                                s += "NEWS (" +
+                                                     Chat::AgeText((long long)std::time(nullptr) -
+                                                                   l.at) +
+                                                     "): " + l.text;
+                                                c = t.colors.dim;
+                                            }
+                                            else
+                                            {
+                                                s += "NEWS: " + l.text;
+                                                c = t.colors.accent;
+                                            }
+                                        }
+                                        else
+                                        {
+                                            s += l.text;
+                                            c = t.colors.dim;
+                                        }
+                                        L.Text(s, TextStyle::Small().Tint(c).Wrap());
+                                    }
+                                });
+                        });
                     L.Row(
                         Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
                         [&]

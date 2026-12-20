@@ -2282,6 +2282,15 @@ public:
     const std::vector<std::string>& Events() const { return events_; }
     // The news announced since the last call, for the host to put in chat (#647).
     std::vector<std::string> TakeNews();
+    // What the feed said lately, for a pilot who has just come in (#663): the chronicle's
+    // entries the feed told (`told`), within WorldRules::NewsRules() of world time, the newest
+    // `replayMax` of them, oldest first. `ago` is how many seconds of world time ago.
+    struct PastNews
+    {
+        std::string text;
+        double      ago = 0.0;
+    };
+    std::vector<PastNews> RecentNews() const;
 
     // Deterministic simulation RNG (for reproducibility/server).
     void  Seed(unsigned int s) { rng_ = s ? s : 1u; }
@@ -3100,7 +3109,7 @@ private:
     // it is reaching it: `f` charts it (ChartBy).
     void TakeControl(const std::string& systemId, FactionId f);
     void Record(const std::string& kind, std::optional<FactionId> faction,
-                const std::string& system, const std::string& text);
+                const std::string& system, const std::string& text, bool told = false);
     // News: the feed every client shows, and the history, which keeps who and where.
     void        Announce(const std::string& kind, std::optional<FactionId> faction,
                          const std::string& system, const std::string& text);

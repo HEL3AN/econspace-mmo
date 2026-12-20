@@ -20,6 +20,7 @@ WorldRules::Scan        g_scan;
 WorldRules::Ore         g_ore;
 WorldRules::Fields      g_fields;
 WorldRules::Events      g_events;
+WorldRules::News        g_news;
 WorldRules::Law         g_law;
 WorldRules::Influence   g_influence;
 WorldRules::Licences    g_licences;
@@ -99,7 +100,7 @@ bool Load(const std::string& path)
             it.key() != "patrols" && it.key() != "charts" && it.key() != "styles" &&
             it.key() != "hangars" && it.key() != "offices" && it.key() != "exchange" &&
             it.key() != "deliveries" && it.key() != "wrecks" && it.key() != "ore" &&
-            it.key() != "fields" && it.key() != "events")
+            it.key() != "fields" && it.key() != "events" && it.key() != "news")
         {
             g_error = path + ": unknown field '" + it.key() + "'";
             return false;
@@ -440,6 +441,13 @@ bool Load(const std::string& path)
             return false;
         }
     }
+    News newsRules;
+    if (j.contains("news"))
+    {
+        if (!ReadSection(j["news"], path + ": news", { { "replayHours", &newsRules.replayHours } },
+                         { { "replayMax", &newsRules.replayMax } }, {}, g_error))
+            return false;
+    }
     // #431 slice 9's: the police's answer to a crime.
     Law lw;
     if (j.contains("law") && !ReadSection(j["law"], path + ": law",
@@ -725,6 +733,7 @@ bool Load(const std::string& path)
     g_ore = oreRules;
     g_fields = fieldRules;
     g_events = eventRules;
+    g_news = newsRules;
     g_law = lw;
     g_influence = inf;
     g_licences = lc;
@@ -858,6 +867,16 @@ void SetFieldRules(const Fields& f)
 const Events& EventRules()
 {
     return g_events;
+}
+
+const News& NewsRules()
+{
+    return g_news;
+}
+
+void SetNewsRules(const News& n)
+{
+    g_news = n;
 }
 
 void SetEventRules(const Events& e)

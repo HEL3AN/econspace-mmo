@@ -838,6 +838,27 @@ static void SendPresence(std::vector<HostClient>& clients, const Simulation& sim
             std::string msg = Proto::EncodeChatMembers(p.members);
             net.chat += (double)msg.size();
             hc.conn->Send(msg);
+            if (p.joined)
+            {
+                // What the world's news said while this pilot was away (#663), once, on coming in.
+                const double     now = ChatClock();
+                Proto::ChatLines past;
+                for (const Simulation::PastNews& n : sim.RecentNews())
+                {
+                    Proto::ChatLine l;
+                    l.channel = Chat::NEWS;
+                    l.text = n.text;
+                    l.at = (long long)(now - n.ago);
+                    l.history = true;
+                    past.lines.push_back(std::move(l));
+                }
+                if (!past.lines.empty())
+                {
+                    msg = Proto::EncodeChatLines(past);
+                    net.chat += (double)msg.size();
+                    hc.conn->Send(msg);
+                }
+            }
             if (!p.history.empty())
             {
                 msg = Proto::EncodeChatLines({ p.history });
