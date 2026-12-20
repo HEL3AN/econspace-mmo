@@ -11,7 +11,7 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-21 "Beacon"
+## [0.2.0] - 2026-12-20 "Beacon"
 
 The second playtest build. Combat becomes a system of its own -- locks, range and tracking,
 modules on a bar, a capacitor and ammunition -- the world makes its own ore fields and comets,
