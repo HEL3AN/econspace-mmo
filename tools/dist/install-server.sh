@@ -116,6 +116,9 @@ for name in "${allow[@]}"; do
     fi
 done
 
+# sudo -u applies its own umask, so the world is closed to others here, whatever made it.
+chmod -R go-rwx "$home"
+
 say "Service"
 install -m 0644 "$opt/econserver.service" "$unit"
 dropin=/etc/systemd/system/econserver.service.d
