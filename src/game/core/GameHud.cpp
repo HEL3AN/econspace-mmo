@@ -1162,6 +1162,18 @@ void Game::DrawMenuBar()
 // the instruments' (accent), never an object's (#117).
 void Game::DrawModuleBar(Ui::Layout& L)
 {
+    // The reason a slot waits, in a word that always fits the row with a margin; the tooltip has
+    // the whole of it.
+    auto ShortWhy = [](const std::string& why) -> std::string
+    {
+        if (why == "out of range")
+            return "range";
+        if (why == "no energy")
+            return "no cap";
+        if (why == "no effect yet")
+            return "no effect";
+        return why;  // "no lock", "no ammo"
+    };
     using Ui::Box;
     using Ui::TextStyle;
     const Ui::Theme&                      t = Ui::CurrentTheme();
@@ -1205,7 +1217,8 @@ void Game::DrawModuleBar(Ui::Layout& L)
                                        // Why a slot that is on is not firing replaces its
                                        // group, in the warning colour: "no energy", "no ammo".
                                        if (m.on && !m.why.empty())
-                                           L.Text(m.why, TextStyle::Caption().Tint(t.colors.warn));
+                                           L.Text(ShortWhy(m.why),
+                                                  TextStyle::Caption().Tint(t.colors.warn));
                                        else if (weapon)
                                            L.Text(TextFormat("G%d", m.group),
                                                   TextStyle::Caption().Tint(t.colors.dim));

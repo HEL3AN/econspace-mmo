@@ -594,14 +594,23 @@ void Simulation::StepPlayerShip(ClientSession& s, const Proto::Command& cmd, flo
     Sim::StepPlayerShip(*s.ship, cmd, pilotBonus, dt, holdPtr);
 }
 
+void Simulation::StepPlayerModules(ClientSession& s, float dt)
+{
+    if (!s.ship)
+        return;
+    Ships::ModuleRuntime& mods = s.Mods();
+    mods.Advance(dt);  // a run in progress completes, on or off; the capacitor refills
+    mods.RunEffectless();
+}
+
 bool Simulation::StepPlayerFire(ClientSession& s, SystemState& st, int targetId, float dt,
-                                PlayerCombatEvents* ev)
+                                PlayerCombatEvents* ev, bool advance)
 {
     if (!s.ship)
         return false;
+    if (advance)
+        StepPlayerModules(s, dt);
     Ships::ModuleRuntime& mods = s.Mods();
-    mods.Advance(dt);  // a run in progress completes, on or off
-    mods.RunEffectless();
     if (targetId == 0)
     {
         for (size_t i = 0; i < mods.Size(); ++i)

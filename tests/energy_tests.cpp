@@ -404,3 +404,42 @@ TEST_CASE("the snapshot carries the capacitor, a gun's rounds and the shield's w
     CHECK(r.player.modules[0].ammo == -1);
     CHECK(r.player.modules[1].ammo == 38);
 }
+
+TEST_CASE("module time passes once a tick: a command and a running Attack order share it")
+{
+    Scene     f;
+    ShipStats four;
+    REQUIRE(CutterWith(4, 0, four));
+    f.s->ship->Refit(four);
+    Ships::ModuleRuntime& m = f.s->Mods();
+    REQUIRE(m.Size() == 5);
+    // Draw the pool down by hand, with nothing on and nothing to shoot at, so only time moves it.
+    m.SetAllOn(Ships::ModuleKind::Weapon, false);
+    for (size_t i = 1; i < m.Size(); ++i)
+        m.Begin(i);
+    const float low = m.Energy();
+    REQUIRE(low < m.Capacity());
+    const float cycle = m.State(1).cycleLeft;
+    REQUIRE(cycle > 0.0f);
+
+    Orders::Order o;
+    o.kind = Orders::Kind::Attack;
+    o.targetId = f.Target(5000.0f)->GetId();  // out of every gun's reach: only time moves the pool
+    f.sim.GiveOrder(*f.s, o);
+    REQUIRE(f.s->HasRunningOrder());
+    m.SetAllOn(Ships::ModuleKind::Weapon, false);  // the order arms them; this test watches time
+    const float before = m.Energy();
+    const float left = m.State(1).cycleLeft;
+
+    // One world tick, as the host runs it: the client's command, the session's module time, and the
+    // order's step. The tick's module time is counted once.
+    Simulation::FireMap fires;
+    Proto::Command      idle{};
+    f.sim.ApplyCommand(*f.s, idle, DT, fires);
+    CHECK(m.Energy() == doctest::Approx(before));  // a command does not count the tick
+    f.sim.StepPlayerModules(*f.s, DT);
+    f.sim.StepPlayerOrder(*f.s, f.World(), DT);
+    CHECK(f.s->HasRunningOrder());
+    CHECK(f.s->Mods().Energy() - before == doctest::Approx(m.RechargeRate() * DT).epsilon(0.02));
+    CHECK(m.State(1).cycleLeft == doctest::Approx(std::max(0.0f, left - DT)));
+}

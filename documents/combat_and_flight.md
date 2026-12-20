@@ -710,6 +710,10 @@ What the design above said, and what was decided where it was silent:
   last; `observe` prints the capacitor, each module's energy and ammo; `preview_fit` the same
   numbers and a warning; the `module` tool lists them and says when a switched-on gun has nothing
   to fire.
+- **Module time passes once a tick per session** (`Simulation::StepPlayerModules`, called by the host
+  before orders and commands fire): cycles and the capacitor advance there and nowhere else, so a
+  pilot on an Attack order, or one whose client sends a burst of commands, does not refill twice.
+  `StepPlayerFire` advances it itself only when called as the whole tick (a test).
 - **Left for later**: an afterburner and repair modules that spend energy (slice 6: `energy` is in
   the data of every kind already); per-gun cycles (every gun still cycles at
   `PLAYER_FIRE_INTERVAL`); the recharge curve (it is linear, EVE's peaks at a third of the pool).

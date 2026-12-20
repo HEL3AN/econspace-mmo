@@ -1890,8 +1890,13 @@ public:
     // The state is the session's module runtime (ClientSession::Mods, ArmWeapons).
     // `targetId` is the active lock once it is held (ClientSession::HeldTarget): a gun fires at
     // a lock and at nothing else (#619); the caller names it, this checks reach and cooldown.
+    // Module time -- cycles, the capacitor -- passes in `StepPlayerModules`, once per world tick
+    // per session, whatever else happens in it: the host calls it, and the paths that fire in the
+    // same tick (a command, an Attack order) pass `advance` false. A caller that is the whole tick
+    // (a test) leaves it true.
+    void StepPlayerModules(ClientSession& s, float dt);
     bool StepPlayerFire(ClientSession& s, SystemState& st, int targetId, float dt,
-                        PlayerCombatEvents* ev);
+                        PlayerCombatEvents* ev, bool advance = true);
     // The module bar's verb (#619 slice 3, Simulation_Targeting.cpp): switch a slot or a weapon
     // group, or move a slot to another group (kept in the account beside the design). A cycle
     // already begun always completes. False, and a notice saying why, for a slot or group that

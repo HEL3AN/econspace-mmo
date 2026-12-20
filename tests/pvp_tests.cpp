@@ -376,6 +376,7 @@ TEST_CASE("an attack order hunts another pilot down")
     s.sim->GiveOrder(*s.shooter, o);
     for (int i = 0; i < 60 * 120 && s.shooter->HasRunningOrder(); i++)
     {
+        s.sim->StepPlayerModules(*s.shooter, 1.0f / 60.0f);  // as the host's tick does
         s.sim->StepPlayerOrder(*s.shooter, s.St(), 1.0f / 60.0f);
         s.sim->StepPlayerLocks(*s.shooter, s.St(), 1.0f / 60.0f);  // as the host's tick does
     }

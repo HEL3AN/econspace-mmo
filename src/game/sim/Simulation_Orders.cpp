@@ -504,7 +504,7 @@ void Simulation::StepPlayerOrder(ClientSession& s, SystemState& st, float dt)
             s.ArmWeapons(true);
             Sim::StepPlayerShip(*s.ship, Proto::Command{}, 1.0f, dt);
             PlayerCombatEvents ev;
-            if (StepPlayerFire(s, st, s.HeldTarget() == id ? id : 0, dt, &ev))
+            if (StepPlayerFire(s, st, s.HeldTarget() == id ? id : 0, dt, &ev, false))
                 s.orderShots.push_back(
                     { ev.shotFrom, ev.shotTo, id, ev.quality, ev.victimSession });
             if (ev.killedPilot)

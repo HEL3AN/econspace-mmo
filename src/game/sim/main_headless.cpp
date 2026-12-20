@@ -368,6 +368,10 @@ void HostStepWorld(Simulation& sim, float dt, Simulation::FireMap& fires)
         // target's velocity is measured for a follow (#298).
         sim.StepPlayerAttachment(s, dt);
 
+        // Module time passes here, once a tick for every session -- docked, in an order or under
+        // commands alike (#619 slice 4): the capacitor refills and cycles run out.
+        sim.StepPlayerModules(s, dt);
+
         // Standing orders execute here rather than in the input path: an agent issues one
         // order and then sends nothing, so if the order did not drive its own ticks the
         // ship would simply sit there.
