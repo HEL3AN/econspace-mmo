@@ -31,7 +31,7 @@ Say something in chat. Without 'to' it is said in local: everyone in the system 
 
 ### `chat`
 
-Read chat: the latest lines -- local, private and the server's -- and who is in local with you. observe shows new lines too; this shows more of them.
+Read chat: the latest lines -- local, private, the server's and the world's news -- and who is in local with you. observe shows new lines too; this shows more of them.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|

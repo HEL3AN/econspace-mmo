@@ -873,7 +873,8 @@ void Game::DrawTargetContent(const Ui::Frame& f)
                     // A field with a life holds less as it ages (#617): of what it can hold now.
                     const int   cap = e->oreCap >= 0 ? std::min(e->oreCap, e->oreMax) : e->oreMax;
                     const float left = (float)e->oreLeft / (float)std::max(1, cap);
-                    L.Field("Left", TextFormat("%d of %d", e->oreLeft, cap),
+                    L.Field("Left",
+                            TextFormat("%d left (cap %d)", std::min(e->oreLeft, cap), e->oreMax),
                             left > 0.3f ? t.colors.text : t.colors.warn);
                     L.Bar(Clamp(left, 0.0f, 1.0f), left > 0.3f ? t.colors.good : t.colors.warn);
                 }

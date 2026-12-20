@@ -372,13 +372,27 @@ std::string TitleOf(const Kind& k, const std::string& system, const std::string&
         std::string out = k.title;
         for (const auto& kv : { std::pair<std::string, std::string>{ "{system}", system },
                                 std::pair<std::string, std::string>{ "{planet}", planet },
+                                std::pair<std::string, std::string>{ "{place}", planet },
                                 std::pair<std::string, std::string>{ "{letter}", letter } })
             for (size_t at = out.find(kv.first); at != std::string::npos; at = out.find(kv.first))
                 out.replace(at, kv.first.size(), kv.second);
         return out;
     };
     if (k.title.find("{letter}") == std::string::npos)
-        return fill(std::string());
+    {
+        // No letter in the pattern: a second field of the same cause and place is told apart
+        // by one added to the end ("Ulondor II impact debris B").
+        const std::string plain = fill(std::string());
+        if (std::find(taken.begin(), taken.end(), plain) == taken.end())
+            return plain;
+        for (int n = 1;; n++)
+        {
+            const std::string name =
+                plain + " " + (char)('A' + n % 26) + (n >= 26 ? std::to_string(n / 26) : "");
+            if (std::find(taken.begin(), taken.end(), name) == taken.end())
+                return name;
+        }
+    }
     for (int n = 0;; n++)
     {
         // A, B, ... Z, then AA, AB...

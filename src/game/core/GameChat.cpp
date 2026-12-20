@@ -221,6 +221,11 @@ void Game::DrawChatContent(const Ui::Frame& f)
                                                       s += "SERVER: " + l.text;
                                                       c = t.colors.warn;
                                                   }
+                                                  else if (l.channel == Chat::NEWS)
+                                                  {
+                                                      s += "NEWS: " + l.text;
+                                                      c = t.colors.accent;
+                                                  }
                                                   else
                                                   {
                                                       s += l.text;

@@ -95,6 +95,8 @@ std::string ChatLineText(const Proto::ChatLine& l)
                             : "[private] " + l.from + " to you: " + l.text;
     if (l.channel == Chat::SERVER)
         return "[server] " + l.text;
+    if (l.channel == Chat::NEWS)
+        return "[news] " + l.text;
     if (l.channel == Chat::CORP)
         return "[corp " + l.corp + "] " + (l.from.empty() ? l.text : l.from + ": " + l.text);
     return "[notice] " + l.text;
@@ -897,7 +899,8 @@ std::vector<Tool> BuildTools()
 
     tools.push_back(
         { "chat",
-          "Read chat: the latest lines -- local, private and the server's -- and who is in "
+          "Read chat: the latest lines -- local, private, the server's and the world's news -- and "
+          "who is in "
           "local with you. observe shows new lines too; this shows more of them.",
           Obj({ { "count", Num("how many of the latest lines (default 20, at most 100)") } }),
           [](const Rpc::Json& args)

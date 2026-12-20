@@ -26,6 +26,7 @@ inline constexpr size_t MAX_CHARS = 200;
 inline constexpr const char* LOCAL = "local";
 inline constexpr const char* PRIVATE = "private";
 inline constexpr const char* SERVER = "server";
+inline constexpr const char* NEWS = "news";  // the world's news, the same lines as the feed (#647)
 inline constexpr const char* NOTICE = "notice";
 inline constexpr const char* CORP = "corp";  // a corporation's members (#347)
 
@@ -100,7 +101,7 @@ public:
                               const std::vector<Pilot>& online, double now);
     // The operator's line, to everyone online. Not limited, not kept.
     std::vector<Delivery> Broadcast(std::string_view text, const std::vector<Pilot>& online,
-                                    double now);
+                                    double now, const char* channel = SERVER);
     // The server's line on a corporation's channel (#347) -- who joined, who left -- to its
     // members online. `corp` by id; the line names it by `ticker`.
     std::vector<Delivery> ToCorp(const std::string& corp, const std::string& ticker,
