@@ -89,6 +89,17 @@ Save::Result ReadAccountAuth(const std::string& path, std::string& salt, std::st
     return Save::Result::Ok;
 }
 
+bool NameFreeToRegister(const std::string& path, bool heldLive)
+{
+    if (heldLive)
+        return false;
+    std::string        salt, stored;
+    const Save::Result r = ReadAccountAuth(path, salt, stored);
+    if (r == Save::Result::Corrupt)
+        return false;  // a damaged file is an account that exists (#341)
+    return salt.empty() || stored.empty();
+}
+
 // An account file as JSON, when it is one this build reads: not a missing, damaged or newer
 // one, each of which plays as a fresh account -- one that has nowhere yet.
 static bool ReadAccountJson(const std::string& path, nlohmann::json& j)

@@ -37,6 +37,12 @@ std::string AccountFile(const std::string& dir, const std::string& canonical);
 // not read as a free name -- the caller refuses the login and leaves the file for the owner.
 Save::Result ReadAccountAuth(const std::string& path, std::string& salt, std::string& stored);
 
+// Whether a name is still free to be registered, asked again when a new-account login
+// answers (a name seen free at the hello may have been taken in the meantime): its file has
+// no secret and is not damaged, and nobody -- `heldLive` -- is playing it or choosing a start
+// under it.
+bool NameFreeToRegister(const std::string& path, bool heldLive);
+
 // Starts (#342 S2). The system an account file says its player was in, or empty: no file,
 // a damaged one, one from a newer build (which plays as a fresh account), or one that never
 // said.

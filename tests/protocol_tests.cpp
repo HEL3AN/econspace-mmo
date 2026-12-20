@@ -1394,3 +1394,26 @@ TEST_CASE("a broken perf report is refused, and its numbers are bounded")
     CHECK(out.builtLook == 4);
     CHECK(out.renderer.size() <= 120);
 }
+
+TEST_CASE("a module action with a non-boolean regroup is refused, not thrown")
+{
+    const std::string msg =
+        R"({"v":)" + std::to_string(Proto::PROTO_VERSION) +
+        R"(,"t":"act","verb":"module","slot":0,"group":0,"on":0,"regroup":"x"})";
+    Proto::Action a;
+    bool          ok = true;
+    CHECK_NOTHROW(ok = Proto::DecodeAction(msg, a));
+    CHECK_FALSE(ok);
+}
+
+TEST_CASE("an encoder given a stray invalid byte replaces it instead of throwing")
+{
+    Proto::ChatLines lines;
+    Proto::ChatLine  l;
+    l.channel = "notice";
+    l.text = std::string("ab\xE2\x82") + "cd";  // a split character
+    lines.lines.push_back(l);
+    std::string out;
+    CHECK_NOTHROW(out = Proto::EncodeChatLines(lines));
+    CHECK(out.find("\xEF\xBF\xBD") != std::string::npos);  // U+FFFD
+}

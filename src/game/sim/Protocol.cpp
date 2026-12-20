@@ -456,7 +456,7 @@ std::string EncodeHello(const Hello& h)
     j["acct"] = h.account;
     j["build"] = h.build;
     j["data"] = h.data;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeHello(const std::string& s, Hello& out)
@@ -481,7 +481,7 @@ std::string EncodeChallenge(const Challenge& c)
     j["nonce"] = c.nonce;
     j["salt"] = c.salt;
     j["new"] = c.isNew;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeChallenge(const std::string& s, Challenge& out)
@@ -502,7 +502,7 @@ std::string EncodeAuth(const Auth& a)
     Stamp(j, "auth");
     j["proof"] = a.proof;
     j["stored"] = a.stored;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeAuth(const std::string& s, Auth& out)
@@ -520,7 +520,7 @@ std::string EncodeBye(const Bye& b)
     json j;
     Stamp(j, "bye");
     j["why"] = b.reason;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 // Any version (#341): a Bye is how a server tells a client of another version that it is one,
@@ -548,7 +548,7 @@ std::string EncodeStarts(const Starts& s)
                             { "about", o.about } });
     j["options"] = std::move(options);
     j["random"] = s.randomOnly;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeStarts(const std::string& s, Starts& out)
@@ -582,7 +582,7 @@ std::string EncodeChooseStart(const ChooseStart& c)
     json j;
     Stamp(j, "start");
     j["sys"] = c.system;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeChooseStart(const std::string& s, ChooseStart& out)
@@ -637,7 +637,7 @@ std::string EncodeCommand(const Command& c)
         j["navHold"] = c.navHoldId;
         j["navRange"] = Round2(c.navRange);
     }
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 namespace
@@ -1132,7 +1132,7 @@ std::string EncodeAction(const Action& a)
     json j;
     Stamp(j, "act");
     std::visit(ActionWriter{ j }, a);
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 }  // namespace Proto
@@ -1617,8 +1617,7 @@ bool ReadAction(const json& j, Proto::Action& out)
     {
         Proto::Act::Module a;
         ok = ReadInt(j, "slot", 0, 0, 64, a.slot) && ReadInt(j, "group", 0, 0, 64, a.group) &&
-             ReadInt(j, "on", -1, -1, 1, a.on);
-        a.regroup = j.value("regroup", false);
+             ReadInt(j, "on", -1, -1, 1, a.on) && ReadBool(j, "regroup", a.regroup);
         out = std::move(a);
     }
     else
@@ -2627,7 +2626,7 @@ std::string EncodeSnapshot(const Snapshot& s)
     j["time"] = s.time;
     WriteDelta(nullptr, *StateOf(s), j);
     WriteOnce(s, j);
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeSnapshot(const std::string& s, Snapshot& out)
@@ -2656,7 +2655,7 @@ std::string EncodeAck(const Ack& a)
     json j;
     Stamp(j, "ack");
     j["n"] = a.snapshot;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeAck(const std::string& s, Ack& out)
@@ -2701,7 +2700,7 @@ std::string EncodePerfReport(const PerfReport& r)
     j["cpu"] = cpu;
     if (r.hasGpu)
         j["gms"] = gpu;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodePerfReport(const std::string& s, PerfReport& out)
@@ -2921,7 +2920,7 @@ std::string SnapshotSender::Encode(const Snapshot& s, const std::set<int>& relev
     sent_[n] = std::move(cur);
     while (sent_.size() > HELD)
         sent_.erase(sent_.begin());
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool SnapshotSender::Due(double now)
@@ -2984,7 +2983,7 @@ std::string EncodeLayout(const SystemLayout& s)
     j["sys"] = s.systemId;
     j["rev"] = s.rev;
     j["ents"] = EntityLayoutsJson(s.entities);
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeLayout(const std::string& s, SystemLayout& out)
@@ -3008,7 +3007,7 @@ std::string EncodeLayoutDelta(const LayoutDelta& d)
     j["add"] = EntityLayoutsJson(d.added);
     j["chg"] = EntityLayoutsJson(d.changed);
     j["rem"] = d.removed;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeLayoutDelta(const std::string& s, LayoutDelta& out)
@@ -3034,7 +3033,7 @@ std::string EncodeDesignDef(const DesignDef& d)
     json j;
     Stamp(j, "design");
     j["design"] = Ships::ToJson(d.design);
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeDesignDef(const std::string& s, DesignDef& out)
@@ -3191,7 +3190,7 @@ std::string EncodeFactions(const FactionList& f)
     for (const FactionRelation& r : f.relations)
         rel.push_back(json::array({ r.a, r.b, Factions::StanceName(r.stance) }));
     j["relations"] = std::move(rel);
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeFactions(const std::string& s, FactionList& out)
@@ -3270,7 +3269,7 @@ std::string EncodeGalaxy(const GalaxyState& s)
     j["news"] = s.events;
     if (s.chartBuyer)
         j["buyer"] = { { "fac", FacJ(s.chartFaction) }, { "treasury", s.chartTreasury } };
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeGalaxy(const std::string& s, GalaxyState& out)
@@ -3371,7 +3370,7 @@ std::string EncodeUniverse(const WorldLoader::Universe& u)
     j["sys"] = sys;
     j["links"] = links;
     j["start"] = u.startId;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeUniverse(const std::string& s, WorldLoader::Universe& out)
@@ -3433,7 +3432,7 @@ std::string EncodeChatSay(const ChatSay& c)
     if (!c.channel.empty())
         j["ch"] = c.channel;
     j["text"] = c.text;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeChatSay(const std::string& s, ChatSay& out)
@@ -3468,7 +3467,7 @@ std::string EncodeChatLines(const ChatLines& c)
         lines.push_back(std::move(lj));
     }
     j["lines"] = std::move(lines);
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeChatLines(const std::string& s, ChatLines& out)
@@ -3514,7 +3513,7 @@ std::string EncodeChatMembers(const ChatMembers& m)
             j["corps"] = m.corps;
             break;
         }
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeChatMembers(const std::string& s, ChatMembers& out)
@@ -3574,7 +3573,7 @@ std::string EncodeCorpAct(const CorpAct& a)
         j["allow"] = a.allow;
     if (!a.right.empty())
         j["right"] = a.right;
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeCorpAct(const std::string& s, CorpAct& out)
@@ -3684,7 +3683,7 @@ std::string EncodeCorpView(const CorpView& v)
                 { { "name", i.name }, { "ticker", i.ticker }, { "by", i.by }, { "at", i.at } });
         j["invites"] = std::move(invites);
     }
-    return j.dump();
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool DecodeCorpView(const std::string& s, CorpView& out)

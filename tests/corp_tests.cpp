@@ -500,3 +500,21 @@ TEST_CASE("the CEO or a director sets a member's rules; a member does not (#347)
     REQUIRE(r.SetRole("anna", "cara", Corps::Role::Member).Ok());
     CHECK_FALSE(g.sim.DefenceSetProblem(cara, g.id, d).empty());
 }
+
+TEST_CASE("a corporation refusal quotes long non-ASCII text cut by code point and encodes")
+{
+    Corps::Registry r;
+    std::string     verb = "aa";
+    for (int i = 0; i < 40; i++)
+        verb += "\xE2\x82\xAC";  // EURO SIGN, three bytes: a byte cut would land inside one
+    const Corps::Outcome o = r.Apply("anna", Corps::Act{ verb, "", "", "", "" }, {}, 0.0);
+    const std::string    quoted = o.told.substr(o.told.find('\'') + 1);
+    CHECK(Chat::CountChars(quoted.substr(0, quoted.find('\''))) == 16);
+    CHECK(Chat::Sanitize(o.told, 1000) == o.told);  // valid UTF-8 throughout
+    Proto::ChatLines lines;
+    Proto::ChatLine  l;
+    l.channel = "notice";
+    l.text = "Corporation: " + o.told;
+    lines.lines.push_back(l);
+    CHECK_NOTHROW(Proto::EncodeChatLines(lines));
+}

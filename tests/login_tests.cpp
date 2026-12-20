@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "sim/Auth.h"
+#include "temp_dir.h"
+#include <fstream>
 #include "sim/HostRules.h"
 #include "sim/Login.h"
 #include "sim/Protocol.h"
@@ -91,4 +93,29 @@ TEST_CASE("an answer is accepted only for this nonce and this stored value")
     bad = a;
     bad.stored = Auth::Stored("salt", "other");
     CHECK_FALSE(Login::AnswerAccepted(true, "", bad, nonce));
+}
+
+TEST_CASE("a name seen free at the hello is checked again when the answer comes")
+{
+    TempDir           dir;
+    const std::string path = dir.Path("pilot.json");
+    // The hello: no file, a free name.
+    CHECK(Host::NameFreeToRegister(path, false));
+    // Meanwhile the owner registers it: the file now holds a secret.
+    {
+        std::ofstream out(path);
+        out << R"({"version":1,"auth":{"salt":"s","stored":")" << std::string(64, 'a') << R"("}})";
+    }
+    CHECK_FALSE(Host::NameFreeToRegister(path, false));  // the pending login is refused
+    // Or the owner is playing and has not saved yet.
+    CHECK_FALSE(Host::NameFreeToRegister(dir.Path("none.json"), true));
+    // A file from before secrets is a free name; a damaged one is not.
+    {
+        std::ofstream out(dir.Path("old.json"));
+        out << R"({"version":1})";
+        std::ofstream bad(dir.Path("bad.json"));
+        bad << "{ not json";
+    }
+    CHECK(Host::NameFreeToRegister(dir.Path("old.json"), false));
+    CHECK_FALSE(Host::NameFreeToRegister(dir.Path("bad.json"), false));
 }

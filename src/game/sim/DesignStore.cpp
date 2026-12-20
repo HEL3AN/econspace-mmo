@@ -67,7 +67,8 @@ bool DesignStore::Save(const std::string& path) const
     const json j = { { "version", Save::DESIGNS_VERSION }, { "designs", list } };
     // Renamed into place, never half-written, like every save (#341): a truncated file
     // would be every refitted ship's design gone at the next boot.
-    return Save::WriteFileAtomic(path, j.dump(2) + "\n", 1);
+    return Save::WriteFileAtomic(
+        path, j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n", 1);
 }
 
 Save::Result DesignStore::Load(const std::string& path)

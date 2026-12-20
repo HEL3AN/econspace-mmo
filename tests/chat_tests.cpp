@@ -277,3 +277,15 @@ TEST_CASE("chat messages round-trip, and a say from anyone is read safely (#347)
     CHECK(oddBack.to.empty());
     CHECK(oddBack.text.empty());
 }
+
+TEST_CASE("Sanitize cuts at a code point and drops a broken sequence")
+{
+    std::string euros;
+    for (int i = 0; i < 10; i++)
+        euros += "\xE2\x82\xAC";
+    const std::string cut = Chat::Sanitize(euros, 4);
+    CHECK(Chat::CountChars(cut) == 4);
+    CHECK(cut.size() == 12);
+    CHECK(Chat::Sanitize("ab\xE2\x82"
+                         "cd") == "abcd");
+}
