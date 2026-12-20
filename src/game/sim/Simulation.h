@@ -2275,6 +2275,8 @@ public:
 
     // Feed of galactic events (system seizures/reconquests) — for showing to the player.
     const std::vector<std::string>& Events() const { return events_; }
+    // The news announced since the last call, for the host to put in chat (#647).
+    std::vector<std::string> TakeNews();
 
     // Deterministic simulation RNG (for reproducibility/server).
     void  Seed(unsigned int s) { rng_ = s ? s : 1u; }
@@ -2686,7 +2688,7 @@ private:
     void                                         DecideField(int slot, FieldRegion& fr, int epoch);
     void                                         BirthFields();
     void                  TellMoment(const std::string& kindId, const std::string& systemId,
-                                     const std::string& planet);
+                                     const std::string& planet, const std::string& field);
     bool                  IsCentreSlot(int slot) const;
     std::array<double, 3> RegionOreNeed(int slot) const;
     std::array<double, 3> FieldFlow(int slot) const;
@@ -2801,7 +2803,8 @@ private:
     static constexpr int SETTLE_STEPS = 3;
     unsigned int         rng_ = 0x1234567u;  // RNG state
 
-    std::vector<std::string> events_;  // recent galaxy events (capped)
+    std::vector<std::string> events_;   // recent galaxy events (capped)
+    std::vector<std::string> newsOut_;  // announced, not yet said in chat (#647)
 
     // What each faction knows, and what it has set in motion (#295). Saved. Seeded with
     // its holdings and their neighbours the first time the faction step runs, when the

@@ -146,6 +146,41 @@ TEST_CASE("the nearby list is capped but never drops navigation anchors")
     CHECK(full.size() > brief.size());
 }
 
+TEST_CASE("a field with a life is always listed, and an omen says when it arrives (#647)")
+{
+    Proto::Snapshot s = BaseSnapshot();
+    for (int i = 0; i < 40; i++)
+    {
+        Proto::EntitySnapshot n =
+            Ent(100 + i, Proto::EntityKind::Npc, { (float)(10 + i), 0.0f }, "Hauler");
+        n.role = 0;
+        s.entities.push_back(n);
+    }
+    Proto::EntitySnapshot omen =
+        Ent(9100, Proto::EntityKind::Field, { 8000.0f, 0.0f }, "Ulondor II impact debris");
+    omen.ore = 0;
+    omen.phase = "arriving";
+    omen.arrivesIn = 240.0;
+    s.entities.push_back(omen);
+    Proto::EntitySnapshot fresh =
+        Ent(9101, Proto::EntityKind::Field, { 9000.0f, 0.0f }, "Ulondor II impact debris B");
+    fresh.ore = 0;
+    fresh.phase = "fresh";
+    fresh.oreLeft = 249;
+    fresh.oreMax = 600;
+    fresh.oreCap = 249;
+    s.entities.push_back(fresh);
+
+    Obs::View v;
+    v.snapshot = &s;
+    const std::string out = Obs::Describe(v, Obs::Detail::Brief);
+    CHECK(Has(out, "#9100"));
+    CHECK(Has(out, "arrives in 4 min"));
+    CHECK(Has(out, "#9101"));
+    CHECK(Has(out, "249 left (cap 600)"));
+    CHECK_FALSE(Has(out, "holds 249 now"));
+}
+
 TEST_CASE("layout fills in what the snapshot leaves out")
 {
     Proto::Snapshot s = BaseSnapshot();

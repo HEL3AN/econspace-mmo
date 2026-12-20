@@ -463,6 +463,7 @@ bool Simulation::BirthField(const FieldBirth& b)
         if (belts.empty())
             return false;
         belt = belts[(size_t)rng.Range(0, (int)belts.size() - 1)];
+        where = belt->GetName();
         // It parts with a share of what it holds; the fragments are what it parted with.
         amount = (int)std::floor(belt->GetOre() * kind->moves);
         oreId = Goods::Id(belt->GetResource());
@@ -488,8 +489,8 @@ bool Simulation::BirthField(const FieldBirth& b)
     for (const auto& e : st->entities)
         if (e->GetKind() == EntityKind::Field)
             taken.push_back(e->GetName());
-    auto field = std::make_unique<AsteroidField>(
-        at, b.size, FieldEvents::TitleOf(*kind, SystemName(b.system), where, taken), ore, held);
+    const std::string title = FieldEvents::TitleOf(*kind, SystemName(b.system), where, taken);
+    auto              field = std::make_unique<AsteroidField>(at, b.size, title, ore, held);
     field->SetLife(b.t0, b.hours * HOUR, curve);
     field->Age(time_);
     // The look of the stretch of its life it is born into: the omen, or -- for a field the
@@ -509,18 +510,18 @@ bool Simulation::BirthField(const FieldBirth& b)
     // what is recent is news: a field a new region was given a past with is simply there. A
     // field with an omen says it at the moment, when the omen ends (SyncFieldLook).
     if (time_ >= b.t0 && time_ - b.t0 < std::max(0.01, r.epochHours) * HOUR)
-        TellMoment(kind->id, b.system, where);
+        TellMoment(kind->id, b.system, where, title);
     return true;
 }
 
 void Simulation::TellMoment(const std::string& kindId, const std::string& systemId,
-                            const std::string& planet)
+                            const std::string& planet, const std::string& field)
 {
     const FieldEvents::Kind* kind = FieldEvents::Find(kindId);
     if (kind == nullptr)
         return;
-    const std::string text =
-        Fill(Fill(kind->line, "planet", planet), "system", SystemName(systemId));
+    const std::string text = Fill(
+        Fill(Fill(kind->line, "planet", planet), "system", SystemName(systemId)), "field", field);
     if (OnPublicCharts(systemId))
         Announce("field", std::nullopt, systemId, text);
     else
@@ -557,7 +558,7 @@ void Simulation::SyncFieldLook(const std::string& systemId, AsteroidField& f)
                 if (e->GetKind() == EntityKind::Planet && n++ == f.GetOrbit()->planet)
                     where = e->GetName();
         }
-        TellMoment(kind->id, systemId, where);
+        TellMoment(kind->id, systemId, where, f.GetName());
     }
 }
 

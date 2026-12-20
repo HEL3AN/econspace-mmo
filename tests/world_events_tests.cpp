@@ -241,10 +241,27 @@ TEST_CASE("an Impact is a satellite of a planet; a Collision moves a belt's ore 
     double fragments = 0.0;
     for (const auto& e : home->entities)
         if (e->GetKind() == EntityKind::Field && static_cast<AsteroidField&>(*e).HasLife() &&
-            static_cast<AsteroidField&>(*e).GetName() == FieldEvents::Find("collision")->field)
+            static_cast<AsteroidField&>(*e).GetName() == belt->GetName() + " fragments")
             fragments = static_cast<AsteroidField&>(*e).GetOreMax();
     CHECK(fragments > 0.0);
     CHECK(before - belt->GetOre() == doctest::Approx(fragments).epsilon(0.01));
+}
+
+TEST_CASE("every field with a life has a name a pilot can say (#647)")
+{
+    FieldEvents::Kind              impact = *FieldEvents::Find("impact");
+    const std::vector<std::string> none;
+    CHECK(FieldEvents::TitleOf(impact, "Ulondor", "Ulondor II", none) ==
+          "Ulondor II impact debris");
+    // Two at one planet are told apart, not both "Debris".
+    CHECK(FieldEvents::TitleOf(impact, "Ulondor", "Ulondor II", { "Ulondor II impact debris" }) ==
+          "Ulondor II impact debris B");
+    FieldEvents::Kind collision = *FieldEvents::Find("collision");
+    CHECK(FieldEvents::TitleOf(collision, "Ulondor", "Ulondor Belt", none) ==
+          "Ulondor Belt fragments");
+    // Whatever the world makes carries its own name, not the kind's.
+    for (const FieldEvents::Kind& k : FieldEvents::Kinds())
+        CHECK_FALSE(k.title.empty());
 }
 
 TEST_CASE("the bank and the births are kept by the save (#617)")
@@ -677,6 +694,25 @@ TEST_CASE("a vent wakes on a planet of ice and puffs in cycles; the new kinds re
     Run(sim, 5.0 * 3600.0);  // five puffs later it is the same look, and still there
     CHECK(f->GetArchetype()->id.rfind("field.vent", 0) == 0);
     CHECK(std::string(f->PhaseAt(sim.Time())) == "fresh");
+}
+
+TEST_CASE("an event's news is handed to the host once, and names the field (#647)")
+{
+    LoadData();
+    Simulation sim;
+    MakeWorld(sim, 13);
+    Run(sim, 4.0);
+    sim.TakeNews();
+    const std::string system = SystemWithStar(sim);
+    REQUIRE_FALSE(system.empty());
+    Simulation::FieldBirth b;
+    std::string            why;
+    REQUIRE(sim.BirthFieldNow("comet", system, b, why, 0.0));
+    const std::vector<std::string> news = sim.TakeNews();
+    if (!news.empty())  // a system on the public charts says it; one that is not keeps it to its
+                        // own
+        CHECK(news.back().find("comet") != std::string::npos);
+    CHECK(sim.TakeNews().empty());
 }
 
 TEST_CASE("a pilot who is there when a comet comes has it in the journal, said as the world "

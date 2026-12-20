@@ -12,12 +12,13 @@
             "size": [900, 1500],
             "orbit": { "radius": 2.5, "speed": 0.00002 },
             "field": "Debris",
+            "title": "{planet} impact debris",
             "omen": { "minutes": 20, "distance": 5 },
             "archetypes": {
                 "public": { "arriving": "field.incoming", "fresh": "field.debris.fresh", "mature": "field.debris.mature", "scattered": "field.debris.scattered" },
                 "signature": { "arriving": "field.incoming.small", "fresh": "field.debris.fresh.small", "mature": "field.debris.mature.small", "scattered": "field.debris.scattered.small" }
             },
-            "line": "A stream of rock has struck {planet} of {system}; debris is spreading along its orbit."
+            "line": "A stream of rock has struck {planet} of {system}; {field} is spreading along its orbit."
         },
         {
             "id": "collision",
@@ -28,11 +29,12 @@
             "hours": [12, 24],
             "size": [500, 900],
             "field": "Fragments",
+            "title": "{place} fragments",
             "archetypes": {
                 "public": { "fresh": "field.fragments.fresh", "mature": "field.fragments.mature", "scattered": "field.fragments.scattered" },
                 "signature": { "fresh": "field.fragments.fresh.small", "mature": "field.fragments.mature.small", "scattered": "field.fragments.scattered.small" }
             },
-            "line": "Two rocks of a belt in {system} have met; bright fragments are drifting off it."
+            "line": "Two rocks of a belt in {system} have met; {field} is drifting off it."
         },
         {
             "id": "comet",

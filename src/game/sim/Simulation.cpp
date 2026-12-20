@@ -44,12 +44,23 @@ void Simulation::PushEvent(const std::string& msg)
     Announce("news", std::nullopt, std::string(), msg);
 }
 
+std::vector<std::string> Simulation::TakeNews()
+{
+    std::vector<std::string> out;
+    out.swap(newsOut_);
+    return out;
+}
+
 void Simulation::Announce(const std::string& kind, std::optional<FactionId> faction,
                           const std::string& system, const std::string& text)
 {
     events_.push_back(text);
     if (events_.size() > 8)
         events_.erase(events_.begin());  // keep the last 8
+    // ...and what a host has not yet said in chat (#647): the same line, drained once.
+    newsOut_.push_back(text);
+    if (newsOut_.size() > 32)
+        newsOut_.erase(newsOut_.begin());
     // ...and the history keeps it, with a time and a number (#295).
     Record(kind, faction, system, text);
 }

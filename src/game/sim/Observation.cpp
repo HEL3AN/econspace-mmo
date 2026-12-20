@@ -189,9 +189,8 @@ std::string Line(const Seen& s, const Proto::PlayerView& p,
             extra += "  " + (e.stage.empty() ? e.phase : e.stage);
         if (e.oreMax > 0 &&
             e.phase != "arriving")  // what is left of it (#348), and of what it can hold now (#617)
-            extra += e.oreCap >= 0 && e.oreCap < e.oreMax
-                         ? Fmt(" %d/%d left (holds %d now)", e.oreLeft, e.oreMax, e.oreCap)
-                         : Fmt(" %d/%d left", e.oreLeft, e.oreMax);
+            extra += Fmt(" %d left (cap %d)",
+                         e.oreCap >= 0 ? std::min(e.oreLeft, e.oreCap) : e.oreLeft, e.oreMax);
         // A field with a life says when it is gone.
         if (layout != nullptr)
         {
@@ -1738,8 +1737,11 @@ std::string Describe(const View& view, Detail detail)
         if (s.hostile)
             continue;  // already listed
         // ...and the convoy a job has the pilot escort (#430), however far it is.
+        // ...and a field with a life, an event of the world (#617, #647): a pilot told of an
+        // impact must be able to find what it left, however busy the system.
         bool anchor = s.e->kind == Proto::EntityKind::Station ||
-                      s.e->kind == Proto::EntityKind::Gate || s.convoy != ConvoyPart::None;
+                      s.e->kind == Proto::EntityKind::Gate || s.convoy != ConvoyPart::None ||
+                      (s.e->kind == Proto::EntityKind::Field && !s.e->phase.empty());
         if (shown >= cap && !anchor)
         {
             skipped++;

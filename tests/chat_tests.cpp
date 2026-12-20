@@ -87,6 +87,15 @@ TEST_CASE("the operator's line reaches everyone online (#347)")
     CHECK(out[0].line.from.empty());
 }
 
+TEST_CASE("the world's news reaches everyone online on its own channel (#647)")
+{
+    Chat::Hub                         hub;
+    const std::vector<Chat::Delivery> out =
+        hub.Broadcast("Ulondor II impact debris is spreading", ONLINE, 5.0, Chat::NEWS);
+    CHECK(Recipients(out) == std::vector<int>{ 1, 2, 3 });
+    CHECK(out[0].line.channel == std::string(Chat::NEWS));
+}
+
 TEST_CASE("a pilot who talks too fast is told to wait, and may talk again later (#347)")
 {
     Chat::Limits limits;

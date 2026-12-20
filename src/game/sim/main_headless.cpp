@@ -2887,6 +2887,10 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
         // Who is in each local channel, after the layouts above: a pilot is told who is in a
         // system once it has been told it is there (#347).
         SendPresence(clients, sim, chat, net);
+        // The news, in chat, so it scrolls back (#647): the lines the feed was given.
+        for (const std::string& line : sim.TakeNews())
+            SendChat(clients,
+                     chat.Broadcast(line, ChatPilots(clients, sim), ChatClock(), Chat::NEWS), net);
         // What happened to pilots who are not on (#431 C2): into the pending part of their
         // journal, in their account file, which LoadAccount gives them at login. Rare -- an
         // attack is one entry however many hits it took.

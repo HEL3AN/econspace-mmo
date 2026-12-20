@@ -266,11 +266,11 @@ std::vector<Delivery> Hub::Say(const Pilot& from, const Proto::ChatSay& say,
 }
 
 std::vector<Delivery> Hub::Broadcast(std::string_view text, const std::vector<Pilot>& online,
-                                     double now)
+                                     double now, const char* channel)
 {
     std::vector<Delivery> out;
     Proto::ChatLine       line;
-    line.channel = SERVER;
+    line.channel = channel;
     line.text = Sanitize(text);
     line.at = (long long)now;
     if (line.text.empty())
