@@ -14,7 +14,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
 # Project name and language. After this line CMake knows we write in C++.
 # C as well as C++: Clay, the layout engine inside windows, is C99 and is compiled as C (#297).
-project(EconSpace VERSION 0.1.0 LANGUAGES C CXX)
+project(EconSpace VERSION 0.2.0 LANGUAGES C CXX)
 
 # --- The version: one source of truth (#400) ---------------------------------------------
 # The number above is the release's semver: tags are v<it>, and a client and a server refuse

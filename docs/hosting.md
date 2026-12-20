@@ -14,11 +14,11 @@ your friends to use a secret they use nowhere else.
 
 You need `econserver` with `data/` beside it. Either unpack a release, or build one.
 
-**From a release.** Download `econspace-<version>-<codename>-linux.tar.gz` (for 0.1, `econspace-0.1.0-anchor-linux.tar.gz`) and unpack it into `/opt/econspace`:
+**From a release.** Download `econspace-<version>-<codename>-linux.tar.gz` (for 0.2, `econspace-0.2.0-beacon-linux.tar.gz`) and unpack it into `/opt/econspace`:
 
 ```sh
 sudo mkdir -p /opt/econspace
-sudo tar xzf econspace-0.1.0-anchor-linux.tar.gz -C /opt/econspace --strip-components=1
+sudo tar xzf econspace-0.2.0-beacon-linux.tar.gz -C /opt/econspace --strip-components=1
 ls /opt/econspace          # econserver, econspace, econagent, data/, README.txt
 ```
 
