@@ -915,12 +915,12 @@ struct PlayerView
     float   armour = 0.0f, maxArmour = 0.0f;  // the layer between them (#464, slice 8)
     // The shield waits `shieldWait` seconds after a hit before it refills (#619 slice 4); the
     // capacitor every active module draws on, what is in it, what it holds and what it refills.
-    float   shieldWait = 0.0f;
-    float   energy = 0.0f, maxEnergy = 0.0f, recharge = 0.0f;
-    int     cargoUsed = 0, cargoCap = 0;
-    int     oreCap = 0;           // of cargoCap, the room only mined goods may fill (#572)
-    int     dockedStationId = 0;  // docked station id (0 — in flight); server-authoritative
-    int     warpPhase = 0;        // 0 none, 1 aligning, 2 warp
+    float shieldWait = 0.0f;
+    float energy = 0.0f, maxEnergy = 0.0f, recharge = 0.0f;
+    int   cargoUsed = 0, cargoCap = 0;
+    int   oreCap = 0;           // of cargoCap, the room only mined goods may fill (#572)
+    int   dockedStationId = 0;  // docked station id (0 — in flight); server-authoritative
+    int   warpPhase = 0;        // 0 none, 1 aligning, 2 warp
     // Server-authoritative navigation (warp/autopilot): the client mirrors it and keeps
     // no warp-timer scale of its own (otherwise "bar ready" and flight start diverge).
     float   warpAlign = 0.0f;  // remaining warp spin-up timer
