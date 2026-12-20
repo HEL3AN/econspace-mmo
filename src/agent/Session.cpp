@@ -13,7 +13,7 @@ namespace Agent
 {
 
 bool Session::Connect(const std::string& host, unsigned short port, const std::string& account,
-                      const std::string& secret)
+                      const std::string& secret, const std::string& invite)
 {
     account_ = account;
     if (!Net::Startup())
@@ -27,7 +27,7 @@ bool Session::Connect(const std::string& host, unsigned short port, const std::s
     // An agent is a player like any other, so it logs in the same way and through the
     // same code (#3, #42, #106).
     std::string why;
-    if (!Auth::ClientHandshake(*conn_, account, secret, 10.0, why))
+    if (!Auth::ClientHandshake(*conn_, account, secret, 10.0, why, invite))
     {
         byeReason_ = why;
         Rpc::Log("econagent: could not log in: " + why +

@@ -4,7 +4,8 @@
 #   sudo ./install-server.sh econspace-<version>-<codename>-linux.tar.gz [options]
 #
 # Options:
-#   --allow NAME      put an account name on the allowlist (repeat for each friend)
+#   --allow NAME      put an account name on the allowlist with an invite code (repeat for each
+#                     friend); the codes are printed at the end -- send each friend theirs
 #   --port N          the game's TCP port for a new world (default 50800)
 #   --memory SIZE     the most memory the server may use, e.g. 1G (systemd MemoryMax)
 #   --cpu PERCENT     the most CPU it may use, e.g. 150% = one and a half cores (CPUQuota)
@@ -14,7 +15,7 @@
 #   - a system user `econspace` with no shell, owning /var/lib/econspace and nothing more;
 #   - the package unpacked into /opt/econspace (an older one moved aside, never deleted);
 #   - a world in /var/lib/econspace/world made by `econserver init`, only if there is none;
-#   - the names given with --allow added to its allowlist;
+#   - the names given with --allow added to its allowlist, each with a fresh invite code;
 #   - the service unit from the package, with the limits given, enabled and (re)started;
 #   - the game port allowed in ufw, if ufw is already active. It never enables ufw: on a
 #     machine whose SSH is not on port 22 that would lock you out.
@@ -107,13 +108,23 @@ if [ -e "$world/server.json" ]; then
 else
     sudo -u econspace "$opt/econserver" init "$world" --port "$port"
 fi
+# An invite code binds a name to the person it was sent to: the first login with the name needs
+# it, so a name that became known cannot be claimed first by someone else. Made as the server
+# makes one (`allow NAME`): ten characters from an alphabet with no look-alikes.
+invites=()
 for name in "${allow[@]}"; do
-    if sudo -u econspace grep -qxF -- "$name" "$world/allowlist.txt" 2>/dev/null; then
+    line=$(sudo -u econspace awk -v n="$name" '{ sub(/#.*/, "") } $1 == n { print; exit }' \
+        "$world/allowlist.txt" 2>/dev/null || true)
+    if [ -n "$line" ]; then
+        code=$(printf '%s\n' "$line" | awk '{ print $2 }')
         echo "$name is already on the allowlist"
     else
-        printf '%s\n' "$name" | sudo -u econspace tee -a "$world/allowlist.txt" >/dev/null
+        code=$(LC_ALL=C tr -dc 'A-HJ-NP-Z2-9' </dev/urandom | head -c 10 || true)
+        [ ${#code} -eq 10 ] || die "could not make an invite code for $name"
+        printf '%s %s\n' "$name" "$code" | sudo -u econspace tee -a "$world/allowlist.txt" >/dev/null
         echo "allowed $name"
     fi
+    invites+=("$name ${code:--}")
 done
 
 # sudo -u applies its own umask, so the world is closed to others here, whatever made it.
@@ -154,6 +165,14 @@ else
     say "Not started (--no-start): sudo systemctl start econserver"
 fi
 
+if [ ${#invites[@]} -gt 0 ]; then
+    echo
+    echo "Invite codes (a name's first login needs its code; send each to its person):"
+    for entry in "${invites[@]}"; do
+        printf '  %-34s %s\n' "${entry%% *}" "${entry#* }"
+    done
+    echo "  Later: sudo -u econspace $opt/econserver admin $world allow NAME   (prints a code)"
+fi
 echo
 echo "Console: sudo -u econspace $opt/econserver admin $world status"
 echo "Log:     journalctl -u econserver -f"

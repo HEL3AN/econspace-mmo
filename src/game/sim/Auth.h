@@ -45,7 +45,11 @@ std::string Proof(const std::string& nonce, const std::string& stored);
 // yet: the server answers by continuing, or by sending Bye, which both clients already
 // surface. Nothing is polled after the answer is sent, so the layout and snapshot that
 // follow are left for the caller.
+//
+// `invite` is the code a server's admin sent with the name; it is needed for a first login
+// only, and sent whenever it is given.
 bool ClientHandshake(ITransport& conn, const std::string& account, const std::string& secret,
-                     double timeoutSeconds, std::string& error);
+                     double timeoutSeconds, std::string& error,
+                     const std::string& invite = std::string());
 
 }  // namespace Auth

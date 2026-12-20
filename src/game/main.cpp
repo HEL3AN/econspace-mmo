@@ -30,6 +30,9 @@ static int Usage(const char* exe)
                  "EconSpace — connect to a server:\n"
                  "  %s connect <host> <port> <name> <secret>\n"
                  "      the secret is this account's; the first login sets it\n"
+                 "      --invite CODE\n"
+                 "                 the invite code the server's admin sent with your name:\n"
+                 "                 needed for the first login only\n"
                  "      --zoom Z   start the camera at zoom Z (1 = a unit is a pixel)\n"
                  "      --warp X Y warp to the point (X, Y) two seconds after joining\n"
                  "      --map      start with the galaxy map open (G/Esc closes it)\n"
@@ -155,6 +158,7 @@ int main(int argc, char** argv)
     bool                 keepLayout = false;  // --keeplayout: ui_layout.json in a scripted run
     std::string          openWindows;         // --open radar,missions,settings
     std::string          startAt;             // --start ID|random (#342 S2)
+    std::string          invite;  // --invite CODE: the first login on a server with a list
     for (int i = 6; i < argc; i++)
         if (std::strcmp(argv[i], "--zoom") == 0 && i + 1 < argc)
             startZoom = (float)std::atof(argv[++i]);
@@ -222,6 +226,8 @@ int main(int argc, char** argv)
             cblind = true;
         else if (std::strcmp(argv[i], "--start") == 0 && i + 1 < argc)
             startAt = argv[++i];
+        else if (std::strcmp(argv[i], "--invite") == 0 && i + 1 < argc)
+            invite = argv[++i];
         else if ((std::strcmp(argv[i], "--click") == 0 ||
                   std::strcmp(argv[i], "--right-click") == 0) &&
                  i + 3 < argc)
@@ -299,7 +305,7 @@ int main(int argc, char** argv)
     // nobody behind it, and it drops one that stays silent.
     {
         std::string why;
-        if (!Auth::ClientHandshake(*conn, account, secret, 10.0, why))
+        if (!Auth::ClientHandshake(*conn, account, secret, 10.0, why, invite))
         {
             conn.reset();
             ErrorScreen::Show({ "Could not join the server", "Logging in to " + host + ":" +

@@ -271,7 +271,7 @@ jobs:
           systemctl is-active econserver
           systemctl show econserver -p MemoryMax -p CPUQuotaPerSecUSec
           ss -tln | grep -q ":50899 "
-          sudo grep -qx ci_pilot /var/lib/econspace/world/allowlist.txt
+          sudo grep -qE "^ci_pilot [A-HJ-NP-Z2-9]{10}$" /var/lib/econspace/world/allowlist.txt   # the name and its invite code
           # The world is the service user's alone; the program is readable by all.
           [ "$(sudo stat -c %a /var/lib/econspace/world)" = 700 ]
           [ "$(stat -c %a /opt/econspace/econserver)" = 755 ]
@@ -280,7 +280,7 @@ jobs:
           sudo ./tools/dist/install-server.sh "$pkg" --allow ci_pilot
           systemctl is-active econserver
           sudo test -f /var/lib/econspace/world/server.json
-          [ "$(sudo grep -cx ci_pilot /var/lib/econspace/world/allowlist.txt)" = 1 ]
+          [ "$(sudo grep -c "^ci_pilot " /var/lib/econspace/world/allowlist.txt)" = 1 ]   # an update keeps one line and its code
           grep -q "MemoryMax=1G" /etc/systemd/system/econserver.service.d/limits.conf
           ls -d /opt/econspace.before-*
           # The hardened unit still serves its console, and how exposed it is, by systemd's measure.

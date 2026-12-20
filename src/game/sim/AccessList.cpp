@@ -1,7 +1,7 @@
 #include "sim/AccessList.h"
 
 #include "core/PathUtil.h"
-
+#include "net/OsRandom.h"
 #include "sim/HostRules.h"
 #include "sim/SaveFile.h"
 
@@ -65,7 +65,69 @@ std::vector<std::string> Lines(const std::string& text)
     return out;
 }
 
+// Upper case, so a code typed in lower case still matches; a code is not a secret kept in
+// case.
+std::string Fold(const std::string& s)
+{
+    std::string out = s;
+    for (char& c : out)
+        c = (char)std::toupper((unsigned char)c);
+    return out;
+}
+
+// Equal, in a time that depends on how long the two are and not on where they differ.
+bool ConstantTimeEqual(const std::string& a, const std::string& b)
+{
+    unsigned     diff = (unsigned)(a.size() ^ b.size());
+    const size_t n = a.size() > b.size() ? a.size() : b.size();
+    for (size_t i = 0; i < n; i++)
+    {
+        const unsigned x = i < a.size() ? (unsigned char)a[i] : 0u;
+        const unsigned y = i < b.size() ? (unsigned char)b[i] : 0u;
+        diff |= x ^ y;
+    }
+    return diff == 0;
+}
+
+constexpr size_t INVITE_MIN = 4;
+constexpr size_t INVITE_MAX = 64;
+
 }  // namespace
+
+std::string AccessList::MakeInviteCode()
+{
+    // 32 characters, so a random byte's low five bits pick one with no bias.
+    static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    unsigned char     raw[INVITE_LENGTH];
+    if (!Net::OsRandom(raw, sizeof(raw)))
+        return std::string();  // never a weaker code: the caller says it could not make one
+    std::string out;
+    for (const unsigned char b : raw)
+        out.push_back(alphabet[b & 31]);
+    return out;
+}
+
+AccessList::Invite AccessList::CheckInvite(const std::string& account, const std::string& supplied,
+                                           bool isNewAccount) const
+{
+    if (!isNewAccount || !listRequired_)
+        return Invite::NotNeeded;
+    const auto line = codes_.find(account);
+    if (line == codes_.end())
+        return Invite::NotNeeded;
+    if (supplied.empty())
+        return Invite::Missing;
+    return ConstantTimeEqual(Fold(supplied), Fold(line->second)) ? Invite::Ok : Invite::Wrong;
+}
+
+std::string AccessList::InviteRefusal(Invite verdict)
+{
+    if (verdict == Invite::Missing)
+        return "This name needs an invite code: ask the server's admin";
+    if (verdict == Invite::Wrong)
+        return "That invite code is not right for this name";
+    return std::string();
+}
 
 bool AccessList::ListRequired(bool isPublic, bool open, bool allowlistExists)
 {
@@ -119,6 +181,7 @@ void AccessList::Reload()
     banStamp_ = StampOf(banPath_);
     blockStamp_ = StampOf(blockPath_);
     allowed_.clear();
+    codes_.clear();
     bans_.clear();
     blocked_.clear();
     problems_.clear();
@@ -146,7 +209,15 @@ void AccessList::Reload()
             if (isBans)
                 bans_[name] = rest;
             else
+            {
                 allowed_.insert(name);
+                // `name code`: the first word after the name; any more is a comment.
+                std::string code = rest.substr(0, rest.find_first_of(" \t"));
+                if (!code.empty() && code != "-")
+                    codes_[name] = code;
+                else
+                    codes_.erase(name);
+            }
         }
     };
     readFile(allowPath_, false);
@@ -223,18 +294,42 @@ bool AccessList::AppendLine(const std::string& path, const std::string& line, st
 
 std::string AccessList::Allow(const std::string& typed, bool& ok)
 {
+    return Allow(typed, std::string(), ok);
+}
+
+std::string AccessList::Allow(const std::string& typed, const std::string& given, bool& ok)
+{
     ok = false;
     const std::string name = CanonicalAccount(typed);
     if (name.empty())
         return "\"" + typed + "\" is not an account name";
     if (allowed_.count(name) != 0)
-        return name + " is already on the allowlist";
+    {
+        const auto code = codes_.find(name);
+        return name + " is already on the allowlist, " +
+               (code == codes_.end() ? std::string("with no invite code")
+                                     : "invite code " + code->second);
+    }
+    // "" is a fresh code, "-" none; anything else is the admin's own.
+    std::string code = given;
+    if (code.empty())
+    {
+        code = MakeInviteCode();
+        if (code.empty())
+            return "the system's random generator failed; no invite code was made";
+    }
+    else if (code != "-" && (code.size() < INVITE_MIN || code.size() > INVITE_MAX ||
+                             code.find('#') != std::string::npos))
+        return "an invite code is " + std::to_string(INVITE_MIN) + " to " +
+               std::to_string(INVITE_MAX) + " characters, with no spaces and no #";
+    const bool  none = code == "-";
     std::string error;
-    if (!AppendLine(allowPath_, name, error))
+    if (!AppendLine(allowPath_, none ? name : name + " " + code, error))
         return error;
     Reload();
     ok = true;
-    std::string said = name + " added to " + allowPath_;
+    std::string said =
+        "allowed " + name + (none ? std::string(", no invite code") : ", invite code " + code);
     if (bans_.count(name) != 0)
         said += " (but banned: unban to let them in)";
     else if (!listRequired_)

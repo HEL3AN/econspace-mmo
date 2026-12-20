@@ -27,6 +27,8 @@ You fly a ship in a persistent galaxy: mine, trade, run missions, fight, build r
 
 On Windows, `start-server.bat` and `connect-example.bat` in the zip do the same with a double-click.
 
+A server your friends play on keeps a list of names, and each name comes with an **invite code** its host sends you. Give it on your first login only: `./econspace connect <address> 50800 pilot hunter2 --invite K7M2QX9PTD` (or `connect-example.bat`'s `--invite` line). After that the secret is enough. The code is what keeps someone else from taking your name before you do.
+
 **On macOS** the build is not signed yet, so macOS refuses to open it with a double-click ("cannot be verified"). Either right-click (Control-click) a program in Finder, choose *Open* and confirm, once per program; or clear the quarantine on the whole folder in Terminal, then run it from there as above:
 
 ```sh

@@ -15,6 +15,7 @@
 #include "core/Blueprint.h"
 #include "core/Faction.h"
 #include "entities/Nebula.h"
+#include "sim/AccessList.h"
 #include "entities/NpcShip.h"
 #include "entities/Ship.h"
 #include "entities/ShipType.h"
@@ -433,6 +434,54 @@ TEST_CASE("each failed login doubles the wait before the next, and a success cle
     gate.Expire(4000.0);
     gate.LoginFailed(a, "ann", 4000.0);
     CHECK(gate.LoginWait(a, "ann", 4000.0) == doctest::Approx(1.0));
+}
+
+// An invite code is the one thing that claims a name the first time: wrong ones cost the
+// same wait as a wrong secret, and the answer is held to the code again, as to the name.
+TEST_CASE("a wrong invite code counts toward the back-off, and the answer is checked again")
+{
+    using Host::AccessList;
+    const TempDir     tmp;
+    const std::string folder = tmp.MakeDir("world") + "/";
+    {
+        std::ofstream out(folder + "allowlist.txt");
+        out << "bob K7M2QX9P\n";
+    }
+    AccessList access;
+    access.Open(folder, true);
+    Host::Gate        gate;
+    const std::string addr = "10.0.0.9";
+
+    // The host loop: a wrong code is a failed login from that address for that name.
+    CHECK(gate.LoginWait(addr, "bob", 0.0) == 0.0);
+    CHECK(access.CheckInvite("bob", "GUESS", true) == AccessList::Invite::Wrong);
+    gate.LoginFailed(addr, "bob", 0.0);
+    CHECK(gate.LoginWait(addr, "bob", 0.0) == doctest::Approx(1.0));
+    gate.LoginFailed(addr, "bob", 1.0);
+    CHECK(gate.LoginWait(addr, "bob", 1.0) == doctest::Approx(2.0));
+    // ...and is slowed whatever it sends next, even the right code: the wait comes first.
+    CHECK(gate.LoginWait(addr, "bob", 1.5) > 0.0);
+
+    // At the answer (the hello may be half a minute old): the code is held to again, and a name
+    // someone registered in between is still not free.
+    const std::string account = tmp.Path("bob.json");
+    CHECK(Host::NameFreeToRegister(account, false));
+    CHECK(access.CheckInvite("bob", "K7M2QX9P", true) == AccessList::Invite::Ok);
+    {
+        std::ofstream out(folder + "allowlist.txt");  // the admin changed the code meanwhile
+        out << "bob OTHER2222\n";
+    }
+    access.Reload();
+    CHECK(access.CheckInvite("bob", "K7M2QX9P", true) == AccessList::Invite::Wrong);
+    CHECK(access.CheckInvite("bob", "OTHER2222", true) == AccessList::Invite::Ok);
+    CHECK_FALSE(Host::NameFreeToRegister(account, true));  // taken live in the meantime
+    {
+        std::ofstream out(account);
+        out << R"({"version":1,"auth":{"salt":"s","stored":"abc"}})";
+    }
+    CHECK_FALSE(Host::NameFreeToRegister(account, false));  // or saved in the meantime
+    // That account exists now: it logs in with its secret and is not asked for a code.
+    CHECK(access.CheckInvite("bob", "", false) == AccessList::Invite::NotNeeded);
 }
 
 // The world is written on a thread of its own (#350): what is saved is built on the caller's

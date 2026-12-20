@@ -313,9 +313,10 @@ bool InitWorldDir(const std::string& dir, const ServerConfig& c, std::string& er
     if (!fs::exists(PathUtil::ToPath(allow), ec))
     {
         std::ofstream out(allow, std::ios::binary);
-        out << "# Who may play here: one account name per line. Anything after the name, and\n"
-               "# a line starting with #, is ignored. The server reads this file again when it\n"
-               "# changes; the console's `allow <name>` and `deny <name>` edit it too.\n";
+        out << "# Who may play here: one account name per line, then (optionally) the invite\n"
+               "# code that name's first login must bring: `alice K7M2QX9PTD`. A line starting\n"
+               "# with # is ignored. The server reads this file again when it changes; the\n"
+               "# console's `allow <name>` (makes a code), `invites` and `deny <name>` edit it.\n";
         if (!out)
         {
             error = allow + " could not be written";

@@ -10,7 +10,12 @@
 // world's folder beside world.json, so the owner can read and edit them with anything.
 //
 //   allowlist.txt   one account per line: the only names that may log in, or create an
-//                   account. `#` starts a comment; anything after the name is ignored.
+//                   account. `#` starts a comment. `name` alone lets the name in; `name code`
+//                   (an invite code) does too, but a *new* account under that name must
+//                   say the code in its Hello, so a name that became known cannot be claimed
+//                   by someone else before the person it was meant for logs in. An account
+//                   that exists logs in with its secret and is never asked for a code. Anything
+//                   after the code is ignored.
 //   bans.txt        one account per line, then the reason, which the player is told.
 //   names_blocked.txt  one entry per line that no system a pilot names may hold (#431 N3),
 //                   on top of the built-in filter: a word (or words), matched as a word of
@@ -52,9 +57,33 @@ public:
     bool ReloadIfChanged();
     void Reload();
 
+    // What a Hello's invite code means for `account` (already canonical): a new account whose
+    // line has a code must bring it. Compared in constant time, in any letter case.
+    enum class Invite
+    {
+        NotNeeded,  // an existing account, no code on the line, or a list that is not checked
+        Ok,         // the code is the line's
+        Missing,    // the line has a code and none was sent
+        Wrong       // the line has a code and this is not it
+    };
+    Invite CheckInvite(const std::string& account, const std::string& supplied,
+                       bool isNewAccount) const;
+    // What a Bye says for `Missing` or `Wrong` (empty for the others).
+    static std::string InviteRefusal(Invite verdict);
+
+    // A fresh invite code: kInviteLength characters from an alphabet with no look-alikes
+    // (no 0/O/1/I/l), from the operating system's generator.
+    static constexpr int INVITE_LENGTH = 10;
+    static std::string   MakeInviteCode();
+
     // The console's verbs. Each returns what to tell the operator; `ok` says whether
     // anything changed. A name that is not a name changes nothing.
+    //
+    // `allow name` writes `name code` with a fresh code; `allow name CODE` sets that code;
+    // `allow name -` adds the name alone. A name already on the list keeps its line, and what
+    // is said carries its code.
     std::string Allow(const std::string& name, bool& ok);
+    std::string Allow(const std::string& name, const std::string& code, bool& ok);
     std::string Deny(const std::string& name, bool& ok);
     std::string Ban(const std::string& name, const std::string& reason, bool& ok);
     std::string Unban(const std::string& name, bool& ok);
@@ -63,7 +92,10 @@ public:
     // compares it to the last it saw and removes whoever is now refused.
     int Generation() const { return generation_; }
 
-    const std::set<std::string>&              Allowed() const { return allowed_; }
+    const std::set<std::string>& Allowed() const { return allowed_; }
+    // Names whose line has a code, with it: who has an invite waiting (the console's
+    // `invites` leaves out those that already have an account).
+    const std::map<std::string, std::string>& Invites() const { return codes_; }
     const std::map<std::string, std::string>& Bans() const { return bans_; }
     // names_blocked.txt's entries, as typed (Gen::ChosenNameBlocked folds them).
     const std::vector<std::string>& NamesBlocked() const { return blocked_; }
@@ -90,7 +122,8 @@ private:
     std::string                        banPath_;
     bool                               listRequired_ = false;
     std::set<std::string>              allowed_;
-    std::map<std::string, std::string> bans_;  // account -> reason
+    std::map<std::string, std::string> codes_;  // account -> invite code, where the line has one
+    std::map<std::string, std::string> bans_;   // account -> reason
     std::string                        blockPath_;
     std::vector<std::string>           blocked_;
     std::vector<std::string>           problems_;
