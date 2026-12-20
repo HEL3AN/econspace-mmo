@@ -568,16 +568,9 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
                 // Another pilot under their corporation's ticker (#347).
                 std::string name =
                     row.entity->kind == Proto::EntityKind::PlayerShip ? Tagged(row.name) : row.name;
-                // An event's field is named after its planet or belt, which carries the system's
-                // name ("Quelumir Minor III impact debris"): in the list of this system that part
-                // is the one thing already known, and it is what the column cuts the rest for
-                // (#663). The full name stays on the target card.
-                if (row.entity->kind == Proto::EntityKind::Field)
-                    if (const WorldLoader::SystemInfo* here = CurrentSystemInfo();
-                        here != nullptr && !here->name.empty() &&
-                        name.size() > here->name.size() + 1 &&
-                        name.compare(0, here->name.size() + 1, here->name + " ") == 0)
-                        name = name.substr(here->name.size() + 1);
+                // The system's own name is in the header: cut it from the front (#663).
+                if (const WorldLoader::SystemInfo* here = CurrentSystemInfo(); here != nullptr)
+                    name = Overview::ShortName(name, here->name);
                 // The convoy an escort job has this pilot fly with (#430), in the accent: it
                 // is what the pilot is here for, and the list is where that is said (#117).
                 const bool convoy =

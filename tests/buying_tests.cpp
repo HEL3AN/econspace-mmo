@@ -583,3 +583,15 @@ TEST_CASE("a holding shops within reach: what is not here is bought next door, a
     CHECK(coming > 0.0f);
     CHECK(st->agg.presence[f] > presence);  // they are home, and counted again
 }
+
+TEST_CASE("the overview cuts the system's name from the front of a name, at a word (#663)")
+{
+    CHECK(Overview::ShortName("Morara Minor Exchange", "Morara Minor") == "Exchange");
+    CHECK(Overview::ShortName("Morara Minor III impact debris", "Morara Minor") ==
+          "III impact debris");
+    CHECK(Overview::ShortName("Morara Minor", "Morara Minor") == "Morara Minor");
+    CHECK(Overview::ShortName("Morara Minor ", "Morara Minor") == "Morara Minor ");
+    CHECK(Overview::ShortName("Arakan Station", "Ara") == "Arakan Station");
+    CHECK(Overview::ShortName("Traders Guild patrol", "Morara Minor") == "Traders Guild patrol");
+    CHECK(Overview::ShortName("Star", "") == "Star");
+}
