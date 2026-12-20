@@ -53,6 +53,10 @@ void Make(Simulation& sim, uint64_t seed, const std::string& seal = std::string(
     REQUIRE(sim.OpenGalaxy(Params(seed), DATA, log));
     sim.InitGalaxy();
     sim.MaterializeAllSystems(DATA + "systems/");
+    // These cases are about what factions do on a calm road, not about the lone pirates that
+    // lurk next to a core (#651).
+    for (auto& kv : sim.Systems())
+        kv.second.agg.presence[Factions::Pirates()] = 0.0f;
     // A ship is bought from the shelves now (#566), and these cases are about what factions
     // do with the ships they have, not about whether the markets can build them: every shelf
     // is full of everything.

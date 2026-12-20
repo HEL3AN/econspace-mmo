@@ -57,6 +57,10 @@ void Make(Simulation& sim, uint64_t seed)
     REQUIRE(sim.OpenGalaxy(Params(seed), DATA, {}));
     sim.InitGalaxy();
     sim.MaterializeAllSystems(DATA + "systems/");
+    // These cases are about what factions do on a calm road, not about the lone pirates that
+    // lurk next to a core (#651).
+    for (auto& kv : sim.Systems())
+        kv.second.agg.presence[Factions::Pirates()] = 0.0f;
 }
 
 void RunMinutes(Simulation& sim, double minutes)

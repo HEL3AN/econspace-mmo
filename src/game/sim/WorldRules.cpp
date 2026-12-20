@@ -616,12 +616,16 @@ bool Load(const std::string& path)
                                                  { "shipHour", &sec.shipHour },
                                                  { "budgetMax", &sec.budgetMax },
                                                  { "pirateHide", &sec.pirateHide },
+                                                 { "pirateSeedBelow", &sec.pirateSeedBelow },
+                                                 { "pirateSeedPerStep", &sec.pirateSeedPerStep },
+                                                 { "pirateLurkBelow", &sec.pirateLurkBelow },
                                                  { "payAtZero", &sec.payAtZero },
                                                  { "oreAtZero", &sec.oreAtZero } },
                                                { { "shipsMax", &sec.shipsMax } }, {}, g_error))
         return false;
     if (sec.policeSwing > 1.0 || sec.pirateHide > 1.0 || sec.policeHalf <= 0.0 ||
-        sec.shipHour <= 0.0 || sec.payAtZero < 1.0 || sec.oreAtZero < 1.0)
+        sec.shipHour <= 0.0 || sec.pirateSeedPerStep < 0.0 || sec.payAtZero < 1.0 ||
+        sec.oreAtZero < 1.0)
     {
         g_error = path + ": security: policeSwing and pirateHide must be at most 1, policeHalf "
                          "and shipHour more than zero, and payAtZero and oreAtZero at least 1 "
