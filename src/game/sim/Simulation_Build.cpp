@@ -178,9 +178,12 @@ std::string Simulation::PlacementProblem(const ClientSession& s, const Blueprint
         return licence;
 
     for (const auto& c : bp.cost)
-        if (s.ship->GetCargoAmount(c.first) < c.second)
-            return "the hold has " + std::to_string(s.ship->GetCargoAmount(c.first)) + " " +
-                   ResourceName(c.first) + " of the " + std::to_string(c.second) + " it takes";
+        if (s.ship->GetCargoAmount(c.first) - ParcelUnits(s, c.first) < c.second)
+            return "the hold has " +
+                   std::to_string(
+                       std::max(0, s.ship->GetCargoAmount(c.first) - ParcelUnits(s, c.first))) +
+                   " " + ResourceName(c.first) + " of the " + std::to_string(c.second) +
+                   " it takes";
     return std::string();
 }
 
@@ -473,6 +476,10 @@ bool Simulation::ContainerOf(ClientSession& s, const std::string& id, Container&
         out.capacity = s.ship->GetCargoCapacity();
         out.ore = s.ship->GetOreCapacity();
         out.name = "the hold";
+        // What a delivery carries is not the pilot's to move while the job is taken.
+        out.kept.assign((size_t)Goods::Count(), 0);
+        for (int i = 0; i < Goods::Count(); i++)
+            out.kept[(size_t)i] = ParcelUnits(s, ResourceType::FromIndex(i));
         return true;
     }
     if (id == "storage" || id.rfind("storage:", 0) == 0)  // a division (#472 slice 5)
@@ -526,8 +533,8 @@ bool Simulation::ContainerOf(ClientSession& s, const std::string& id, Container&
         if (st != nullptr)
             for (auto& e : st->entities)
                 if (e->GetId() == can && e->GetKind() == EntityKind::Derelict &&
-                    e->Has(Component::Salvageable))
-                    d = static_cast<Derelict*>(e.get());
+                    e->Has(Component::Salvageable) && !HiddenFrom(s, *st, *e))
+                    d = static_cast<Derelict*>(e.get());  // a cache nobody has found is absent
         if (d == nullptr)
         {
             why = "there is no can #" + std::to_string(can) + " here";
@@ -615,9 +622,14 @@ int Simulation::MoveGoods(ClientSession& s, const std::string& from, const std::
         return refuse("your role may not take from " + a.name);
     const ResourceType good = ResourceType::FromIndex(type);
     const int          room = b.goods->Room(b.capacity, b.ore, good);
-    const int          n = std::min({ amount, a.goods->Amount(good), room / Goods::Volume(good) });
+    const int          n = std::min({ amount, a.Spare(good), room / Goods::Volume(good) });
     if (n <= 0)
+    {
+        if (room > 0 && a.goods->Amount(good) > 0 && a.Spare(good) == 0)
+            return refuse("the " + ResourceName(good) + " in " + a.name +
+                          " is a delivery's parcel, held for the job");
         return refuse(room <= 0 ? b.name + " is full" : a.name + " has no " + ResourceName(good));
+    }
     a.goods->Remove(good, n);
     b.goods->Add(good, n);
     if (!a.takeLog.empty() || !b.takeLog.empty())

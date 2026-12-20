@@ -1011,8 +1011,15 @@ Simulation::PlayerSellResult Simulation::StepPlayerSell(ClientSession& s, System
     }
 
     const ResourceType type = ResourceType::FromIndex(resourceType);
-    const int          have = src.goods->Amount(type);
-    const int          sold = amount < have ? amount : have;
+    // A division's role rights (#472 slice 5) bind a sale as they bind a move; so does a
+    // delivery's parcel in the hold.
+    if (!src.gives)
+    {
+        s.RecordEvent(Ev::Kind::Notice, "Selling refused: your role may not take from " + src.name);
+        return r;
+    }
+    const int have = src.Spare(type);
+    const int sold = amount < have ? amount : have;
     if (sold <= 0)
         return r;
     // What the units fetch at the bid, each lowering the price of the next (#343) -- the ask
@@ -1021,6 +1028,13 @@ Simulation::PlayerSellResult Simulation::StepPlayerSell(ClientSession& s, System
     r.gross = st.market.Sell(type, sold);
     src.goods->Remove(type, sold);
     r.sold = sold;
+    if (!src.takeLog.empty())  // a corporation's division: what leaves is the corporation's to read
+    {
+        corps_.Touch();
+        corps_.Record(s.accountName, Ev::Kind::Notice,
+                      s.accountName + " took " + std::to_string(sold) + " " + ResourceName(type) +
+                          " from " + src.takeLog);
+    }
 
     // The trading skill and the station's owner's opinion raise what it pays -- never above
     // what it asked a moment ago, so a round trip at one market always loses (#343).
@@ -1063,6 +1077,12 @@ Simulation::PlayerBuyResult Simulation::StepPlayerBuy(ClientSession& s, SystemSt
     if (!ContainerOf(s, to.empty() ? "hold" : to, dst, why))
     {
         s.RecordEvent(Ev::Kind::Notice, "Buying " + name + " refused: " + why);
+        return r;
+    }
+    if (!dst.accepts)
+    {
+        s.RecordEvent(Ev::Kind::Notice,
+                      "Buying " + name + " refused: your role may not put into " + dst.name);
         return r;
     }
     // A station that thinks badly of a pilot charges more; one that likes them does not
@@ -1242,6 +1262,17 @@ bool Simulation::PayBounty(ClientSession& s, FactionId faction)
     return true;
 }
 
+bool Simulation::AtShipyard(const ClientSession& s) const
+{
+    const SystemState* st = SystemOf(s);
+    if (st == nullptr || !s.IsDocked())
+        return false;
+    for (const auto& e : st->entities)
+        if (e->GetId() == s.dockedStationId)
+            return e->GetArchetype() != nullptr && e->GetArchetype()->Has(Component::Shipyard);
+    return false;
+}
+
 bool Simulation::BuyShip(ClientSession& s, int catalogIndex)
 {
     const std::vector<ShipType>& catalog = GetShipCatalog();
@@ -1364,8 +1395,10 @@ bool Simulation::RefitShip(ClientSession& s, const std::vector<Ships::FitLine>& 
             return refuse("there is no good for the module " + moduleId);
         Draw d;
         d.good = g;
-        d.hangar = haveHangar ? std::min(n, hangar.goods->Amount(g)) : 0;
-        d.hold = std::min(n - d.hangar, hold.Amount(g));
+        // From a division the pilot's role may take from (the rule MoveGoods keeps), and from
+        // the hold what a delivery's parcel does not hold back.
+        d.hangar = haveHangar && hangar.gives ? std::min(n, hangar.goods->Amount(g)) : 0;
+        d.hold = std::min(n - d.hangar, std::max(0, hold.Amount(g) - ParcelUnits(s, g)));
         d.buy = n - d.hangar - d.hold;
         if (d.buy > 0)
         {
@@ -1426,7 +1459,16 @@ bool Simulation::RefitShip(ClientSession& s, const std::vector<Ships::FitLine>& 
     for (const Draw& d : draws)
     {
         if (d.hangar > 0)
+        {
             hangar.goods->Remove(d.good, d.hangar);
+            if (!hangar.takeLog.empty())  // a corporation's division: what leaves is logged
+            {
+                corps_.Touch();
+                corps_.Record(s.accountName, Ev::Kind::Notice,
+                              s.accountName + " took " + std::to_string(d.hangar) + " " +
+                                  ResourceName(d.good) + " from " + hangar.takeLog);
+            }
+        }
         if (d.hold > 0)
             hold.Remove(d.good, d.hold);
         if (d.buy > 0)
@@ -1643,6 +1685,12 @@ std::vector<Mission> Simulation::StationWork(SystemState& st, int stationId)
     {
         StationOffer o;
         o.m = MissionSystem::MakeOffer(giver.id, giver.faction, giver.role, all);
+        // An ore job is only worth posting while the market is short of that ore: the draw is
+        // repeated, a few times, for work the station would actually post.
+        for (int tries = 0; tries < 8 && o.m.type == MissionType::Mining &&
+                            OreJobFor(st, o.m.resource, o.m.targetCount).reward <= 0.0;
+             tries++)
+            o.m = MissionSystem::MakeOffer(giver.id, giver.faction, giver.role, all);
         o.m.offerId = nextOfferId_++;
         if (nextOfferId_ >= Offers::CONTRACT_BASE)
             nextOfferId_ = 1;
@@ -1678,16 +1726,75 @@ void Simulation::GenerateDockOffers(ClientSession& s)
         m.rewardRep *= repMul;
         if (m.type == MissionType::Mining)
         {
-            // Ore is worth what this station's market pays for it, so the job starts there and
-            // the old reward is only its premium: a pilot who hands the ore in is never paid
-            // less than one who sells it (#649). The market moves, so the board is priced
-            // each time it is drawn and a taken job keeps the price it was taken at.
+            // An ore job is "bring it here": posted only while this market is short of the
+            // ore, and paid what the ore costs to source nearby plus the hauling, never more
+            // than buying it here costs. The market moves, so the board is priced each time
+            // it is drawn and a taken job keeps the price it was taken at.
+            const OreJob job = OreJobFor(*st, m.resource, m.targetCount);
+            if (job.reward <= 0.0)
+                continue;
             m.marketValue = st->market.QuoteSell(m.resource, m.targetCount);
-            m.rewardMoney += m.marketValue;
+            m.rewardMoney = job.reward;
         }
+        if (m.type == MissionType::Delivery)
+            ParcelFor(*st, m);  // what the pilot will carry, shown on the card
         board.push_back(m);
     }
     s.missions.SetOffers(std::move(board));
+}
+
+void Simulation::ParcelFor(const SystemState& st, Mission& m) const
+{
+    // The good the market is furthest below its target stock in: the one a delivery helps.
+    ResourceType best;
+    double       gap = -1.0;
+    for (int i = 0; i < Goods::Count(); i++)
+    {
+        const ResourceType g = ResourceType::FromIndex(i);
+        const double       short_ = st.market.Target(g) - st.market.Stock(g);
+        if (short_ > gap)
+        {
+            gap = short_;
+            best = g;
+        }
+    }
+    m.resource = best;
+    m.targetCount = std::max(4, std::min(20, (int)gap));
+    std::string to = "its destination";
+    for (const auto& e : st.entities)
+        if (e->GetId() == m.destStationId)
+            to = e->GetName();
+    m.description = "Carry " + std::to_string(m.targetCount) + " " + ResourceName(m.resource) +
+                    " to " + to + " (loaded into your hold when you take it)";
+}
+
+int Simulation::ParcelUnits(const ClientSession& s, ResourceType good) const
+{
+    int n = 0;
+    for (const Mission& m : s.missions.Active())
+        if (m.type == MissionType::Delivery && m.resource == good && m.targetCount > 0)
+            n += m.targetCount;
+    return n;
+}
+
+void Simulation::FailLostParcels(ClientSession& s)
+{
+    std::vector<Mission>& active = s.missions.Active();
+    for (size_t i = 0; i < active.size();)
+    {
+        const Mission& m = active[i];
+        if (m.type == MissionType::Delivery && m.targetCount > 0 &&
+            (!s.ship || s.ship->GetCargoAmount(m.resource) < ParcelUnits(s, m.resource)))
+        {
+            s.RecordEvent(Ev::Kind::Notice, "Delivery failed, nothing paid -- " + m.title +
+                                                ": the " + std::to_string(m.targetCount) + " " +
+                                                ResourceName(m.resource) +
+                                                " it carried are no longer in your hold");
+            active.erase(active.begin() + (long)i);
+            continue;
+        }
+        i++;
+    }
 }
 
 bool Simulation::MissionCompletableNow(const ClientSession& s, const Mission& m) const
@@ -1703,7 +1810,9 @@ bool Simulation::MissionCompletableNow(const ClientSession& s, const Mission& m)
         case MissionType::Mining:
             return m.giverStationId == s.dockedStationId &&
                    s.ship->GetCargoAmount(m.resource) >= m.targetCount;
-        case MissionType::Delivery: return m.destStationId == s.dockedStationId;
+        case MissionType::Delivery:
+            return m.destStationId == s.dockedStationId && m.targetCount > 0 &&
+                   s.ship->GetCargoAmount(m.resource) >= m.targetCount;
         case MissionType::Contract: return ContractReadyNow(s, m);
         case MissionType::Supply:
         case MissionType::Escort:
@@ -1762,12 +1871,57 @@ bool Simulation::AcceptMission(ClientSession& s, int offerId)
         return false;
     }
     // A market's contract is one pilot's (#343): off every board once taken.
-    if (offers[offerIndex].type == MissionType::Contract && !TakeContract(s, offers[offerIndex]))
+    // A delivery's parcel is loaded into the hold: refused when there is no room for it.
+    const Mission& want = offers[offerIndex];
+    if (want.type == MissionType::Delivery && want.targetCount > 0)
+    {
+        if (!s.ship ||
+            s.ship->RoomFor(want.resource) / Goods::Volume(want.resource) < want.targetCount)
+        {
+            s.RecordEvent(Ev::Kind::Notice, "Mission not taken: the hold has no room for the " +
+                                                std::to_string(want.targetCount) + " " +
+                                                ResourceName(want.resource) + " it carries");
+            return false;
+        }
+    }
+    // An ore job is still wanted: a board drawn when the market was short may be stale. It is
+    // paid the lower of the price it showed and the price now.
+    double freshReward = -1.0;
+    if (want.type == MissionType::Mining)
+    {
+        const SystemState* here = SystemOf(s);
+        const OreJob       job =
+            here != nullptr ? OreJobFor(*here, want.resource, want.targetCount) : OreJob{};
+        if (job.reward <= 0.0)
+        {
+            s.RecordEvent(Ev::Kind::Notice,
+                          "Mission not taken: the station no longer needs that ore brought");
+            return false;
+        }
+        freshReward = job.reward;
+    }
+    // A market's contract is taken only once the mission is, and given back if it is not.
+    const bool contract = want.type == MissionType::Contract;
+    const int  contractId = want.contractId;
+    if (contract && !TakeContract(s, want))
         return false;
     const int     station = s.dockedStationId;
     const Mission taken = offers[offerIndex];  // Accept moves it off the board
     if (!s.missions.Accept(offerIndex))
+    {
+        if (contract)
+        {
+            const auto it = contracts_.find(contractId);
+            if (it != contracts_.end())
+                it->second.taken = false;
+        }
         return false;
+    }
+    if (freshReward >= 0.0)
+        s.missions.Active().back().rewardMoney =
+            std::min(s.missions.Active().back().rewardMoney, freshReward);
+    if (taken.type == MissionType::Delivery && taken.targetCount > 0)
+        s.ship->AddCargo(taken.resource, taken.targetCount);  // the parcel, in the hold
     if (taken.type == MissionType::Survey)
     {
         // Its time starts now, and the faction's own survey waits for it (#345).
@@ -1804,6 +1958,15 @@ bool Simulation::CompleteMission(ClientSession& s, int activeIndex)
         return CompleteJob(s, activeIndex);
     if (active[activeIndex].type == MissionType::Contract)
         return CompleteContract(s, activeIndex);
+    // A delivery whose parcel is gone has failed: nothing is paid.
+    if (active[activeIndex].type == MissionType::Delivery &&
+        active[activeIndex].destStationId == s.dockedStationId)
+    {
+        const size_t before = active.size();
+        FailLostParcels(s);
+        if (active.size() != before)
+            return false;
+    }
     const Mission&    m = active[activeIndex];
     const std::string what = m.title + ": " + m.description;
     if (!MissionCompletableNow(s, m))
@@ -1813,7 +1976,7 @@ bool Simulation::CompleteMission(ClientSession& s, int activeIndex)
         return false;
     }
 
-    if (m.type == MissionType::Mining && s.ship)
+    if ((m.type == MissionType::Mining || m.type == MissionType::Delivery) && s.ship)
         s.ship->RemoveCargo(m.resource, m.targetCount);
     const double reward = m.rewardMoney;
     s.account.AddMoney(m.rewardMoney);
@@ -1868,6 +2031,7 @@ int Simulation::StepPlayerDock(ClientSession& s, SystemState& st)
                                                 "wake here");
         }
         s.Mods().Refill();      // the capacitor fills at a berth (#619 slice 4)
+        FailLostParcels(s);     // a parcel left behind is a failed delivery
         GenerateDockOffers(s);  // fresh station mission board (M4f-2)
         SettleHangar(s);        // rent owed here, paid if it can be (#472)
         return s.dockedStationId;

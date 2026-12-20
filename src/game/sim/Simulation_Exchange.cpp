@@ -329,10 +329,13 @@ bool Merge(Exchange::Bundle& into, const Exchange::GoodLine& line)
     for (Exchange::GoodLine& g : into.goods)
         if (g.type == line.type && Place(g) == Place(line))
         {
-            g.amount += line.amount;
+            const long long total = (long long)g.amount + line.amount;  // 64-bit: no wrap
+            if (total > Exchange::MAX_UNITS)
+                return false;
+            g.amount = (int)total;
             return true;
         }
-    if (into.goods.size() >= Exchange::MAX_LINES)
+    if (into.goods.size() >= Exchange::MAX_LINES || line.amount > Exchange::MAX_UNITS)
         return false;
     into.goods.push_back(line);
     return true;
@@ -729,18 +732,19 @@ void Simulation::ApplyDeal(ClientSession& s, const Proto::Act::Deal& a)
             if (!c.gives)
                 return refuse("your role may not take from " + c.name);
             const ResourceType type = ResourceType::FromIndex(g.type);
-            int                offered = 0;
+            long long          offered = 0;
             for (const Exchange::GoodLine& o : next.goods)
                 if (o.type == g.type && Place(o) == id)
                     offered += o.amount;
-            if (c.goods->Amount(type) < offered + g.amount)
-                return refuse("you have only " + std::to_string(c.goods->Amount(type)) + " " +
+            if ((long long)c.Spare(type) < offered + g.amount)
+                return refuse("you have only " + std::to_string(c.Spare(type)) + " " +
                               ResourceName(type) + " in " + c.name +
                               (offered > 0 ? ", " + std::to_string(offered) + " already offered"
                                            : std::string()));
             if (!Merge(next, { g.type, g.amount, id }))
                 return refuse("a trade holds at most " + std::to_string(Exchange::MAX_LINES) +
-                              " kinds of goods");
+                              " kinds of goods and " + std::to_string(Exchange::MAX_UNITS) +
+                              " units of one");
         }
         if (a.bundle.credits > 0)
         {

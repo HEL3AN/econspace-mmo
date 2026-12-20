@@ -1296,7 +1296,7 @@ bool ReadBundle(const json& j, const char* key, Exchange::Bundle& out)
             if (type < 0 || type >= resources || amount < 0 || amount > ID_MAX)
                 return false;
             line.type = (int)type;
-            line.amount = (int)amount;
+            line.amount = (int)std::min<long long>(amount, Exchange::MAX_UNITS);
             if (g.size() == 3)
             {
                 if (!g[2].is_string() || g[2].get_ref<const std::string&>().size() > TEXT_LIMIT)

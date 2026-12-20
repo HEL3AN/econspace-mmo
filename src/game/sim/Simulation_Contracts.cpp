@@ -105,7 +105,7 @@ const Entity* Simulation::ContractStation(const Contract& c) const
     return nullptr;
 }
 
-double Simulation::ContractPrice(const SystemState& st, ResourceType good, int amount,
+double Simulation::ScarcityPrice(const SystemState& st, ResourceType good, int amount,
                                  double shortness) const
 {
     const WorldRules::Contracts& r = WorldRules::ContractRules();
@@ -119,7 +119,65 @@ double Simulation::ContractPrice(const SystemState& st, ResourceType good, int a
     const double across = std::clamp((r.premium + r.premiumShort * shortness) *
                                          WorldRules::SecurityRules().Pay(st.agg.security),
                                      0.0, 1.0);
-    const double price = lo + (hi - lo) * across;
+    return lo + (hi - lo) * across;
+}
+
+Simulation::OreJob Simulation::OreJobFor(const SystemState& st, ResourceType good, int amount) const
+{
+    OreJob       job;
+    const double target = st.market.Target(good), stock = st.market.Stock(good);
+    if (amount <= 0 || !(stock < target))
+        return job;  // plenty here: nobody posts a job for what they have
+    const WorldRules::Contracts& r = WorldRules::ContractRules();
+    const double                 fee = Goods::Rules().fee;
+    // Buying the units here and handing them in must never profit.
+    const double here = st.market.QuoteBuy(good, amount) * (1.0 + fee);
+    // The nearest market that has it above its own target, the station itself never.
+    const SystemState* best = nullptr;
+    int                bestJumps = 0;
+    double             bestCost = 0.0;
+    for (const auto& kv : Within(*this, st.id, r.sourceReach))
+    {
+        const SystemState* from = SystemById(kv.first);
+        if (kv.second == 0 || from == nullptr || from->profile.markets <= 0 ||
+            from->market.Stock(good) < amount ||
+            !(from->market.Stock(good) > from->market.Target(good)))
+            continue;
+        const double cost = from->market.QuoteBuy(good, amount) * (1.0 + fee);
+        if (best == nullptr || kv.second < bestJumps || (kv.second == bestJumps && cost < bestCost))
+        {
+            best = from;
+            bestJumps = kv.second;
+            bestCost = cost;
+        }
+    }
+    double reward = 0.0;
+    if (best != nullptr)
+    {
+        const DeliveryQuote q =
+            QuoteDelivery(best->id, st.id, amount * Goods::Volume(good), bestCost);
+        if (q.ok)
+        {
+            job.source = bestCost;
+            job.haul = q.fee;
+            job.from = best->id;
+            reward = bestCost + q.fee;
+        }
+    }
+    if (job.from.empty())
+        reward = ScarcityPrice(st, good, amount, std::clamp(1.0 - stock / target, 0.0, 1.0));
+    job.reward = std::floor(std::min(reward, here * 0.99));
+    if (job.reward <= 0.0)
+        job = OreJob{};
+    return job;
+}
+
+double Simulation::ContractPrice(const SystemState& st, ResourceType good, int amount,
+                                 double shortness) const
+{
+    const WorldRules::Contracts& r = WorldRules::ContractRules();
+    const double                 fee = Goods::Rules().fee;
+    const double                 price = ScarcityPrice(st, good, amount, shortness);
     // Somewhere to fill it from: the cheapest market near that has the units, for less.
     double cheapest = -1.0;
     for (const auto& kv : Within(*this, st.id, r.sourceReach))

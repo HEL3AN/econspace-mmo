@@ -256,10 +256,11 @@ std::string Simulation::DealProblem(const ClientSession& s, const Contract& c, b
     for (const Exchange::GoodLine& g : c.asking.goods)
     {
         const ResourceType type = ResourceType::FromIndex(g.type);
-        int                have = s.ship ? s.ship->GetCargoAmount(type) : 0;
+        long long          have =
+            s.ship ? std::max(0, s.ship->GetCargoAmount(type) - ParcelUnits(s, type)) : 0;
         if (mine != nullptr)
             have += mine->goods.Amount(type);
-        int need = 0;
+        long long need = 0;
         for (const Exchange::GoodLine& o : c.asking.goods)
             if (o.type == g.type)
                 need += o.amount;
@@ -740,7 +741,9 @@ bool Simulation::AcceptDeal(ClientSession& s, int id, bool forCorp)
             Box* box = open_(src);
             if (box == nullptr || !box->c.gives)
                 continue;
-            const int n = std::min(left, box->inv.Amount(type));
+            const size_t k = (size_t)type.Index();
+            const int    kept = k < box->c.kept.size() ? box->c.kept[k] : 0;  // a parcel's
+            const int    n = std::min(left, std::max(0, box->inv.Amount(type) - kept));
             if (n > 0)
             {
                 box->inv.Remove(type, n);

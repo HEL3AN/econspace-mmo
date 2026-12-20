@@ -163,7 +163,16 @@ struct Doer
             sim.RequestDelivery(s, a.from, a.type, a.amount);  // (#472 slice 6)
     }
     void operator()(const Proto::Act::SwitchShip& a) { sim.SwitchShip(s, a.ship); }  // (#5)
-    void operator()(const Proto::Act::BuyShip& a) { sim.BuyShip(s, a.ship); }
+    void operator()(const Proto::Act::BuyShip& a)
+    {
+        // A hull is issued at a shipyard, as the refusal says; the dock alone is not enough.
+        if (s.IsDocked() && !sim.AtShipyard(s))
+        {
+            s.RecordEvent(Ev::Kind::Notice, "Purchase refused: this station has no shipyard");
+            return;
+        }
+        sim.BuyShip(s, a.ship);
+    }
     void operator()(const Proto::Act::InsureShip& a) { sim.InsureShip(s, a.ship); }  // (#344)
     void operator()(const Proto::Act::PayBounty& a)
     {

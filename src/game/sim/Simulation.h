@@ -1532,6 +1532,15 @@ public:
         bool        gives = true;    // false: goods go in and never out -- a division's role rights
         // Non-empty: what leaves it is a line in the pilot's corporation's journal, naming this.
         std::string takeLog;
+        // Units of each good (by index) that may not leave: a delivery's parcel in the hold.
+        std::vector<int> kept;
+        // What of `good` may be taken out: what is there, less what is kept.
+        int Spare(ResourceType good) const
+        {
+            const size_t i = (size_t)good.Index();
+            const int    k = i < kept.size() ? kept[i] : 0;
+            return std::max(0, (goods != nullptr ? goods->Amount(good) : 0) - k);
+        }
     };
     // What `inv` of a structure's storage may hold: its own goods and as much of what the
     // storage has room for, never above `limit` (a division is limited by the pool alone).
@@ -2032,6 +2041,9 @@ public:
     // if affordable — deducts and refits. Refuses a ship already owned: going back to one is
     // SwitchShip, and free. true — the purchase succeeded.
     bool BuyShip(ClientSession& s, int catalogIndex);
+    // Whether the station the session is docked at has a shipyard: a hull is issued only there
+    // (the Buy ship verb asks it before BuyShip).
+    bool AtShipyard(const ClientSession& s) const;
     // Insure an owned hull, as it is fitted now, docked at any station (#344): its value at
     // this station's ore prices is covered, for InsurancePremium. Refused for a hull already
     // covered for what it is worth, or with too little money. true -- insured.
@@ -2115,6 +2127,31 @@ public:
     bool CompleteMission(ClientSession& s, int activeIndex);
     // Hand-in condition at the station this player is docked at.
     bool MissionCompletableNow(const ClientSession& s, const Mission& m) const;
+    // A delivery's parcel is real goods in the hold (#650 reserves what a job needs): the units
+    // of `good` the session's delivery missions carry, which are not the pilot's to sell, move,
+    // trade or spend while the job is taken.
+    int ParcelUnits(const ClientSession& s, ResourceType good) const;
+    // A delivery whose parcel is no longer in the hold -- sold, moved, lost with the ship -- has
+    // failed: dropped from the log with nothing paid, said in the journal. Checked when the
+    // pilot docks and at a hand-in.
+    void FailLostParcels(ClientSession& s);
+    // The parcel a delivery offer at `st` carries: the good the market is shortest of, in a
+    // quantity that follows the shortfall, and the description that says so.
+    void ParcelFor(const SystemState& st, Mission& m) const;
+    // What a station's job to bring `amount` of ore `good` pays, from the economy: posted only
+    // while the station's own stock of it is below its target (a real shortage). The reward is
+    // what the ore costs at the nearest market within the contracts rules' `sourceReach` that
+    // has it above its own target (never the station itself), plus the freight service's quote
+    // for hauling it here -- never more than buying it here costs. With no such market, the
+    // scarcity price a market contract uses. `reward` 0: not posted. `from` names the source.
+    struct OreJob
+    {
+        double      reward = 0.0;
+        double      source = 0.0;  // what the units cost at the source, fee included
+        double      haul = 0.0;    // the freight quote
+        std::string from;          // the source system's id; empty for the scarcity price
+    };
+    OreJob OreJobFor(const SystemState& st, ResourceType good, int amount) const;
 
     // --- Jobs a faction's plans post (#345; Simulation_Jobs.cpp) ---
     // The jobs on the board of station `stationId` in the session's system: what the plans of
@@ -2171,6 +2208,10 @@ public:
     // What a contract for `amount` of `good` at `st`'s market pays, `shortness` (0..1) below
     // the line: 0 when no market within reach sells the units for enough less.
     double ContractPrice(const SystemState& st, ResourceType good, int amount,
+                         double shortness) const;
+    // The price between selling here and buying here that a contract and a job without a
+    // cheaper source use: it beats the one and never pays for the other.
+    double ScarcityPrice(const SystemState& st, ResourceType good, int amount,
                          double shortness) const;
     // A system's market and its owner: the controller's station that trades, else the first
     // faction station that does. A stationId of 0 -- none.

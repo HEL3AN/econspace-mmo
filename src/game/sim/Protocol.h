@@ -38,19 +38,20 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    102;  // 102: the safety level (#651): the verb `safety` and a PlayerView's `safety`;
-          // 101: the answer to a deal action `list` also carries `dests`, the stations a courier
-          // contract may be sent to ("Station, System"), and `postfee`, what posting costs (#648);
-          // 100: energy and ammunition (#619 slice 4): a PlayerView's `en` (capacitor), `maxEn`,
-          // `rch` (refill rate) and `shw` (seconds the shield waits after a hit), and a module's
-          // energy cost and shots left;
-          // 99: the first ten minutes (#649): a StartOption's `about`, what to choose a start by,
-          // and a MissionView's `mv`, what a goods job's goods would sell for where it is handed
-          // in; 98: ships and structures in a bundle (#473 slice 5): a bundle carries `ships` and
-          // `structs`, a trade side and a contract describe each (`as`, `gas`: title, lines and
-          // what would stop it), the deal action `list` asks for what a pilot may put in and the
-          // player view's `offers` answers, once;
-          // 97: a field with a life carries, as the layout's `completesAt`, the moment it is born
+    103;  // 103: a delivery's `res`
+          // and `tc` are the parcel it carries in the hold (reserved, as a job's goods are); 102:
+          // the safety level (#651): the verb `safety` and a PlayerView's `safety`; 101: the answer
+          // to a deal action `list` also carries `dests`, the stations a courier contract may be
+          // sent to ("Station, System"), and `postfee`, what posting costs (#648); 100: energy and
+          // ammunition (#619 slice 4): a PlayerView's `en` (capacitor), `maxEn`, `rch` (refill
+          // rate) and `shw` (seconds the shield waits after a hit), and a module's energy cost and
+          // shots left; 99: the first ten minutes (#649): a StartOption's `about`, what to choose a
+          // start by, and a MissionView's `mv`, what a goods job's goods would sell for where it is
+          // handed in; 98: ships and structures in a bundle (#473 slice 5): a bundle carries
+          // `ships` and `structs`, a trade side and a contract describe each (`as`, `gas`: title,
+          // lines and what would stop it), the deal action `list` asks for what a pilot may put in
+          // and the player view's `offers` answers, once; 97: a field with a life carries, as the
+          // layout's `completesAt`, the moment it is born
           // -- an omen's arrival -- and a comet is in every snapshot like a satellite (#617 slice
           // 4); 96: the module bar (#619): the verb `module` (switch a slot or a weapon group,
           // regroup a slot) and a PlayerView's `mods`, each active module's on, group, cycle and

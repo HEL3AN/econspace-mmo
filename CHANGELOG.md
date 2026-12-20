@@ -130,6 +130,8 @@ changed since 0.1: a 0.1 client cannot join, and 0.2 starts on a fresh world.
 
 ### Fixed
 - An agent can leave a station again: econagent's `undock`, and any order given while docked, used to be dropped by the server without a word, so a bot that docked stayed docked. Docked, `undock` runs and any other order is refused with "docked; undock first".
+- The server checks what a client could only ask for: a delivery carries real goods that are reserved in the hold and fails if they are gone, an ore job is posted only while the station is short of the ore and pays what the ore costs to source nearby plus the freight quote, never more than buying it here (so buying at the station and handing in cannot profit), a corporation's division rights bind selling, buying and refitting (and the take is journalled), trade amounts are bounded, a hidden cache is as absent as a missing one, a hull is bought only at a shipyard, and a structure is handed over by the rules of a sale. A taken market contract is given back if the mission is not.
+- The server never goes down because of one client: a message it cannot handle ends that client's connection only; player text is cut by character, never inside one; and a name is checked again when a new account is created, so two logins cannot both make it (#676).
 
 ## [0.1.0] - 2026-10-17 "Anchor"
 
