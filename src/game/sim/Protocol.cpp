@@ -1960,7 +1960,11 @@ json PlayerJson(const Proto::PlayerView& p)
         j["assets"] = as;
     }
     if (p.hasOffers)  // (#473 slice 5)
+    {
         j["offers"] = Proto::OffersJson(p.offers);
+        j["dests"] = p.destinations;  // (#648)
+        j["postfee"] = p.postingFee;
+    }
     if (!p.locked.empty())  // (#472 slice 6)
     {
         json lk = json::array();
@@ -2174,8 +2178,17 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
     p.hasAssets = false;
     p.offers.clear();
     p.hasOffers = pj.contains("offers");
+    p.destinations.clear();
+    p.postingFee = 0.0;
     if (p.hasOffers)
+    {
         p.offers = Proto::ReadOffers(pj, "offers");
+        if (pj.contains("dests") && pj["dests"].is_array())
+            for (const json& d : pj["dests"])
+                if (d.is_string())
+                    p.destinations.push_back(d.get<std::string>());
+        p.postingFee = pj.value("postfee", 0.0);
+    }
     const auto assets = pj.find("assets");
     if (assets != pj.end() && assets->is_array())
     {

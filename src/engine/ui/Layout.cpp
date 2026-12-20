@@ -504,8 +504,15 @@ bool Layout::Button(std::string_view id, std::string_view label, bool highlighte
             .Height(Size::Fit(t.metrics.buttonHeight))
             .Pad(t.metrics.padding, t.metrics.rowGap * 0.5f)
             .Align(Align::Center, Align::Center)
-            .Fill(hover ? t.colors.hover : t.colors.title)
-            .Border(highlighted || hover ? t.colors.accent : t.colors.border, t.metrics.border)
+            // A button that cannot be pressed is dimmed through: fill, edge and text, so it
+            // never reads as an ordinary one that merely does nothing (#648).
+            .Fill(!enabled ? Fade(t.colors.title, 0.45f)
+                  : hover  ? t.colors.hover
+                           : t.colors.title)
+            .Border(!enabled               ? Fade(t.colors.border, 0.45f)
+                    : highlighted || hover ? t.colors.accent
+                                           : t.colors.border,
+                    t.metrics.border)
             .ThemeCorners()
             // The lit one glows in a glowing theme: what is on stands out of the row.
             .Paint(highlighted && t.style.glow > 0.0f ? PAINT_GLOW : 0)
@@ -513,7 +520,7 @@ bool Layout::Button(std::string_view id, std::string_view label, bool highlighte
         [&]
         {
             Text(label, TextStyle::Caption()
-                            .Tint(!enabled ? t.colors.dim
+                            .Tint(!enabled ? Fade(t.colors.dim, 0.6f)
                                   : hover  ? t.colors.accent
                                            : t.colors.text)
                             .Wrap());

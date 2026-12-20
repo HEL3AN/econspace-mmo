@@ -118,7 +118,9 @@ std::string Simulation::FindDestination(const ClientSession& s, const std::strin
         name = text.substr(0, cut);
         system = text.substr(cut + 2);
     }
-    std::vector<std::string> found;
+    // The station's name alone is enough when one known station has it (a prefix is read the same
+    // way, when exactly one does): the picker lists "Station, System", but an agent types a name.
+    std::vector<std::string> found, prefixed;
     for (const auto& kv : systems_)
     {
         const SystemState& st = kv.second;
@@ -127,14 +129,67 @@ std::string Simulation::FindDestination(const ClientSession& s, const std::strin
         if (!Knows(s, st.id))
             continue;
         for (const auto& e : st.entities)
-            if (keeps(*e) && SameText(e->GetName(), name))
+        {
+            if (!keeps(*e))
+                continue;
+            if (SameText(e->GetName(), name))
                 found.push_back(HangarKey(st, *e));
+            else if (name.size() >= 3 && e->GetName().size() > name.size() &&
+                     SameText(e->GetName().substr(0, name.size()), name))
+                prefixed.push_back(HangarKey(st, *e));
+        }
     }
+    if (found.empty() && prefixed.size() == 1)
+        return prefixed[0];
     if (found.size() == 1)
         return found[0];
-    why = found.empty() ? "you know no station called " + text + " that keeps hangars"
-                        : "several stations are called " + name + ": say \"Station, System\"";
+    if (found.empty() && prefixed.empty())
+        why = "you know no station called " + text +
+              " that keeps hangars; deals lists the ones "
+              "you may name";
+    else
+    {
+        std::string                     names;
+        const std::vector<std::string>& many = found.empty() ? prefixed : found;
+        for (size_t i = 0; i < many.size() && i < 4; ++i)
+            names += (names.empty() ? "" : "; ") + PlaceName(many[i]);
+        why = "several stations answer to " + name + " (" + names +
+              (many.size() > 4 ? "; ..." : "") + "): say \"Station, System\"";
+    }
     return std::string();
+}
+
+std::vector<std::string> Simulation::DestinationsFor(const ClientSession& s) const
+{
+    // Every station this pilot knows that keeps hangars, the system they are in first, then the
+    // rest by system: what a courier may be sent to. Where they are docked is left out -- a
+    // courier contract goes to another station.
+    std::string here;
+    if (const Entity* station = DockedHangarStation(s))
+        if (const SystemState* st = SystemOf(s))
+            here = HangarKey(*st, *station);
+    const SystemState*       mine = SystemOf(s);
+    std::vector<std::string> nearby, distant;
+    for (const auto& kv : systems_)
+    {
+        const SystemState& st = kv.second;
+        if (!Knows(s, st.id))
+            continue;
+        for (const auto& e : st.entities)
+            if (e->GetKind() == EntityKind::Station && e->Has(Component::Storage))
+            {
+                const std::string key = HangarKey(st, *e);
+                if (key != here)
+                    (mine != nullptr && st.id == mine->id ? nearby : distant)
+                        .push_back(PlaceName(key));
+            }
+    }
+    std::sort(distant.begin(), distant.end());
+    std::sort(nearby.begin(), nearby.end());
+    nearby.insert(nearby.end(), distant.begin(), distant.end());
+    if (nearby.size() > MAX_DESTINATIONS)
+        nearby.resize(MAX_DESTINATIONS);
+    return nearby;
 }
 
 // --- Taking ---------------------------------------------------------------------------------
@@ -470,9 +525,8 @@ void Simulation::DescribeCourier(const ClientSession& s, const Contract& c, Prot
     {
         d.quoteFee = q.fee;
         d.quoteHours = q.hours;
-        if ((double)c.giveCredits > q.fee)
-            d.note = "pays more than the freight service would charge (" + Cr((long long)q.fee) +
-                     ", " + std::to_string((int)std::ceil(q.hours)) + " h)";
+        // A reward above the service's price is a courier's good case, not a warning: the quote
+        // is told as it is and the client leaves it neutral (#648).
     }
     else
         d.quoteWhy = q.why;

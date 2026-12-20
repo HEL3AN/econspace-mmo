@@ -360,6 +360,8 @@ void Game::BuildClientSnapshot()
             if (s.player.hasOffers)  // the answer to a deal action "list" (#473 slice 5)
             {
                 offers_ = s.player.offers;
+                destinations_ = s.player.destinations;
+                postingFee_ = s.player.postingFee;
                 offersHeard_ = true;
             }
             ApplyTradeAcks(s);                   // say what was sold; the money is the server's

@@ -275,6 +275,14 @@ public:
     // (or their corporation's, which they command), as a bundle line: described, with why it
     // cannot be put in a deal as it stands. Sent once, after a deal action "list".
     std::vector<Proto::OfferView> OffersFor(const ClientSession& s) const;
+    // The stations a courier contract may be sent to, "Station, System", for the picker and the
+    // agent (#648); the posting fee the answer to a "list" also carries.
+    static constexpr size_t  MAX_DESTINATIONS = 300;
+    std::vector<std::string> DestinationsFor(const ClientSession& s) const;
+    // Where `text` -- a station's key, "Station, System" or a station's name -- is, among the
+    // systems `s` knows; empty with `why` otherwise.
+    std::string FindDestination(const ClientSession& s, const std::string& text,
+                                std::string& why) const;
     // Why ship `key` of `s` cannot be put in a deal here now; empty: it may.
     std::string ShipSaleProblem(const ClientSession& s, int key) const;
     // Why structure `t` of `st` cannot change hands to owner `to` (empty: to anyone) now: still
@@ -3016,10 +3024,6 @@ private:
     bool SendByService(ClientSession& s, int id);
     // Courier contracts over their time, or whose goods are no longer in the courier's hold.
     void StepCouriers();
-    // Where `text` -- a station's key, "Station, System" or a station's name -- is, among the
-    // systems `s` knows; empty with `why` otherwise.
-    std::string FindDestination(const ClientSession& s, const std::string& text,
-                                std::string& why) const;
     // What the board says of a courier contract: where, the covered share, the NPC service's
     // quote for the same route, and what `s` may do with it.
     void DescribeCourier(const ClientSession& s, const Contract& c, Proto::DealView& d, bool mine,

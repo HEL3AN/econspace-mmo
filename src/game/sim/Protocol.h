@@ -38,7 +38,9 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    100;  // 100: energy and ammunition (#619 slice 4): a PlayerView's `en` (capacitor), `maxEn`,
+    101;  // 101: the answer to a deal action `list` also carries `dests`, the stations a courier
+          // contract may be sent to ("Station, System"), and `postfee`, what posting costs (#648);
+          // 100: energy and ammunition (#619 slice 4): a PlayerView's `en` (capacitor), `maxEn`,
           // `rch` (refill rate) and `shw` (seconds the shield waits after a hit), and a module's
           // energy cost and shots left;
           // 99: the first ten minutes (#649): a StartOption's `about`, what to choose a start by,
@@ -974,6 +976,10 @@ struct PlayerView
     // each described; sent once, with the next snapshot, after a deal action "list".
     bool                   hasOffers = false;
     std::vector<OfferView> offers;
+    // ...and with them what a courier contract may be sent to ("Station, System", the stations
+    // this pilot knows that keep hangars) and what posting any contract costs (#648).
+    std::vector<std::string> destinations;
+    double                   postingFee = 0.0;
     // Player account (server-authoritative, M4f): the client shows it as a mirror.
     // reputation/bounty — per faction (index = FactionId in this process's registry; on the
     // wire, keyed by faction id), skillXp — Piloting/Mining/Trading.

@@ -111,6 +111,8 @@ void Session::Pump()
             if (s.player.hasOffers)
             {
                 offers_ = s.player.offers;
+                destinations_ = s.player.destinations;
+                postingFee_ = s.player.postingFee;
                 haveOffers_ = true;
             }
             snapshot_ = std::move(s);

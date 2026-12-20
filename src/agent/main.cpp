@@ -2347,8 +2347,9 @@ std::vector<Tool> BuildTools()
           "treasury (the CEO or a director). What is not taken by its deadline goes back to "
           "whoever posted it, and you are told in your journal even when you were away. "
           "COURIER CONTRACTS (kind 'courier', #473): 'post' with kind courier puts up "
-          "give_resource and give_amount to be carried to dest (a station that keeps hangars, "
-          "'Station, System', one you know), reward (credits, held from that moment) and "
+          "give_resource and give_amount to be carried to dest (a station that keeps hangars that "
+          "you know: the deals tool lists them as 'Station, System', and the station's name "
+          "alone does when only one has it), reward (credits, held from that moment) and "
           "collateral (what the courier must put up; free, set by you -- the deals tool says "
           "what share of the goods' value it covers). A courier 'accept's it docked at the "
           "origin: their collateral is held and the goods go into THEIR HOLD (it needs room) -- "
@@ -2402,7 +2403,9 @@ std::vector<Tool> BuildTools()
                 { "ask_credits", Num("post: whole credits wanted") },
                 { "to", Str("post: a pilot's name, or corp:TICKER; empty: anyone docked there") },
                 { "kind", Str("post: 'exchange' (default) or 'courier'") },
-                { "dest", Str("post courier: the station it goes to, 'Station, System'") },
+                { "dest",
+                  Str("post courier: the station it goes to -- one of the lines deals lists, or "
+                      "just its name when only one known station has it") },
                 { "reward", Num("post courier: whole credits paid on delivery") },
                 { "collateral", Num("post courier: whole credits the courier puts up") },
                 { "days", Num("post: how long it stays up (default 7, at most 14)") },
@@ -2439,7 +2442,9 @@ std::vector<Tool> BuildTools()
                   if (!g_session.HasOffers())
                       return std::string("deal_act list: the server has not answered yet; call "
                                          "it again");
-                  return Obs::DescribeOffers(g_session.Offers());
+                  return Obs::DescribeOffers(g_session.Offers()) +
+                         Obs::DescribeDestinations(g_session.Destinations(),
+                                                   g_session.PostingFee());
               }
               // A contract: posting, taking, or cancelling one by its number.
               if (c.action == "post" || c.action == "accept" || c.action == "deliver" ||
@@ -2492,10 +2497,9 @@ std::vector<Tool> BuildTools()
                           b.collateral = (long long)NumberOr(args, "collateral", 0);
                           b.giving.credits += (long long)NumberOr(args, "reward", 0);
                           if (b.dest.empty())
-                              throw Rpc::Error{
-                                  Rpc::INVALID_PARAMS,
-                                  "a courier contract needs dest, 'Station, System'"
-                              };
+                              throw Rpc::Error{ Rpc::INVALID_PARAMS,
+                                                "a courier contract needs dest: a station from the "
+                                                "list deals shows" };
                       }
                       if (b.giving.Empty())
                           throw Rpc::Error{ Rpc::INVALID_PARAMS,
@@ -2603,7 +2607,11 @@ std::vector<Tool> BuildTools()
                           g_session.Pump();
                       }
                       if (g_session.HasOffers())
+                      {
                           out += Obs::DescribeOffers(g_session.Offers());
+                          out += Obs::DescribeDestinations(g_session.Destinations(),
+                                                           g_session.PostingFee());
+                      }
                   }
               }
               return out;

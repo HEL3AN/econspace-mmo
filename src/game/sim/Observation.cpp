@@ -1178,6 +1178,22 @@ std::string DescribeOffers(const std::vector<Proto::OfferView>& offers)
     return out;
 }
 
+std::string DescribeDestinations(const std::vector<std::string>& destinations, double postingFee)
+{
+    std::string out;
+    if (postingFee > 0.0)
+        out += Fmt("POSTING a contract costs %.0f cr, and the goods and any reward are held "
+                   "from the moment it is posted\n",
+                   postingFee);
+    if (destinations.empty())
+        return out + "No station you know keeps hangars to send a courier contract to.\n";
+    out += "COURIER DESTINATIONS you may name (dest: the whole line, or just the station's name "
+           "when only one of them has it)\n";
+    for (const std::string& d : destinations)
+        out += "  " + d + "\n";
+    return out;
+}
+
 std::string DescribeTrade(const Proto::TradeView& t)
 {
     std::string out;
@@ -1248,11 +1264,18 @@ std::string DescribeBoard(const std::vector<Proto::DealView>& board, double now)
                        d.place.c_str(), d.here ? " (here)" : "", bundle(d.give, 0, {}).c_str(),
                        d.dest.c_str(), d.giveCredits, d.collateral, d.cover * 100.0, d.value,
                        (d.deadline - now) / 86400.0);
+            // Whose risk the cover is: what it does not cover of the goods is the issuer's to lose
+            // if the courier does not deliver; the courier's own risk is the collateral itself.
+            if (d.cover < 0.5 && d.value > 0.0 && d.carrier.empty() && !d.carried)
+                out += d.mine ? "; RISK (yours): if the courier does not deliver you lose the "
+                                "rest of the goods' value"
+                              : "; the issuer bears the rest of the goods' value if they are lost "
+                                "(your risk is the collateral you would put up)";
             if (d.fee > 0.0)
                 out += Fmt("; market fee out of the reward %.0f cr", d.fee);
             if (d.quoteFee > 0.0)
-                out +=
-                    Fmt("; the freight service quotes %.0f cr, %.0f h", d.quoteFee, d.quoteHours);
+                out += Fmt("; for comparison, the freight service charges %.0f cr and takes %.0f h",
+                           d.quoteFee, d.quoteHours);
             else if (!d.quoteWhy.empty())
                 out += "; the freight service will not carry it (" + d.quoteWhy + ")";
             if (!d.carrier.empty())

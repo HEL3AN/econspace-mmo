@@ -160,6 +160,15 @@ up; a destination station; and a deadline.
    (and the reward returns to them). Lost with the ship, the goods drop in the wreck at the
    share they always do; that is what the collateral is for.
 
+**Naming the destination, and whose risk is whose** (#648). The destination is chosen from the
+stations the pilot knows that keep hangars (the server sends the list with the answer to a deal
+action `list`, with the posting fee), searched as they type; an agent may give the whole
+`Station, System` or just a name when one known station has it. The freight service's quote is
+shown as a price, never as a warning -- a reward above it is the courier's good case. A thin
+collateral cover is the *issuer's* risk and is red only to them; the courier's risk is the
+collateral they put up, and they are told so. The total a post costs (reward and the flat fee)
+is shown before posting.
+
 A courier contract can also move a **ship**: later, and only once a hull's *custody* is
 separate from its *owner* (a field a located ship does not yet have); see the slices.
 

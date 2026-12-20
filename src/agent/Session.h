@@ -79,6 +79,8 @@ public:
     void                                 ForgetAssets() { haveAssets_ = false; }
     // What the server last said the pilot may put in a deal here (#473 slice 5), once.
     const std::vector<Proto::OfferView>&      Offers() const { return offers_; }
+    const std::vector<std::string>&           Destinations() const { return destinations_; }
+    double                                    PostingFee() const { return postingFee_; }
     bool                                      HasOffers() const { return haveOffers_; }
     void                                      ForgetOffers() { haveOffers_ = false; }
     const std::map<int, Proto::EntityLayout>& Layout() const { return layout_.byId; }
@@ -136,6 +138,8 @@ private:
     std::vector<Proto::AssetView>       assets_;
     bool                                haveAssets_ = false;
     std::vector<Proto::OfferView>       offers_;
+    std::vector<std::string>            destinations_;
+    double                              postingFee_ = 0.0;
     bool                                haveOffers_ = false;
     Proto::SnapshotReceiver             snapIn_;  // the states deltas are based on (#349)
     Proto::LayoutMirror                 layout_;  // kept current by deltas (#38)

@@ -307,6 +307,8 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
         {
             p.hasOffers = true;
             p.offers = OffersFor(s);
+            p.destinations = DestinationsFor(s);
+            p.postingFee = WorldRules::ExchangeRules().postingFee;
             s.offersDue = false;
         }
         p.shipments = ShipmentsFor(s.accountName);
