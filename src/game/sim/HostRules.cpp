@@ -1,5 +1,6 @@
 #include "sim/HostRules.h"
 
+#include "core/PathUtil.h"
 #include "sim/Protocol.h"
 #include "sim/SaveFile.h"
 #include "gen/Galaxy.h"
@@ -31,15 +32,16 @@ std::string AccountFile(const std::string& dir, const std::string& canonical)
     const std::string want = "account_" + canonical + ".json";
     const std::string path = dir + want;
     std::error_code   ec;
-    if (fs::exists(path, ec))
+    if (fs::exists(PathUtil::ToPath(path), ec))
         return path;
 
     // Only on a file system that tells cases apart can the canonical name be missing while
     // a capitalised one is there.
     std::vector<fs::path> spellings;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+    for (fs::directory_iterator it(PathUtil::ToPath(dir), ec), end; !ec && it != end;
+         it.increment(ec))
     {
-        const std::string name = it->path().filename().string();
+        const std::string name = PathUtil::ToNarrow(it->path().filename());
         if (name.size() != want.size())
             continue;
         std::string lower = name;
@@ -50,9 +52,9 @@ std::string AccountFile(const std::string& dir, const std::string& canonical)
     }
     if (spellings.size() == 1)
     {
-        fs::rename(spellings[0], path, ec);
+        fs::rename(spellings[0], PathUtil::ToPath(path), ec);
         if (ec)
-            return spellings[0].generic_string();
+            return PathUtil::ToNarrowGeneric(spellings[0]);
     }
     return path;
 }
@@ -341,38 +343,40 @@ AccountMove MoveAccounts(const std::string& fromDir, const std::string& toDir)
     namespace fs = std::filesystem;
     AccountMove     out;
     std::error_code ec;
-    fs::create_directories(toDir, ec);
-    if (!fs::is_directory(toDir, ec))
+    fs::create_directories(PathUtil::ToPath(toDir), ec);
+    if (!fs::is_directory(PathUtil::ToPath(toDir), ec))
     {
         out.error = "cannot make " + toDir;
         return out;
     }
     // Names first, then moves: renaming while iterating a directory is unspecified.
     std::vector<std::string> names;
-    for (fs::directory_iterator it(fromDir, ec), end; !ec && it != end; it.increment(ec))
+    for (fs::directory_iterator it(PathUtil::ToPath(fromDir), ec), end; !ec && it != end;
+         it.increment(ec))
     {
         std::error_code fe;
         if (!it->is_regular_file(fe))
             continue;
-        const std::string name = it->path().filename().string();
+        const std::string name = PathUtil::ToNarrow(it->path().filename());
         if (IsAccountFile(name))
             names.push_back(name);
     }
     std::sort(names.begin(), names.end());
     for (const std::string& name : names)
     {
-        const fs::path from = fs::path(fromDir) / name, to = fs::path(toDir) / name;
+        const fs::path from = PathUtil::ToPath(fromDir) / PathUtil::ToPath(name),
+                       to = PathUtil::ToPath(toDir) / PathUtil::ToPath(name);
         // Never over another file: one there is the account as it is now, and the one left
         // behind is for a person to look at.
         if (fs::exists(to, ec))
         {
-            out.kept.push_back(from.generic_string());
+            out.kept.push_back(PathUtil::ToNarrowGeneric(from));
             continue;
         }
         // A rename within one folder tree: the file is wholly in one place or the other.
         fs::rename(from, to, ec);
         if (ec)
-            out.kept.push_back(from.generic_string());
+            out.kept.push_back(PathUtil::ToNarrowGeneric(from));
         else
             out.moved++;
     }

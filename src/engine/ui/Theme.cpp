@@ -1,5 +1,7 @@
 #include "ui/Theme.h"
 
+#include "core/PathUtil.h"
+
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -365,7 +367,7 @@ bool LoadTheme(const std::string& path, Theme& into, std::string& error)
         return false;
     }
     Theme t;
-    t.id = std::filesystem::path(path).stem().string();
+    t.id = PathUtil::ToNarrow(PathUtil::ToPath(path).stem());
     if (!ParseTheme(j, t, error))
     {
         error = path + ": " + error;
@@ -380,9 +382,9 @@ std::vector<ThemeEntry> ListThemes(const std::string& dir, std::string* problems
     std::vector<ThemeEntry>  themes;
     std::error_code          ec;
     std::vector<std::string> paths;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+    for (const auto& entry : std::filesystem::directory_iterator(PathUtil::ToPath(dir), ec))
         if (entry.path().extension() == ".json")
-            paths.push_back(entry.path().string());
+            paths.push_back(PathUtil::ToNarrow(entry.path()));
     std::sort(paths.begin(), paths.end());
     for (const std::string& p : paths)
     {

@@ -1,5 +1,7 @@
 #include "core/AdminChannel.h"
 
+#include "core/PathUtil.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -21,7 +23,7 @@ namespace
 // The world's folder as a path: "." when none is named.
 fs::path WorldFolder(const std::string& worldDir)
 {
-    return fs::path(worldDir.empty() ? std::string(".") : worldDir);
+    return worldDir.empty() ? fs::path(".") : PathUtil::ToPath(worldDir);
 }
 
 std::string ReadAll(const fs::path& p)
@@ -33,7 +35,8 @@ std::string ReadAll(const fs::path& p)
 // Written beside and renamed into place, so the other side never reads half of it.
 bool WriteWhole(const fs::path& p, const std::string& text)
 {
-    const fs::path tmp = fs::path(p.generic_string() + ".tmp");
+    fs::path tmp = p;
+    tmp += L".tmp";
     {
         std::ofstream out(tmp, std::ios::binary);
         out << text;
@@ -66,7 +69,7 @@ bool AdminChannel::Open(const std::string& worldDir, std::string& error)
     fs::create_directories(dir, ec);
     if (ec)
     {
-        error = dir.generic_string() + ": " + ec.message();
+        error = PathUtil::ToNarrowGeneric(dir) + ": " + ec.message();
         return false;
     }
 #if !defined(_WIN32)
@@ -77,7 +80,7 @@ bool AdminChannel::Open(const std::string& worldDir, std::string& error)
         std::error_code rm;
         fs::remove(it->path(), rm);
     }
-    dir_ = dir.generic_string() + "/";
+    dir_ = PathUtil::ToNarrowGeneric(dir) + "/";
     return true;
 }
 
@@ -87,11 +90,12 @@ std::vector<AdminChannel::Request> AdminChannel::Take()
     if (dir_.empty())
         return out;
     std::error_code ec;
-    for (fs::directory_iterator it(dir_, ec), end; !ec && it != end; it.increment(ec))
+    for (fs::directory_iterator it(PathUtil::ToPath(dir_), ec), end; !ec && it != end;
+         it.increment(ec))
         if (it->path().extension() == ".cmd")
         {
             Request r;
-            r.id = it->path().stem().string();
+            r.id = PathUtil::ToNarrow(it->path().stem());
             r.command = ReadAll(it->path());
             // Taken only if this side removed it: `admin` withdraws a command nobody took,
             // and the one that removes the file is the one it belongs to.
@@ -110,7 +114,7 @@ std::vector<AdminChannel::Request> AdminChannel::Take()
 void AdminChannel::Answer(const std::string& id, const std::string& text)
 {
     if (!dir_.empty())
-        WriteWhole(fs::path(dir_) / (id + ".out"), text);
+        WriteWhole(PathUtil::ToPath(dir_) / (id + ".out"), text);
 }
 
 bool AdminRequest(const std::string& worldDir, const std::string& command, std::string& answer,
@@ -129,7 +133,7 @@ bool AdminRequest(const std::string& worldDir, const std::string& command, std::
     const fs::path    out = dir / (id + ".out");
     if (!WriteWhole(cmd, command + "\n"))
     {
-        answer = "Cannot write to " + dir.generic_string() +
+        answer = "Cannot write to " + PathUtil::ToNarrowGeneric(dir) +
                  " -- run this as the user the server runs as.";
         return false;
     }

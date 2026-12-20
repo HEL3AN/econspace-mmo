@@ -22,6 +22,7 @@
 #include "sim/WorldRules.h"
 
 #include "core/Archetype.h"
+#include "core/PathUtil.h"
 #include "core/Blueprint.h"
 #include "core/ShipDesign.h"
 #include "core/WorldLoader.h"
@@ -110,7 +111,7 @@ void Simulation::Seal(const Gen::Region& region)
                                  { "generator", Gen::GENERATOR_VERSION },
                                  { "region", Gen::RegionToJson(region) } };
     std::error_code      ec;
-    std::filesystem::create_directories(sealDir_, ec);
+    std::filesystem::create_directories(PathUtil::ToPath(sealDir_), ec);
     if (!Save::WriteFileAtomic(SealedPath(sealDir_, region.slot), doc.dump(1) + "\n", 0))
         TraceLog(LOG_WARNING, "World: could not seal region %d into %s", region.slot,
                  SealedPath(sealDir_, region.slot).c_str());

@@ -1,5 +1,6 @@
 #include "sim/ServerOps.h"
 
+#include "core/PathUtil.h"
 #include "sim/ServerConfig.h"
 
 #include <algorithm>
@@ -76,7 +77,7 @@ bool CopyEntry(const fs::path& from, const fs::path& to, std::string& error)
         fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
     if (ec)
     {
-        error = from.generic_string() + ": " + ec.message();
+        error = PathUtil::ToNarrowGeneric(from) + ": " + ec.message();
         return false;
     }
     return true;
@@ -87,13 +88,13 @@ bool CopyEntry(const fs::path& from, const fs::path& to, std::string& error)
 bool BackupWorld(const std::string& worldDir, const std::string& name, int keep, std::string& made,
                  std::string& error)
 {
-    const fs::path  root = worldDir.empty() ? fs::path(".") : fs::path(worldDir);
+    const fs::path  root = worldDir.empty() ? fs::path(".") : PathUtil::ToPath(worldDir);
     const fs::path  backups = root / "backups";
     std::error_code ec;
     fs::create_directories(backups, ec);
     if (ec)
     {
-        error = backups.generic_string() + ": " + ec.message();
+        error = PathUtil::ToNarrowGeneric(backups) + ": " + ec.message();
         return false;
     }
     fs::path target = backups / name;
@@ -101,7 +102,8 @@ bool BackupWorld(const std::string& worldDir, const std::string& name, int keep,
         target = backups / (name + "-" + std::to_string(n));
     // Copied under another name and renamed when whole, so a backup cut short by a full disk
     // or a power cut never looks like a complete one.
-    const fs::path partial = fs::path(target.generic_string() + ".partial");
+    fs::path partial = target;
+    partial += L".partial";
     fs::remove_all(partial, ec);
     fs::create_directories(partial, ec);
     int copied = 0;
@@ -120,17 +122,17 @@ bool BackupWorld(const std::string& worldDir, const std::string& name, int keep,
     if (copied == 0)
     {
         fs::remove_all(partial, ec);
-        error = "there is no world in " + root.generic_string();
+        error = "there is no world in " + PathUtil::ToNarrowGeneric(root);
         return false;
     }
     fs::rename(partial, target, ec);
     if (ec)
     {
-        error = target.generic_string() + ": " + ec.message();
+        error = PathUtil::ToNarrowGeneric(target) + ": " + ec.message();
         fs::remove_all(partial, ec);
         return false;
     }
-    made = target.generic_string();
+    made = PathUtil::ToNarrowGeneric(target);
 
     // The oldest go once there are more than `keep`. Only folders named like a backup: the
     // owner may keep something else in backups/ and it is not this server's to remove.
@@ -139,7 +141,7 @@ bool BackupWorld(const std::string& worldDir, const std::string& name, int keep,
         std::vector<fs::path> all;
         for (fs::directory_iterator it(backups, ec), end; !ec && it != end; it.increment(ec))
         {
-            const std::string n = it->path().filename().string();
+            const std::string n = PathUtil::ToNarrow(it->path().filename());
             if (it->is_directory(ec) && n.size() >= 20 && n[4] == '-' && n[10] == 'T' &&
                 n.find(".partial") == std::string::npos)
                 all.push_back(it->path());

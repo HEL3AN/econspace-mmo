@@ -11,6 +11,7 @@
 #include "Editor.h"
 
 #include "core/Faction.h"
+#include "core/PathUtil.h"
 #include "gen/Pack.h"
 #include "gen/Region.h"
 #include "ui/Button.h"
@@ -203,8 +204,8 @@ bool Editor::OpenWorldFile(const std::string& pathIn)
     namespace fs = std::filesystem;
     std::error_code ec;
     std::string     path = pathIn;
-    if (fs::is_directory(path, ec))
-        path = (fs::path(path) / "world.json").generic_string();
+    if (fs::is_directory(PathUtil::ToPath(path), ec))
+        path = PathUtil::ToNarrowGeneric(PathUtil::ToPath(path) / "world.json");
     std::ifstream in(path);
     const json    j = in.is_open() ? json::parse(in, nullptr, false) : json();
     if (!j.is_object() || !j.contains("seed") || !j["seed"].is_number_unsigned())
@@ -215,8 +216,8 @@ bool Editor::OpenWorldFile(const std::string& pathIn)
     WorldSource w;
     w.path = path;
     w.seed = j["seed"].get<uint64_t>();
-    w.sealDir = (fs::path(path).parent_path() / "regions").generic_string();
-    if (fs::path(path).parent_path().empty())
+    w.sealDir = PathUtil::ToNarrowGeneric(PathUtil::ToPath(path).parent_path() / "regions");
+    if (PathUtil::ToPath(path).parent_path().empty())
         w.sealDir = "regions";
     if (j.contains("centres") && j["centres"].is_number_integer() && j["centres"].get<int>() >= 1)
         w.centres = std::min(j["centres"].get<int>(), Gen::MAX_CENTRES);

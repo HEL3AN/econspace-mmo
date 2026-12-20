@@ -10,6 +10,7 @@
 #include "Editor.h"
 
 #include "core/AdminChannel.h"
+#include "core/PathUtil.h"
 #include "core/Faction.h"
 #include "gen/Region.h"
 #include "ui/UiTheme.h"
@@ -371,7 +372,8 @@ void Editor::HandleRenameInput()
     if (IsKeyPressed(KEY_ENTER) && !rename_.text.empty())
     {
         rename_.typing = false;
-        const std::string dir = std::filesystem::path(world_.path).parent_path().generic_string();
+        const std::string dir =
+            PathUtil::ToNarrowGeneric(PathUtil::ToPath(world_.path).parent_path());
         const std::string command = "rename " + rename_.id + " " + rename_.text;
         regionMap_.notice = "asking the server: " + command;
         rename_.reply = std::async(std::launch::async,

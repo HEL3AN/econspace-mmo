@@ -19,6 +19,7 @@
 #include "sim/WorldRules.h"
 
 #include "core/Blueprint.h"
+#include "core/PathUtil.h"
 #include "economy/Market.h"
 #include "entities/Structure.h"
 #include "gen/Galaxy.h"
@@ -324,7 +325,7 @@ bool Simulation::ArchiveRegion(int slot, std::string& why)
     if (!sealDir_.empty())
     {
         std::error_code ec;
-        std::filesystem::create_directories(sealDir_, ec);
+        std::filesystem::create_directories(PathUtil::ToPath(sealDir_), ec);
         if (!Save::WriteFileAtomic(ArchivePath(sealDir_, id), doc.dump(1) + "\n", 0))
         {
             why = "its archive could not be written";

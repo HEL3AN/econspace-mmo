@@ -1,5 +1,7 @@
 #include "sim/ServerLog.h"
 
+#include "core/PathUtil.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -147,7 +149,7 @@ bool SetFileDir(const std::string& dir)
     if (dir.empty())
         return true;
     std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
+    std::filesystem::create_directories(PathUtil::ToPath(dir), ec);
     if (ec)
         return false;
     g_fileDir = dir;
