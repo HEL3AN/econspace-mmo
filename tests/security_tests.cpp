@@ -322,7 +322,9 @@ TEST_CASE("a mining job pays what the ore sells for there, and a premium on top 
         core.agg.security = 0.6f;
         SetRandomSeed(seed);
         h.sim.GenerateDockOffers(s);
-        for (const Mission& m : s.missions.Offers())
+        // A copy: the board is drawn again below, which replaces the offers this loop reads.
+        const std::vector<Mission> offers(s.missions.Offers().begin(), s.missions.Offers().end());
+        for (const Mission& m : offers)
         {
             if (m.type != MissionType::Mining)
                 continue;
