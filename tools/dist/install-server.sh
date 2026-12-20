@@ -108,7 +108,7 @@ done
 say "Service"
 install -m 0644 "$opt/econserver.service" "$unit"
 dropin=/etc/systemd/system/econserver.service.d
-rm -f "$dropin/limits.conf"
+# Limits are rewritten only when given: an update without --memory/--cpu keeps the old ones.
 if [ -n "$memory$cpu" ]; then
     mkdir -p "$dropin"
     {
