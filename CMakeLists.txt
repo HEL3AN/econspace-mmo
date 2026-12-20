@@ -517,6 +517,7 @@ install(FILES tools/dist/README.txt DESTINATION . COMPONENT dist)
 install(FILES docs/hosting.md DESTINATION . RENAME HOSTING.md COMPONENT dist)
 if(NOT WIN32 AND NOT APPLE)
     install(FILES tools/dist/econserver.service DESTINATION . COMPONENT dist)  # docs/hosting.md
+    install(PROGRAMS tools/dist/install-server.sh DESTINATION . COMPONENT dist)  # the same, in one step
 endif()
 if(WIN32)
     install(FILES tools/dist/start-server.bat tools/dist/connect-example.bat
