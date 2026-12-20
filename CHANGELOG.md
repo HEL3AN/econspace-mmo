@@ -17,6 +17,14 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 ### Trade between pilots
 - Ships and structures go in a trade or an exchange contract: a parked ship (not the one you fly, not the free starter) with its fit and its hold but not its insurance, a structure of yours with its licence and what is owed on it. The Trade and Contracts windows and econagent describe each in full -- hull, fit, hold, worth; a structure's tier, hull, licence, rent owed, and whether the sale moves who holds the system -- and say before anyone accepts why a deal would be refused: the holder would not license the buyer, or the structure is being built, under siege or under attack (#473).
 
+### The first ten minutes
+- A station's mining job pays what the ore sells for at that station's market, plus the old reward as its premium, so doing the job never pays less than selling the ore; the offer card and econagent's missions show "market value" beside the reward (#649).
+- The start screen says what each start is like -- security, gates, how far the pirates are, the faction's temperament from `factions.json` -- and drops the unexplained colour bar (#649).
+- A first launch opens the overview and the NEXT hint only; the hint is drawn over the windows, never under one. Status and Chat open from the menu bar (#649).
+- A saved window layout is fitted to the screen it is loaded on, and windows at their default places find room again when the screen or the UI scale changed; the menu bar's buttons shrink to fit rather than lose Settings (#649).
+- The centre flash is wrapped on a plate of its own; a map card is measured and never runs off the panel; the market's hangar buttons stack when narrow (#649).
+- A criminal waking in a lawful station's clone bay is told why the bay took them in and the docks will not (#649); econagent's `observe` carries the NEXT line (#649).
+
 ### World, knowledge and territory
 - The world makes its own ore fields: every hour a live region may see an Impact (a stream of rock strikes a planet and leaves debris on its orbit) or a Collision (two rocks of a belt meet and shed rich fragments), decided from the seed and the clock, paid from the region's ore bank -- a share of what its stations and fleets use, 40% in a centre and 70% on the frontier -- and kept in the save. A new region begins with a day of them already in their stages of life; a large one is seen by everybody, a small one is a signature a scan finds; the news tells what happened, never how much (#617).
 - A field of ore can have a life: its cap rises, holds, thins and ends with its age, a pull is slower the thinner it is, ore the cap takes away unmined is lost, and the system's miners work it at the rate of the miner design -- the hold they carry between the field and the market -- never past the shelf's room. An admin places one with the console's `field`; the target panel shows what it holds now and when it disperses (#617).
