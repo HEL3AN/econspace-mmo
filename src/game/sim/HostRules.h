@@ -54,6 +54,8 @@ bool NeedsStart(const Simulation& sim, const std::string& accountPath);
 std::string PickStart(const Simulation& sim, const std::string& wanted, bool randomOnly,
                       uint64_t roll);
 // What a player is offered.
+// What a newcomer may choose a start by, from the world's numbers (#649).
+std::string   StartAbout(const Simulation& sim, const Simulation::StartPoint& sp);
 Proto::Starts StartsMessage(const Simulation& sim, bool randomOnly);
 
 // The world the server starts with. Restored -- read from `path`; Fresh -- there was none,

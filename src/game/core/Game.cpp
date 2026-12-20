@@ -37,6 +37,7 @@
 #include "ui/UiTheme.h"
 #include "render/Textures.h"
 #include "raymath.h"
+#include <sstream>
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <string>
@@ -503,37 +504,51 @@ void Game::DrawStartChoice()
     for (const BgStar& s : bgStars_)
         DrawPixelV({ fmodf(s.base.x, (float)screenWidth_), fmodf(s.base.y, (float)screenHeight_) },
                    Color{ s.shade, s.shade, s.shade, 255 });
-    const float w = fminf(640.0f, (float)screenWidth_ - 32.0f);
-    const int   rows = (int)starts_.options.size() + 1;
-    const float h = 120.0f + 64.0f * (float)rows;
+    const float w = fminf(760.0f, (float)screenWidth_ - 32.0f);
+    const int   rows = starts_.randomOnly ? 1 : (int)starts_.options.size() + 1;
+    // Each start is its name and what to choose it by; the rows shrink to fit the screen, down
+    // to a name and two lines, and never run off it (#649).
+    const float rowH = fminf(86.0f, fmaxf(60.0f, ((float)screenHeight_ - 32.0f - 150.0f) /
+                                                     (float)fmaxf(1.0f, (float)rows)) -
+                                        8.0f);
+    const float h = 90.0f + (rowH + 8.0f) * (float)(rows - 1) + 40.0f + 24.0f;
     const float x = ((float)screenWidth_ - w) / 2.0f,
                 y = fmaxf(16.0f, ((float)screenHeight_ - h) / 2.0f);
     DrawRectangleRec({ x, y, w, h }, Ui::PANEL_BG);
     DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Ui::PANEL_BORDER);
     Ui::Text("Where do you begin?", (int)x + 24, (int)y + 22, 26, Ui::TEXT);
     Ui::Text(starts_.randomOnly ? "This server deals every new pilot a start."
-                                : "The capital of each civilisation. The frontier lies beyond.",
+                                : "The capital of each civilisation, and what each is like. "
+                                  "The frontier lies beyond.",
              (int)x + 24, (int)y + 58, 15, Ui::TEXT_DIM);
-    float row = y + 96.0f;
+    float row = y + 90.0f;
     if (!starts_.randomOnly)
         for (const Proto::StartOption& o : starts_.options)
         {
-            const Rectangle r = { x + 24.0f, row, w - 48.0f, 54.0f };
+            const Rectangle r = { x + 24.0f, row, w - 48.0f, rowH };
             const bool      over = Ui::MouseOver(r);
             DrawRectangleRec(r, Fade(over ? Ui::ACCENT : Ui::TITLE_BG, over ? 0.35f : 0.6f));
             DrawRectangleLinesEx(r, 1.0f, Ui::PANEL_BORDER);
             FactionId f = Factions::Unaffiliated();
             Factions::Find(o.owner, f);
-            DrawRectangle((int)r.x, (int)r.y, 5, (int)r.height, FactionColor(f));
-            Ui::Text(o.name.c_str(), (int)r.x + 18, (int)r.y + 8, 20, Ui::TEXT);
+            // No colour stripe: a faction's colour is how the instruments say who is friend or
+            // foe to *this* pilot, and a newcomer has no standing yet (#117, #649). What a start
+            // is like is said in words.
+            Ui::Text(o.name.c_str(), (int)r.x + 14, (int)r.y + 6, 20, Ui::TEXT);
             const std::string line = "arrive at " + o.station + "  -  " + FactionName(f) + " space";
-            Ui::Text(line.c_str(), (int)r.x + 18, (int)r.y + 32, 14, Ui::TEXT_DIM);
+            const int         lw = Ui::TextWidth(line.c_str(), 13);
+            Ui::Text(line.c_str(), (int)(r.x + r.width) - lw - 12, (int)r.y + 11, 13, Ui::TEXT_DIM);
+            // The facts the server worked out (HostRules::StartAbout), a line each.
+            float              ty = r.y + 32.0f;
+            std::istringstream facts(o.about);
+            for (std::string fl; std::getline(facts, fl); ty += 17.0f)
+                Ui::Text(fl.c_str(), (int)r.x + 14, (int)ty, 13, Ui::TEXT);
             if (over && Ui::MousePressed(MOUSE_BUTTON_LEFT))
             {
                 ChooseStart(o.system);
                 return;
             }
-            row += 64.0f;
+            row += rowH + 8.0f;
         }
     if (Ui::SmallButton({ x + 24.0f, row, w - 48.0f, 40.0f },
                         starts_.randomOnly ? "Begin" : "Any of them -- leave it to chance"))
@@ -599,6 +614,9 @@ void Game::PlayScriptedClicks()
     for (const ScriptedSay& s : says_)  // --say (#347)
         if (frameIndex_ == s.frame)
             SendChat(s.text);
+    for (const ScriptedSay& s : flashesAt_)  // --flash (#649)
+        if (frameIndex_ == s.frame)
+            FlashMessage(s.text);
     for (int f : scans_)  // --scan (#346)
         if (frameIndex_ == f)
             SendAction(Proto::Act::Scan{});

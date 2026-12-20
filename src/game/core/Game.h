@@ -222,6 +222,11 @@ public:
     // A chat line sent on frame `frame` (--say TEXT FRAME), as if typed into the chat window:
     // two clients and a server show what local chat does without a hand on either (#347).
     void AddScriptedSay(const std::string& text, int frame) { says_.push_back({ text, frame }); }
+    // --flash TEXT FRAME: the centre flash shown on that frame, as a journal event shows it (#649).
+    void AddScriptedFlash(const std::string& text, int frame)
+    {
+        flashesAt_.push_back({ text, frame });
+    }
     // --scan FRAME: a pass of the scanner asked for on that frame (#346).
     void AddScriptedScan(int frame) { scans_.push_back(frame); }
     // --lock FRAME, --unlock FRAME, --fire FRAME: what L, Shift+L and F do, on that frame (#619).
@@ -302,7 +307,7 @@ private:
     void HandleMenuBar();  // menu bar input: a button toggles its window
     void DrawMenuBar();    // vertical menu bar on the left
     // The system and its security, top centre, under the windows; the goal under it.
-    void DrawLocation(const Goal::Prompt& goal);
+    void DrawLocation(const Goal::Prompt& goal, bool hintPass);
     // What to do next (#364): one line under the location plate, from the player's state
     // (Goal::Next), and a pointer at what it names -- the station in space, the missions
     // window docked. Empty while it is turned off or the loop has been learned.
@@ -817,7 +822,8 @@ private:
         int         frame;
     };
     std::vector<ScriptedSay> says_;
-    std::vector<int>         scans_;  // --scan FRAME (#346)
+    std::vector<ScriptedSay> flashesAt_;  // --flash (#649)
+    std::vector<int>         scans_;      // --scan FRAME (#346)
     std::vector<int>         mineFieldsAt_, selectFieldsAt_;
     std::vector<int>         locksAt_, unlocksAt_, firesAt_;  // --lock, --unlock, --fire (#619)
     int                      frameIndex_ = 0;

@@ -95,6 +95,10 @@ struct Mission
 
     double rewardMoney = 0.0;
     float  rewardRep = 0.0f;
+    // What the goods a mission asks for would fetch at the market of the station it is handed
+    // in at, when the offer was drawn (0 for work with no goods). A goods mission's reward
+    // starts from it and adds the premium, so doing it never pays less than selling the goods.
+    double marketValue = 0.0;
 
     // --- A plan's job (#345) ---
     // The plan, by its id (stable: plans are saved with it), and the system it is about --

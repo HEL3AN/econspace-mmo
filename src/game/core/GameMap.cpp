@@ -983,6 +983,53 @@ void Game::DrawGalaxyMap()
         if (navigation_.Favorite(s.id))
             Ui::DrawMark({ p.x - u(12.0f), p.y - u(12.0f) }, u(3.5f), Ui::Mark::Diamond,
                          t.colors.accent);
+        // Live summary: security/pirates/economy/controller, from the server's galaxy
+        // snapshot (galaxyState_).
+        bool                           haveStats = false;
+        float                          security = 0.0f, prosperity = 0.0f;
+        int                            pirates = 0;
+        FactionId                      controller = Factions::Unaffiliated();
+        const Proto::GalaxySystemStat* held = nullptr;  // a corporation's (#431 slice 5)
+        bool                           front = false;   // your corporation's front (#431 D3)
+        for (const Proto::GalaxySystemStat& g : galaxyState_.systems)
+            if (g.id == s.id)
+            {
+                haveStats = true;
+                security = g.security;
+                pirates = g.pirates;
+                prosperity = g.prosperity;
+                controller = g.controller;
+                held = g.holder.empty() ? nullptr : &g;
+                front = g.front;
+                break;
+            }
+        // What the card says, measured (#649): its width was a guess from the name and the
+        // terms line, and a longer line -- the holder with its tax, what stands there, whose
+        // charts -- ran out of the card and off the panel's edge.
+        float cardW = 0.0f;
+        if (s.charted)
+        {
+            std::vector<std::string> said;
+            if (haveStats)
+            {
+                said.push_back(TextFormat("sec %.1f  pir %d  econ %.0f%%", security, pirates,
+                                          prosperity * 100.0f));
+                said.push_back(held != nullptr
+                                   ? std::string(TextFormat(
+                                         "held by %s [%s]  tax %.1f%%", held->holderName.c_str(),
+                                         held->holderTicker.c_str(),
+                                         held->FeeOr((float)Goods::Rules().fee) * 100.0f)) +
+                                         (front ? "  front open" : "")
+                                   : FactionName(controller) + (front ? "  front open" : ""));
+            }
+            said.push_back(Obs::DescribeObserved(s, snapshot_.time));
+            said.push_back(Obs::ChartsOf(s) + (s.drifted ? ", " + Obs::DriftOf(s) : std::string()) +
+                           (s.knownBy == "own"    ? "  -- your charts only"
+                            : s.knownBy == "corp" ? "  -- your corporation's charts"
+                                                  : ""));
+            for (const std::string& l : said)
+                cardW = fmaxf(cardW, (float)Ui::TextWidth(l.c_str(), notePx));
+        }
         const float gapX = u(14.0f);  // from the node to its labels
         float       lx = p.x + gapX;  // where its labels start
         // The name is centred on the node; line `i` of what is known sits under it.
@@ -996,7 +1043,8 @@ void Game::DrawGalaxyMap()
                 nameW += u(8.0f) + (float)Ui::TextWidth(s.designation.c_str(), notePx);
             const float termsW =
                 s.charted ? (float)Ui::TextWidth((terms + fits).c_str(), notePx) : 0.0f;
-            const float     detailW = fmaxf(fmaxf(nameW, termsW), u(s.charted ? 190.0f : 80.0f));
+            const float detailW =
+                fmaxf(fmaxf(fmaxf(nameW, termsW), cardW), u(s.charted ? 190.0f : 80.0f));
             const int       lines = !s.charted ? 1
                                     : cur      ? 6
                                                : (Obs::ChartsOf(s).empty() && !s.drifted ? 4 : 5);
@@ -1015,10 +1063,8 @@ void Game::DrawGalaxyMap()
                 // covers fewest. Off the picture counts as covering everything.
                 auto covered = [&](Rectangle r)
                 {
-                    // The width is a guess at the longest line (what building takes is
-                    // measured, #509), so the right edge gives it a little of that back.
-                    if (r.x < area.x || r.y < area.y ||
-                        r.x + r.width > area.x + area.width + u(12.0f) ||
+                    // The width is the longest line's, measured (#649).
+                    if (r.x < area.x || r.y < area.y || r.x + r.width > area.x + area.width ||
                         r.y + r.height > area.y + area.height)
                         return 1000;
                     int n = 0;
@@ -1056,9 +1102,16 @@ void Game::DrawGalaxyMap()
             }
             else
             {
-                if (detail && !unclaimed(detailBox))
+                // A card that would run off the panel is not shown (#649), as one that would
+                // cover another system's is not: the name is, and the cursor brings the rest.
+                const auto within = [&](Rectangle r)
+                {
+                    return r.x >= area.x && r.x + r.width <= area.x + area.width && r.y >= area.y &&
+                           r.y + r.height <= area.y + area.height;
+                };
+                if (detail && (!unclaimed(detailBox) || !within(detailBox)))
                     detail = false;
-                if (named && !detail && !unclaimed(nameBox))
+                if (named && !detail && (!unclaimed(nameBox) || !within(nameBox)))
                 {
                     if (unclaimed(leftBox))
                         lx = leftBox.x;
@@ -1103,26 +1156,6 @@ void Game::DrawGalaxyMap()
                          (int)(nameY + (float)(namePx - notePx) * 0.75f), notePx, Ui::TEXT_DIM);
         }
 
-        // Live summary: security/pirates/economy/controller, from the server's galaxy
-        // snapshot (galaxyState_).
-        bool                           haveStats = false;
-        float                          security = 0.0f, prosperity = 0.0f;
-        int                            pirates = 0;
-        FactionId                      controller = Factions::Unaffiliated();
-        const Proto::GalaxySystemStat* held = nullptr;  // a corporation's (#431 slice 5)
-        bool                           front = false;   // your corporation's front (#431 D3)
-        for (const Proto::GalaxySystemStat& g : galaxyState_.systems)
-            if (g.id == s.id)
-            {
-                haveStats = true;
-                security = g.security;
-                pirates = g.pirates;
-                prosperity = g.prosperity;
-                controller = g.controller;
-                held = g.holder.empty() ? nullptr : &g;
-                front = g.front;
-                break;
-            }
         const float ring = u(cur ? 13.0f : 10.0f);
         // A system held by a faction that would shoot this pilot says so by shape as well as
         // by the ring's colour (#362): the hostile triangle over the ring, as on the radar.

@@ -378,6 +378,8 @@ json MissionJson(const Proto::MissionView& m)
     };
     if (m.offerId != 0)  // an offer's number (#425)
         j["oid"] = m.offerId;
+    if (m.marketValue > 0.0)
+        j["mv"] = m.marketValue;
     if (m.planId != 0 || !m.systemId.empty())  // a plan's job (#345), a contract (#343)
     {
         j["plan"] = m.planId;
@@ -416,6 +418,7 @@ Proto::MissionView ToMission(const json& mj)
     m.progress = Val(mj, "prog", 0);
     m.rewardMoney = Val(mj, "rm", 0.0);
     m.rewardRep = Val(mj, "rr", 0.0f);
+    m.marketValue = Val(mj, "mv", 0.0);
     m.completable = Val(mj, "done", false);
     m.planId = Val(mj, "plan", 0);
     m.systemId = Val(mj, "sys", std::string());
@@ -541,7 +544,8 @@ std::string EncodeStarts(const Starts& s)
         options.push_back({ { "sys", o.system },
                             { "name", o.name },
                             { "station", o.station },
-                            { "owner", o.owner } });
+                            { "owner", o.owner },
+                            { "about", o.about } });
     j["options"] = std::move(options);
     j["random"] = s.randomOnly;
     return j.dump();
@@ -564,6 +568,7 @@ bool DecodeStarts(const std::string& s, Starts& out)
             opt.name = TextOf(o, "name");
             opt.station = TextOf(o, "station");
             opt.owner = TextOf(o, "owner");
+            opt.about = TextOf(o, "about");
             if (!opt.system.empty())
                 out.options.push_back(opt);
         }

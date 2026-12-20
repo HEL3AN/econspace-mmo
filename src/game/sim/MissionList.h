@@ -39,7 +39,9 @@ struct Row
     std::string status;  // how far along: "2 / 5", "ready", "deliver", "waiting at Vela"
     FactionId   faction = Factions::Unaffiliated();  // who gave it
     double      reward = 0.0;
-    float       rep = 0.0f;
+    // What the goods would sell for where the mission is handed in; 0 for work with no goods.
+    double marketValue = 0.0;
+    float  rep = 0.0f;
     // How much of a count is done, 0..1; negative when there is nothing to count (a
     // delivery is the trip).
     float       progress = -1.0f;

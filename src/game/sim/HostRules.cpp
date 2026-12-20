@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <random>
 #include <system_error>
 #include <vector>
@@ -141,12 +142,111 @@ std::string PickStart(const Simulation& sim, const std::string& wanted, bool ran
     return starts[(size_t)(roll % starts.size())].systemId;
 }
 
+namespace
+{
+// Jumps from `from` to every system within `depth`, along the gates.
+std::map<std::string, int> Reach(const Simulation& sim, const std::string& from, int depth)
+{
+    std::map<std::string, int> found{ { from, 0 } };
+    std::vector<std::string>   ring{ from };
+    for (int d = 1; d <= depth && !ring.empty(); d++)
+    {
+        std::vector<std::string> next;
+        for (const std::string& id : ring)
+            for (const std::string& n : sim.Neighbors(id))
+                if (sim.HasSystem(n) && found.emplace(n, d).second)
+                    next.push_back(n);
+        ring = std::move(next);
+    }
+    return found;
+}
+
+// How its people are, from the faction's temperament in factions.json -- the same numbers its
+// planner acts on, so a newcomer reads what the faction will do.
+std::string Temper(FactionId f)
+{
+    const Temperament& t = Factions::TemperamentOf(f);
+    std::string        how = t.appetite < 0.3f   ? "keeps to itself"
+                             : t.appetite < 1.0f ? "expands with care"
+                                                 : "bold and quick to take what it wants";
+    const std::pair<float, const char*> wants[] = { { t.traffic, "courts traders" },
+                                                    { t.ore, "wants ore" },
+                                                    { t.salvage, "hunts salvage" },
+                                                    { t.unclaimed, "claims what nobody holds" } };
+    const char*                         best = nullptr;
+    float                               most = 0.0f;
+    for (const auto& w : wants)
+        if (w.first > most)
+        {
+            most = w.first;
+            best = w.second;
+        }
+    if (best != nullptr)
+        how += std::string(", ") + best;
+    return how;
+}
+}  // namespace
+
+std::string StartAbout(const Simulation& sim, const Simulation::StartPoint& sp)
+{
+    FactionId owner = Factions::Unaffiliated();
+    Factions::Find(sp.owner, owner);
+    char        buf[64];
+    std::string out;
+    const auto  here = sim.Systems().find(sp.systemId);
+    if (here != sim.Systems().end())
+    {
+        const float sec = here->second.agg.security;
+        std::snprintf(buf, sizeof buf, "security %.1f (%s)", sec,
+                      sec >= 0.8f   ? "safe"
+                      : sec >= 0.5f ? "patrolled"
+                      : sec >= 0.2f ? "risky"
+                                    : "lawless");
+        out = buf;
+    }
+    const std::map<std::string, int> reach = Reach(sim, sp.systemId, 4);
+    std::snprintf(buf, sizeof buf, "%d gate%s out", (int)sim.Neighbors(sp.systemId).size(),
+                  sim.Neighbors(sp.systemId).size() == 1 ? "" : "s");
+    out += (out.empty() ? "" : "; ") + std::string(buf);
+    // The nearest other start: somewhere to trade with, and how close the neighbours are.
+    int         near = -1;
+    std::string nearName;
+    for (const Simulation::StartPoint& o : sim.Starts())
+    {
+        const auto at = reach.find(o.systemId);
+        if (o.systemId != sp.systemId && at != reach.end() && (near < 0 || at->second < near))
+        {
+            near = at->second;
+            nearName = o.systemName;
+        }
+    }
+    if (near >= 0)
+        out += "; nearest capital " + nearName + ", " + std::to_string(near) + " jump" +
+               (near == 1 ? "" : "s");
+    int closest = -1;
+    for (const auto& kv : reach)
+    {
+        const auto s = sim.Systems().find(kv.first);
+        if (s != sim.Systems().end() && s->second.agg.pirates >= 1.0f &&
+            (closest < 0 || kv.second < closest))
+            closest = kv.second;
+    }
+    out += closest < 0
+               ? "; no pirates within 4 jumps"
+               : "; pirates " + std::string(closest == 0 ? "here"
+                                                         : std::to_string(closest) + " jump" +
+                                                               (closest == 1 ? "" : "s") + " away");
+    return out + ".\n" + FactionName(owner) + (Factions::IsLawful(owner) ? "" : " (outlaws)") +
+           " " + Temper(owner) + ".";
+}
+
 Proto::Starts StartsMessage(const Simulation& sim, bool randomOnly)
 {
     Proto::Starts m;
     m.randomOnly = randomOnly;
     for (const Simulation::StartPoint& sp : sim.Starts())
-        m.options.push_back({ sp.systemId, sp.systemName, sp.station, sp.owner });
+        m.options.push_back(
+            { sp.systemId, sp.systemName, sp.station, sp.owner, StartAbout(sim, sp) });
     return m;
 }
 

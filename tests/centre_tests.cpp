@@ -382,6 +382,15 @@ TEST_CASE("a pilot with no place in this galaxy is given a start (#342)")
     REQUIRE(offer.options.size() == 2);
     CHECK(offer.options[1].system == b);
     CHECK(offer.options[1].station == sim.Starts()[1].station);
+    // Each start says what to choose it by, from the world's numbers (#649): how safe, how
+    // open, where the pirates are, and what its faction's people are like (from factions.json).
+    for (const Proto::StartOption& o : offer.options)
+    {
+        CHECK(o.about.find("security") != std::string::npos);
+        CHECK(o.about.find("gate") != std::string::npos);
+        CHECK(o.about.find("pirates") != std::string::npos);
+        CHECK(o.about.find(".\n") != std::string::npos);  // the line about its people follows
+    }
 
     // An account from a galaxy that is gone -- the hand-written one, say -- keeps what it
     // had and is put at the start it chose rather than nowhere.
@@ -485,8 +494,8 @@ TEST_CASE("the starts and the answer cross the wire (#342)")
 {
     Proto::Starts s;
     s.randomOnly = true;
-    s.options.push_back({ "r22-1-1", "Lysen", "Lysen Exchange", "TradersGuild" });
-    s.options.push_back({ "r28-1-1", "Corox", "Corox Exchange", "Syndicate" });
+    s.options.push_back({ "r22-1-1", "Lysen", "Lysen Exchange", "TradersGuild", "security 0.9" });
+    s.options.push_back({ "r28-1-1", "Corox", "Corox Exchange", "Syndicate", "" });
     Proto::Starts back;
     REQUIRE(Proto::DecodeStarts(Proto::EncodeStarts(s), back));
     CHECK(back.randomOnly);
@@ -495,6 +504,7 @@ TEST_CASE("the starts and the answer cross the wire (#342)")
     CHECK(back.options[1].name == "Corox");
     CHECK(back.options[1].station == "Corox Exchange");
     CHECK(back.options[1].owner == "Syndicate");
+    CHECK(back.options[0].about == "security 0.9");
 
     Proto::ChooseStart c;
     c.system = "r28-1-1";

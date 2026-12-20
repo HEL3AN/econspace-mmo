@@ -112,6 +112,7 @@ std::vector<Row> Build(const Obs::View& view, Board board)
         r.kind = KindWord(m.type);
         r.faction = m.faction;
         r.reward = m.rewardMoney;
+        r.marketValue = m.marketValue;
         r.rep = m.rewardRep;
         // A delivery ends at its destination; everything else goes back to the station that
         // gave it -- the rule Simulation::MissionCompletableNow and Obs::MissionNeeds use.

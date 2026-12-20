@@ -55,6 +55,9 @@ std::string Describe(const View& view, Detail detail);
 // it pays, where it is handed in and whether it can be right now. Numbered as the snapshot
 // numbers them, because those numbers are what accept_mission and complete_mission take.
 std::string DescribeMissions(const View& view);
+// What to do next, in one line (Goal::Next): the client's NEXT hint (#364), empty when there is
+// nothing to say. The agent's `observe` carries it too (#649).
+std::string NextHint(const View& view);
 
 // A system's observed layer in one line (#431 slice 14): its stations, structures and markets
 // as last seen, and "live" or "as of <how long ago>" -- the map and the galaxy resource say it

@@ -247,6 +247,74 @@ TEST_CASE("Desk: a saved place that is off the screen comes back reachable")
     CHECK(Equal(g.d.Rect(g.status), { 56, 16, 264, 312 }));
 }
 
+TEST_CASE("Desk: a layout kept at another screen is fitted to this one, and finds room (#649)")
+{
+    // Kept on a big screen: the radar far out to the right and low, as a pilot left it.
+    DeskLayout big;
+    big.SetScreen(1920, 1080);
+    const int radar = big.Add(Panel("radar", Anchor::TopLeft, { 56, 344, 264, 288 }), true);
+    big.SetRect(radar, { 1700, 900, 264, 288 });
+    big.Settle(radar);
+    const nlohmann::json saved = big.Save();
+    CHECK(saved.contains("_screen"));
+
+    // The same account on a 1280 x 720 screen: every window is wholly on it.
+    DeskLayout small;
+    small.SetScreen(1280, 720);
+    const int r2 = small.Add(Panel("radar", Anchor::TopLeft, { 56, 344, 264, 288 }), true);
+    small.Load(saved);
+    const Rectangle r = small.Rect(r2);
+    CHECK(r.x >= 0.0f);
+    CHECK(r.y >= 0.0f);
+    CHECK(r.x + r.width <= 1280.0f);
+    CHECK(r.y + r.height <= 720.0f);
+
+    // A window larger than the screen is cut to it, not left running off.
+    DeskLayout tiny;
+    tiny.SetScreen(600, 400);
+    WindowSpec wide = Panel("wide", Anchor::TopLeft, { 10, 10, 900, 700 });
+    wide.resizable = true;
+    wide.minSize = { 100, 100 };
+    const int       w = tiny.Add(wide, true);
+    const Rectangle wr = tiny.Rect(w);
+    CHECK(wr.width <= 600.0f);
+    CHECK(wr.height <= 400.0f);
+    CHECK(wr.x + wr.width <= 600.0f);
+    CHECK(wr.y + wr.height <= 400.0f);
+
+    // Two windows at their default places at scale 1, kept; the same layout at scale 1.6 would
+    // overlap, and on the first Arrange after the load, they find room instead.
+    DeskLayout one;
+    one.SetScreen(1280, 720);
+    const int a1 = one.Add(Panel("a", Anchor::TopLeft, { 72, 8, 264, 300 }), true);
+    const int b1 = one.Add(Panel("b", Anchor::TopLeft, { 344, 8, 264, 300 }), true);
+    (void)a1;
+    (void)b1;
+    const nlohmann::json kept = one.Save();
+    DeskLayout           two;
+    two.SetScreen(1280, 720);
+    const int a2 = two.Add(Panel("a", Anchor::TopLeft, { 72, 8, 264, 300 }), true);
+    const int b2 = two.Add(Panel("b", Anchor::TopLeft, { 344, 8, 264, 300 }), true);
+    two.Load(kept);
+    two.SetUnit(1.6f);
+    two.Arrange();
+    const Rectangle ra = two.Rect(a2), rb = two.Rect(b2);
+    const bool      apart = ra.x + ra.width <= rb.x + 0.5f || rb.x + rb.width <= ra.x + 0.5f ||
+                            ra.y + ra.height <= rb.y + 0.5f || rb.y + rb.height <= ra.y + 0.5f;
+    CHECK(apart);
+    CHECK(rb.x + rb.width <= 1280.0f);
+    CHECK(rb.y + rb.height <= 720.0f);
+
+    // At the same screen and scale nothing is moved: what a pilot arranged stays.
+    DeskLayout same;
+    same.SetScreen(1280, 720);
+    const int a3 = same.Add(Panel("a", Anchor::TopLeft, { 72, 8, 264, 300 }), true);
+    same.Add(Panel("b", Anchor::TopLeft, { 100, 40, 264, 300 }), true);
+    same.Load(kept);
+    same.Arrange();
+    CHECK(Equal(same.Rect(a3), { 72, 8, 264, 300 }));
+}
+
 TEST_CASE("Desk: a resizable window keeps its corner, its minimum, and its size after a restart")
 {
     DeskLayout d;

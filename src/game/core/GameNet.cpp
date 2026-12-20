@@ -444,6 +444,7 @@ void Game::BuildClientSnapshot()
             m.progress = v.progress;
             m.rewardMoney = v.rewardMoney;
             m.rewardRep = v.rewardRep;
+            m.marketValue = v.marketValue;
             m.completable = v.completable;
             return m;
         };

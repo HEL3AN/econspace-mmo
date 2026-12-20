@@ -296,10 +296,15 @@ private:
         std::vector<Rectangle> start;    // where each was when the drag began
     };
 
-    std::vector<Entry>       entries_;
-    int                      nextZ_ = 0;
-    float                    screenW_ = 1280.0f, screenH_ = 720.0f;
-    float                    unit_ = 1.0f;
+    std::vector<Entry> entries_;
+    int                nextZ_ = 0;
+    float              screenW_ = 1280.0f, screenH_ = 720.0f;
+    float              unit_ = 1.0f;
+    // The screen and scale a loaded layout was kept at ("_screen" in the file; 0 for an older
+    // file, which is judged by nothing). The first Arrange after a load compares them with now
+    // and, if they differ, lets every open window at its default place find room again (#649).
+    float                    savedScreenW_ = 0.0f, savedScreenH_ = 0.0f, savedUnit_ = 0.0f;
+    bool                     judge_ = false;
     int                      owner_ = NONE;
     bool                     captured_ = false;
     bool                     changed_ = false;

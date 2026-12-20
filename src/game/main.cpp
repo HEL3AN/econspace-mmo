@@ -70,6 +70,10 @@ static int Usage(const char* exe)
                  "                 the same with the right button: a star's menu on the map\n"
                  "      --scan FRAME\n"
                  "                 a pass of the ship's scanner on frame FRAME; repeatable\n"
+                 "      --flash TEXT FRAME\n"
+                 "                 show TEXT as the centre flash on frame FRAME; repeatable\n"
+                 "      --keeplayout\n"
+                 "                 read and write ui_layout.json in a scripted run\n"
                  "      --say TEXT FRAME\n"
                  "                 send TEXT to chat on frame FRAME, as typed (/w pilot ...\n"
                  "                 whispers); repeatable\n"
@@ -137,6 +141,7 @@ int main(int argc, char** argv)
         int         frame;
     };
     std::vector<Say> says;                          // --say TEXT FRAME (#347)
+    std::vector<Say> flashes;                       // --flash TEXT FRAME (#649)
     std::vector<int> scans;                         // --scan FRAME (#346)
     std::vector<int> mineFieldsAt, selectFieldsAt;  // --mine-field FRAME (#617)
     std::vector<int> locksAt, unlocksAt, firesAt;   // --lock, --unlock, --fire FRAME (#619)
@@ -145,10 +150,11 @@ int main(int argc, char** argv)
         Vector2 from, to;
         int     frame, release;
     };
-    std::vector<DragArg> drags;           // --drag X1 Y1 X2 Y2 FRAME RELEASE (#472)
-    float                uiScale = 0.0f;  // 0: the player's setting times the display's
-    std::string          openWindows;     // --open radar,missions,settings
-    std::string          startAt;         // --start ID|random (#342 S2)
+    std::vector<DragArg> drags;               // --drag X1 Y1 X2 Y2 FRAME RELEASE (#472)
+    float                uiScale = 0.0f;      // 0: the player's setting times the display's
+    bool                 keepLayout = false;  // --keeplayout: ui_layout.json in a scripted run
+    std::string          openWindows;         // --open radar,missions,settings
+    std::string          startAt;             // --start ID|random (#342 S2)
     for (int i = 6; i < argc; i++)
         if (std::strcmp(argv[i], "--zoom") == 0 && i + 1 < argc)
             startZoom = (float)std::atof(argv[++i]);
@@ -208,6 +214,8 @@ int main(int argc, char** argv)
             openWindows = argv[++i];
         else if (std::strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
             theme = argv[++i];
+        else if (std::strcmp(argv[i], "--keeplayout") == 0)
+            keepLayout = true;
         else if (std::strcmp(argv[i], "--blur") == 0)
             blur = true;
         else if (std::strcmp(argv[i], "--cblind") == 0)
@@ -244,6 +252,11 @@ int main(int argc, char** argv)
             selectFieldsAt.push_back(std::atoi(argv[++i]));
         else if (std::strcmp(argv[i], "--mine-field") == 0 && i + 1 < argc)
             mineFieldsAt.push_back(std::atoi(argv[++i]));
+        else if (std::strcmp(argv[i], "--flash") == 0 && i + 2 < argc)
+        {
+            flashes.push_back({ argv[i + 1], std::atoi(argv[i + 2]) });
+            i += 2;
+        }
         else if (std::strcmp(argv[i], "--say") == 0 && i + 2 < argc)
         {
             says.push_back({ argv[i + 1], std::atoi(argv[i + 2]) });
@@ -309,7 +322,7 @@ int main(int argc, char** argv)
             game.SetResolution(width, height);
         else if (!bench.empty())
             game.SetResolution(1920, 1080);  // the target's resolution (#363)
-        if (!shot.empty() || perf || !bench.empty())
+        if ((!shot.empty() || perf || !bench.empty()) && !keepLayout)
             game.UseNoLayoutFile();  // a script neither sees nor moves the player's windows
         game.SetPilotName(account, host + ":" + std::to_string(port));
         if (uiScale > 0.0f)
@@ -340,6 +353,8 @@ int main(int argc, char** argv)
             game.AddScriptedClick(c.x, c.y, c.frame, c.button);
         for (const Say& s : says)
             game.AddScriptedSay(s.text, s.frame);
+        for (const Say& s : flashes)
+            game.AddScriptedFlash(s.text, s.frame);
         for (const DragArg& d : drags)
             game.AddScriptedDrag(d.from, d.to, d.frame, d.release);
         for (int f : scans)
