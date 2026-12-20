@@ -75,6 +75,8 @@ bool Writes(const std::string& path, const std::string& text)
 
 TEST_CASE("goods are data: a chain of tiers, and a mistake in the file changes nothing (#343)")
 {
+    LoadRegistries();  // the chain check below walks Archetypes::All(); load it, don't rely on
+                       // another file
     const int n0 = Goods::Count();
     Goods::ResetToBuiltin();
     CHECK(Goods::Count() ==
