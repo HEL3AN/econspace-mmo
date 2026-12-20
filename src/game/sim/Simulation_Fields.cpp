@@ -57,8 +57,19 @@ void Simulation::WorkFields(SystemState& st, const std::vector<AsteroidField*>& 
         const double perShip = (double)miner_.hold / (fill + fly + rules.dockSeconds);
         const double share = ships / (double)open.size();
         // Only what the shelf has room for: a crew does not fill a market past its cap.
-        const double want =
-            std::min(perShip * 3600.0 * hours * share, st.market.Room(f->GetResource()));
+        double want = std::min(perShip * 3600.0 * hours * share, st.market.Room(f->GetResource()));
+        // A crew takes no faster than the field's own curve gives it up (#654): the whole cap
+        // over the rich phase. And it has to get there first: the leg from the nearest market
+        // at cruise, from the field's birth. Both are derived, nothing is saved.
+        if (f->HasLife())
+        {
+            const double pace = f->CrewPace();
+            if (pace > 0.0)
+                want = std::min(want, pace * hours);
+            if (!f->Periodic() && found && miner_.speed > 0.0f &&
+                time_ < f->BornAt() + nearest / (double)miner_.speed)
+                continue;
+        }
         if (want <= 0.0)
             continue;
         const double mined = f->Take(want);

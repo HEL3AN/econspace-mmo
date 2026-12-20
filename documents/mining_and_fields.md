@@ -272,6 +272,8 @@ rock is paid from the bank (the stream came from somewhere unseen, which is the 
   margin, and an event's burst *creates* exactly the gradient that makes them move: an Iron
   glut at one end is a reason to haul. That is the economy responding, for free.
 
+- **A crew works at the field's pace and has to arrive first** (#654). Near a market the rate above is about 20 000 ore an hour, which empties a 300-ore comet in a minute and an impact in under an hour. So a crew's take from a field with a life is also capped at `oreMax / (curve.richEnd * life)` an hour (`AsteroidField::CrewPace()`; a vent's life is its period): the field is finished when its rich phase ends, and a pilot has the whole of it until then. The fly/dock rate stays as the other bound; a belt has no pace. The first take waits `nearest market / miner cruise` after `BornAt()`. Both are derived from the field's own curve, the design and the map: no rule number, no yield multiplier, nothing saved, and hot and cold use the one function. Measured (fleetbench seeds 1-3, 7 days): centre Iron mined/wanted fell 1.11 -> 1.06, 1.52 -> 1.46, 1.86 -> 1.73; no market was out of Iron for a day.
+
 ### 4.4 What to measure (a bench, not a belief)
 
 `econserver fleetbench` seeds 1-3, 7 days, with the flow tally from `economy_scales.md`:
