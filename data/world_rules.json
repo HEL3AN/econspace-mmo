@@ -251,6 +251,9 @@
         "shipsMax": 8,
         "budgetMax": 30000,
         "pirateHide": 0.6,
+        "pirateSeedBelow": 0.7,
+        "pirateSeedPerStep": 8,
+        "pirateLurkBelow": 0.95,
         "payAtZero": 1.6,
         "oreAtZero": 1.5
     },

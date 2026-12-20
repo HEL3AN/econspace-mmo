@@ -139,7 +139,7 @@ TEST_CASE("what a faction saw does not change when the place does (#295)")
 
     const Intel& now = sim->MindOf(Fac::TradersGuild()).intel.at(frontier);
     CHECK(now.seenAt == doctest::Approx(before.seenAt));
-    CHECK(now.presence[Fac::Pirates()] < 1.0f);
+    CHECK(now.presence[Fac::Pirates()] == doctest::Approx(before.presence[Fac::Pirates()]));
     // The truth is there to be seen, by whoever looks.
     CHECK(sim->Observe(st).presence[Fac::Pirates()] > 10.0f);
 }

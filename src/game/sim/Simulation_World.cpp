@@ -129,7 +129,7 @@ void Simulation::SeedAggregate(SystemState& st, const WorldLoader::SystemInfo& i
     a.traders = 2.0f + sec * 4.0f;
     a.miners = 2.0f;
     a.police = roundf(sec * 4.0f);
-    a.pirates = std::max(0.0f, roundf((0.7f - sec) * 8.0f));
+    a.pirates = (float)WorldRules::SecurityRules().PiratesSeeded(sec);
     a.controller = Factions::Unaffiliated();
     if (!info.owner.empty() && !Factions::Find(info.owner, a.controller))
         TraceLog(LOG_WARNING, "Universe: %s is owned by '%s', which is not a faction -- held by %s",

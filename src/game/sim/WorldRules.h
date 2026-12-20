@@ -553,6 +553,21 @@ struct Security
     int    shipsMax = 8;
     double budgetMax = 30000.0;
     double pirateHide = 0.6;
+    // How many pirates a system is born with (SeedAggregate): `perStep` for every step its
+    // security is under `pirateSeedBelow`. And under `pirateLurkBelow` a system the pirates do
+    // not hold keeps at least one lying low (Unrest holds the presence that flies exactly one),
+    // so the systems just outside a civilisation's core are not empty (#651). None at or above.
+    double pirateSeedBelow = 0.7;
+    double pirateSeedPerStep = 8.0;
+    double pirateLurkBelow = 0.95;
+    // The pirates a system of base `security` starts with.
+    int PiratesSeeded(double security) const
+    {
+        int n = (int)(pirateSeedPerStep * (pirateSeedBelow - security) + 0.5);
+        if (n < 1 && security < pirateLurkBelow)
+            n = 1;
+        return n < 0 ? 0 : n;
+    }
     double payAtZero = 1.6;
     double oreAtZero = 1.5;
 

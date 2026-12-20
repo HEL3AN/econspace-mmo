@@ -85,11 +85,19 @@ bool Hostile(FactionId a, FactionId b)
 }
 
 // Lawless places breed their own trouble: in a system the pirates do not hold, their
-// presence drifts towards this however nobody sends them, and no further.
+// presence drifts towards this however nobody sends them, and no further. (And a lone pirate
+// lurks in the systems next to a core: `pirateLurkBelow`.)
 float Unrest(const SystemAggregate& a)
 {
     const float cap = Factions::TemperamentOf(Factions::Pirates()).capacity;
-    return std::max(0.0f, 0.6f - a.security) * cap * 0.4f;
+    float       floor = std::max(0.0f, 0.6f - a.security) * cap * 0.4f;
+    // Just outside a civilisation's core, one pirate lies low (#651): the presence that flies
+    // exactly one at this security, so the seed is not sent away at the first pass as
+    // something the system does not keep.
+    const WorldRules::Security& sr = WorldRules::SecurityRules();
+    if (a.security < sr.pirateLurkBelow)
+        floor = std::max(floor, (float)(1.0 / sr.PiratesFly(a.security)));
+    return floor;
 }
 }  // namespace
 
