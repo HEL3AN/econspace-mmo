@@ -20,6 +20,8 @@
 #     machine whose SSH is not on port 22 that would lock you out.
 # Run it again with a newer package to update: the world, the accounts and the allowlist stay.
 set -euo pipefail
+# Everything it makes -- the world, server.json, the allowlist -- is the service user's alone.
+umask 077
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'install-server: %s\n' "$*" >&2; exit 1; }
@@ -47,8 +49,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 case $port in '' | *[!0-9]*) die "--port must be a number" ;; esac
-for name in "${allow[@]}"; do
-    case $name in '' | *[!A-Za-z0-9_.-]*) die "not an account name: $name" ;; esac
+# The values go into a unit file: only the shapes systemd expects, nothing that could add a line.
+[ -z "$memory" ] || [[ $memory =~ ^[0-9]+[KMGT]?$ ]] || die "--memory is a size like 768M or 1G"
+[ -z "$cpu" ] || [[ $cpu =~ ^[0-9]+%$ ]] || die "--cpu is a percentage like 150%"
+# An account name as the server reads it: lower case, letters, digits, _ and -, at most 32.
+for i in "${!allow[@]}"; do
+    name=$(printf '%s' "${allow[$i]}" | tr '[:upper:]' '[:lower:]')
+    [[ $name =~ ^[a-z0-9_-]{1,32}$ ]] || die "not an account name (a-z, 0-9, _ and -, up to 32): ${allow[$i]}"
+    allow[$i]=$name
 done
 
 opt=/opt/econspace
@@ -57,6 +65,7 @@ world=$home/world
 unit=/etc/systemd/system/econserver.service
 
 say "Package"
+# Compare this with the checksum on the release page before going on with an untrusted copy.
 sha256sum "$package"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -71,6 +80,7 @@ else
     useradd --system --create-home --home-dir "$home" --shell /usr/sbin/nologin econspace
     echo "made econspace"
 fi
+chmod 0700 "$home"
 
 running=0
 systemctl is-active --quiet econserver 2>/dev/null && running=1
@@ -88,7 +98,8 @@ fi
 mkdir -p "$opt"
 cp -a "$tmp/." "$opt/"
 chown -R root:root "$opt"
-chmod -R go-w "$opt"
+# The program is root's and readable by all (the umask above is for the world, not for it).
+chmod -R u=rwX,go=rX "$opt"
 
 say "World in $world"
 if [ -e "$world/server.json" ]; then
@@ -97,7 +108,7 @@ else
     sudo -u econspace "$opt/econserver" init "$world" --port "$port"
 fi
 for name in "${allow[@]}"; do
-    if sudo -u econspace grep -qxF "$name" "$world/allowlist.txt" 2>/dev/null; then
+    if sudo -u econspace grep -qxF -- "$name" "$world/allowlist.txt" 2>/dev/null; then
         echo "$name is already on the allowlist"
     else
         printf '%s\n' "$name" | sudo -u econspace tee -a "$world/allowlist.txt" >/dev/null
@@ -110,13 +121,14 @@ install -m 0644 "$opt/econserver.service" "$unit"
 dropin=/etc/systemd/system/econserver.service.d
 # Limits are rewritten only when given: an update without --memory/--cpu keeps the old ones.
 if [ -n "$memory$cpu" ]; then
-    mkdir -p "$dropin"
+    mkdir -p -m 0755 "$dropin"
     {
         echo "# Written by install-server.sh: what the server may take from the machine."
         echo "[Service]"
         [ -n "$memory" ] && echo "MemoryMax=$memory"
         [ -n "$cpu" ] && echo "CPUQuota=$cpu"
     } >"$dropin/limits.conf"
+    chmod 0644 "$dropin/limits.conf"
     cat "$dropin/limits.conf"
 fi
 systemctl daemon-reload
