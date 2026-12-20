@@ -620,6 +620,7 @@ add_executable(tests
     tests/fleet_tests.cpp          # what each side in a system flies, design by design (#464)
     tests/style_tests.cpp          # what a region's NPCs fly, from its markets (#464)
     tests/lock_tests.cpp           # lock before fire: the timer, the slots, NPCs by the same rule (#619)
+    tests/energy_tests.cpp         # energy and ammunition: the capacitor, a railgun from the hold, the shield's wait (#619)
     tests/module_tests.cpp         # modules: the runtime, groups, cycles that complete, NPCs by the same step (#619)
     tests/gunnery_tests.cpp        # range and tracking: the one hit rule, per gun in data (#619)
     tests/command_tests.cpp        # the server's verb table: Simulation::ApplyCommand (#354)

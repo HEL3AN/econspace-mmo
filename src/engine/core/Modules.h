@@ -2,6 +2,7 @@
 
 #include "core/ShipDesign.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,9 @@
 //
 // No simulation here, no entities and no world: whoever owns the ship decides whether a module
 // *may* start (a gun needs a held lock in reach) and says why not when it may not; the runtime
-// keeps the clock. The capacitor is slice 4's: a module's `energy` is carried and not yet spent.
+// keeps the clock. The capacitor is here too (#619 slice 4): one pool of energy every module's
+// cycle draws on, refilling at a steady rate -- "the answer to why not everything on" -- and the
+// rounds a gun has loaded. Whether a hold has a unit to load is the owner's question, as a lock is.
 namespace Ships
 {
 inline constexpr int MAX_GROUPS = 4;  // weapon groups a pilot may split the guns into
@@ -27,6 +30,8 @@ enum class Why : unsigned char
     None = 0,
     NoLock,      // a gun with nothing locked and held to fire at
     OutOfRange,  // the lock is past this gun's reach
+    NoEnergy,    // the capacitor has less than a cycle costs (#619 slice 4)
+    NoAmmo,      // nothing loaded and nothing in the hold to load
     NoEffect     // a kind whose effect is a later slice's
 };
 const char* WhyName(Why w);
@@ -36,6 +41,7 @@ struct ModuleState
     bool  on = false;
     int   group = GROUP_DEFAULT;  // 1..MAX_GROUPS; meaningful for weapons
     float cycleLeft = 0.0f;       // seconds of the run in progress; 0 -- between runs
+    int   rounds = 0;             // shots loaded, for a gun that fires from the hold
     Why   why = Why::None;
 };
 
@@ -54,8 +60,26 @@ public:
     void Advance(float dt);
     // On and between runs: may start one if the owner says it can.
     bool Ready(size_t i) const { return state_[i].on && state_[i].cycleLeft <= 0.0f; }
-    // Begin a run: it takes its spec's cycle (a continuous module has none to take).
-    void Begin(size_t i) { state_[i].cycleLeft = specs_[i].cycle; }
+    // Begin a run: it takes its spec's cycle (a continuous module has none to take) and its
+    // energy out of the capacitor -- the owner has asked `CanAfford` first.
+    void Begin(size_t i)
+    {
+        state_[i].cycleLeft = specs_[i].cycle;
+        energy_ = std::max(0.0f, energy_ - specs_[i].energy);
+    }
+    // The capacitor (#619 slice 4). `SetCapacitor` fills it; a ship starts full and a dock fills
+    // it.
+    void  SetCapacitor(float capacity, float recharge);
+    void  Refill() { energy_ = capacity_; }
+    float Energy() const { return energy_; }
+    float Capacity() const { return capacity_; }
+    float RechargeRate() const { return recharge_; }
+    bool  CanAfford(size_t i) const { return energy_ + 1e-4f >= specs_[i].energy; }
+    // Rounds loaded in a slot: one is fired per run; `Load` adds a unit's worth, which the owner
+    // has taken out of the hold.
+    bool HasRound(size_t i) const { return state_[i].rounds > 0; }
+    void TakeRound(size_t i) { state_[i].rounds = std::max(0, state_[i].rounds - 1); }
+    void Load(size_t i, int rounds) { state_[i].rounds += rounds; }
     void SetWhy(size_t i, Why w) { state_[i].why = w; }
 
     // Switching. Off never stops a run in progress; it only stops the next. Slots and groups
@@ -81,5 +105,6 @@ public:
 private:
     std::vector<ModuleSpec>  specs_;
     std::vector<ModuleState> state_;
+    float                    energy_ = 0.0f, capacity_ = 0.0f, recharge_ = 0.0f;
 };
 }  // namespace Ships

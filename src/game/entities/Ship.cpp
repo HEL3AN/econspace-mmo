@@ -12,6 +12,7 @@ Ship::Ship(Vector2 startPos, const ShipStats& stats)
     SetArchetype("ship.player");
     Refit(stats);
     hull_ = maxHull_;
+    shields_ = maxShields_;
 }
 
 void Ship::Refit(const ShipStats& stats)
@@ -22,6 +23,10 @@ void Ship::Refit(const ShipStats& stats)
     maxHull_ = stats.hull;
     hull_ = share * maxHull_;
     armour_ = armourShare * stats.armour;
+    // The shield is the design's (#619 slice 4): kept as the share it was, as the hull is.
+    const float shieldShare = maxShields_ > 0.0f ? shields_ / maxShields_ : 1.0f;
+    maxShields_ = stats.shield;
+    shields_ = shieldShare * maxShields_;
     look_ = Archetypes::ForDesign(stats.design);
     // And as big as it: drawn, picked and approached at the size an NPC flying the same
     // design is, so a Hauler is bigger than a Courier. Nothing the server decides about a
@@ -66,9 +71,10 @@ void Ship::RemoveCargo(ResourceType type, int amount)
 }
 
 void Ship::ApplyView(Vector2 pos, float heading, Vector2 vel, float hull, float shields,
-                     float armour)
+                     float armour, float shieldWait)
 {
     armour_ = armour;
+    shieldWait_ = shieldWait;
     pos_ = pos;
     heading_ = heading;
     velocity_ = vel;
@@ -110,6 +116,7 @@ void Ship::TakeDamage(float amount, const Ships::TypeValues& mix)
     Ships::Strike(Archetypes::ShipCatalogue(), mix, stats_.resist, amount, pools);
     shields_ = pools.shield;
     armour_ = pools.armour;
+    shieldWait_ = stats_.shieldDelay;  // a hit of any kind: the shield waits before it refills
     hull_ = std::max(0.0f, pools.hull);
 }
 
@@ -378,10 +385,16 @@ void Ship::Update(float dt)
         }
     }
 
-    // Shields regenerate gradually.
-    shields_ += shieldRegen_ * dt;
-    if (shields_ > maxShields_)
-        shields_ = maxShields_;
+    // Shields regenerate gradually, once the delay since the last hit has passed (#619 slice 4):
+    // disengaging means something.
+    if (shieldWait_ > 0.0f)
+        shieldWait_ = std::max(0.0f, shieldWait_ - dt);
+    else
+    {
+        shields_ += stats_.shieldRegen * dt;
+        if (shields_ > maxShields_)
+            shields_ = maxShields_;
+    }
 }
 
 // Autopilot sets the desired velocity toward the target; the stabilizer handles

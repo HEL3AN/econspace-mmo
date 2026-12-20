@@ -396,9 +396,9 @@ TEST_CASE("a mistake in the ship catalogue is a load error, not a default")
     CHECK_FALSE(ErrorAfter([](nlohmann::json& j) { j["rules"]["speedbase"] = 1; }).empty());
     CHECK_FALSE(ErrorAfter([](nlohmann::json& j) { j["shipz"] = 1; }).empty());
 
-    // What a part provides is only what a stat reads; a shield nothing reads is a typo now.
-    CHECK(ErrorAfter([](nlohmann::json& j) { j["modules"][0]["provides"] = { { "shield", 5 } }; })
-              .find("shield") != std::string::npos);
+    // What a part provides is only what a stat reads; a heat nothing reads is a typo.
+    CHECK(ErrorAfter([](nlohmann::json& j) { j["modules"][0]["provides"] = { { "heat", 5 } }; })
+              .find("heat") != std::string::npos);
     // A cost in a resource that does not exist, or of nothing.
     CHECK_FALSE(
         ErrorAfter([](nlohmann::json& j) { j["modules"][0]["cost"] = { { "Gold", 5 } }; }).empty());

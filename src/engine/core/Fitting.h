@@ -70,9 +70,18 @@ std::vector<FitLine> PlayerLines(const Design& d);
 // volley into hull a second wherever that is reckoned.
 inline constexpr float PLAYER_FIRE_INTERVAL = 0.5f;
 
-// Hull a ship of these stats takes off a target per second with every gun it carries: its
-// design's volley (Stats::volley) at PLAYER_FIRE_INTERVAL, whoever flies it.
+// Hull a ship of these stats takes off a target per second with every gun it carries, whoever
+// flies it: the volley its guns *keep up* (Stats::sustained, #619 slice 4) at PLAYER_FIRE_INTERVAL.
+// A design inside its capacitor's means -- every stock design -- fires its whole volley, so this
+// is its burst; one that fits more energy guns than it can feed is held to what `recharge` pays
+// for. A gun that fires from the hold (a railgun) is counted supplied: ammunition is the
+// faction's stock in a cold fight or a siege (the military stations' `uses`), the pilot's own
+// concern for a player. `BurstDps` is the first seconds, before the capacitor is drawn down.
 inline float Dps(const Stats& s)
+{
+    return s.sustained / PLAYER_FIRE_INTERVAL;
+}
+inline float BurstDps(const Stats& s)
 {
     return s.volley / PLAYER_FIRE_INTERVAL;
 }

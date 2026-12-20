@@ -441,6 +441,10 @@ bool Shoot(Simulation& sim, ClientSession& s, int id)
 {
     s.ArmWeapons(true);
     s.Mods().ClearCycles();
+    // A railgun fires what is in the hold (#619 slice 4): these tests are about what a shot does.
+    ResourceType ammo;
+    if (Goods::Find("Ammunition", ammo) && s.ship->GetCargoAmount(ammo) == 0)
+        s.ship->AddCargo(ammo, 1);
     Simulation::PlayerCombatEvents ev;
     return sim.StepPlayerFire(s, *sim.SystemOf(s), id, 0.5f, &ev);
 }
@@ -720,8 +724,9 @@ TEST_CASE("an attack order closes in and fires until the target is gone (#39)")
     bool fired = false;
     for (int i = 0; i < 60 * 60 && ann.orderStatus == Orders::Status::Running; i++)
     {
+        sim.StepPlayerModules(ann, 1.0f / 60.0f);  // as the host's tick does
         sim.StepPlayerOrder(ann, *sim.SystemOf(ann), 1.0f / 60.0f);
-        sim.StepPlayerLocks(ann, *sim.SystemOf(ann), 1.0f / 60.0f);  // as the host's tick does
+        sim.StepPlayerLocks(ann, *sim.SystemOf(ann), 1.0f / 60.0f);
         fired = fired || !ann.orderShots.empty();
         ann.orderShots.clear();
     }

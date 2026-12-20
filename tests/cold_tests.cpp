@@ -432,6 +432,9 @@ TEST_CASE("an NPC of a design hits as hard as a player's ship of that design (#1
         REQUIRE(StatsOfDesign(design, stats));
         ClientSession& pilot = sim->CreateSession(sys, { at.x, at.y + 20000.0f }, stats);
         pilot.ArmWeapons(true);
+        ResourceType ammo;  // a railgun fires what the hold carries (#619 slice 4)
+        REQUIRE(Goods::Find("Ammunition", ammo));
+        pilot.ship->AddCargo(ammo, 1);
         NpcShip&    pilotTarget = PutNpc(st, { at.x + 100.0f, at.y + 20000.0f }, Fac::Pirates(),
                                          NpcRole::Pirate, "cruiser", 900003);
         const float byPilot = StructureLost(

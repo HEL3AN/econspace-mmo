@@ -80,6 +80,10 @@ bool Shoot(Simulation& sim, ClientSession& s, int id)
 {
     s.ArmWeapons(true);
     s.Mods().ClearCycles();
+    // A railgun fires what is in the hold (#619 slice 4): these tests are about what a shot does.
+    ResourceType ammo;
+    if (Goods::Find("Ammunition", ammo) && s.ship->GetCargoAmount(ammo) == 0)
+        s.ship->AddCargo(ammo, 1);
     Simulation::PlayerCombatEvents ev;
     return sim.StepPlayerFire(s, *sim.SystemOf(s), id, 0.5f, &ev);
 }

@@ -267,6 +267,8 @@ TEST_CASE("two equal starter frigates fight: both lock, both fire, one is lost")
     const float whole = total(a);
     for (; seconds < 600.0f && a.ship->IsAlive() && b.ship->IsAlive(); seconds += DT)
     {
+        f.sim.StepPlayerModules(a, DT);  // module time, as the host's tick does
+        f.sim.StepPlayerModules(b, DT);
         f.sim.StepPlayerOrder(a, f.World(), DT);
         f.sim.StepPlayerOrder(b, f.World(), DT);
         f.sim.StepPlayerLocks(a, f.World(), DT);

@@ -1,7 +1,8 @@
 # Combat and flight
 
-Status: **accepted by the owner** (#619, every recommendation). Slice 1, lock before fire, is built;
-the rest of the slice plan (section 5) is not. This is the design that
+Status: **accepted by the owner** (#619, every recommendation). Slices 1-4 (lock before fire, range and
+tracking, the module bar, energy and ammunition) are built; the rest of the slice plan (section 5)
+is not. This is the design that
 corporation wars (#574) rest on, and the forks that change the game's feel are collected in
 "Decisions for the owner" at the end; everything before that plans on top of the premises in
 CLAUDE.md and does not re-open them: an MMO with an authoritative server, one combat model for
@@ -666,6 +667,56 @@ Each slice is playable by itself and leaves the game coherent. Smallest first.
 | 6 | **Active defence** | Shield booster, armour repairer, hardener as modules; repair is a cycle with an energy cost. | slice 3 and 4 only |
 | 7 | **Escape and the law's teeth** | A warp disruptor; ECM later. Resolve D5 first. | module `kind: ewar`, warp refusal, a rule in the law |
 | 8 | **Fleets and drones** | A fleet primary target; orders given to NPC wings and drones; the shared rules of engagement; a commander's overview filter. | ownership on `NpcShip`, one `Engage` enum, #32 |
+
+### Slice 4 as built (energy and ammunition)
+
+What the design above said, and what was decided where it was silent:
+
+- **One capacitor, in `Ships::ModuleRuntime`** (so a pilot's ship and an NPC's have it by the same
+  code): a pool of `Stats::energy` refilling `Stats::recharge` a second, a ship starting with it
+  full and a berth filling it. Both are the rules' (`ships.json` `rules.energy`, `rules.recharge`)
+  plus what parts `provide` (`energy`, `recharge`: every engine a little, the new `hull.reactor` a
+  lot). A module's `energy` is spent when a cycle *begins*; a gun that cannot pay waits and says
+  `no energy`. **The base gun costs nothing**, so a ship can always shoot, and a laser costs 2 a
+  shot.
+- **Ammunition is the good `Ammunition`, from the pilot's hold.** A weapon module may say
+  `"ammo": { "good": "Ammunition", "rounds": 20 }`: one unit is that many shots. A gun with no
+  round loaded takes a unit out of the hold to load it (`FireReady`), and with none it waits `no
+  ammo`; a slot reads "Railgun 52" -- rounds loaded plus what the hold would load -- and the cargo
+  window shows the stack as it shows any good. Twenty rounds a unit is a decision about price:
+  at 80 a unit a railgun's shot costs 4 credits. Loaded rounds are not saved (a login loses at
+  most `rounds - 1`).
+- **An NPC pays energy from the capacitor its design has, and never idles for ammunition.** Its
+  rounds are its faction's stock, which the macro simulation already consumes (the military
+  stations' `uses: Ammunition`, made by their recipe); counting a round per shot in a hot system
+  and not in a cold one would make a watched fight dearer than an unwatched one, the thing the
+  siege rule forbids (CLAUDE.md, "A siege is arithmetic"). This is the rule #464 was to decide.
+- **Sustained dps is what sieges and cold fights reckon** (`Stats::sustained`,
+  `Ships::SustainedVolley`): a gun that costs energy is held to the share `recharge` pays for
+  (`recharge / draw` when the guns draw more), the base gun and a railgun fire whole -- and a
+  railgun's ammunition is counted supplied, as above. `Ships::Dps` is that; `BurstDps` is the
+  first seconds. **Every stock design is inside its capacitor's means, so no reference dps moved**:
+  the cruiser's 44 a second, the cutter's 44, and so every siege, patrol and cold-pass figure are
+  what they were (a test pins `sustained == volley` for each stock design). What changes is a
+  *player's* fit: four lasers on a scout draw 16 a second against a refill of 9, so the Fit tab
+  says 56 burst and 46 sustained, and a reactor buys it back.
+- **The shield is derived**: `rules.shield` (60) and `shieldRegen` (8), as before, plus what
+  `hull.shield` emitters provide; it refills only `rules.shieldDelay` (4 s) after the last hit of
+  any kind. The wait is in the snapshot (`shw`) so a client's prediction waits as long as the
+  server, and the status window says "waits 3s" beside the gauge. NPCs have no shield.
+- **Shown**: a Capacitor gauge in the status window (red under a fifth), the module bar's slot
+  showing the idle reason in place of its group, shots left beside a gun that fires from the hold;
+  the Fit tab's burst and sustained dps, capacitor, recharge, what the guns draw and how long they
+  last; `observe` prints the capacitor, each module's energy and ammo; `preview_fit` the same
+  numbers and a warning; the `module` tool lists them and says when a switched-on gun has nothing
+  to fire.
+- **Module time passes once a tick per session** (`Simulation::StepPlayerModules`, called by the host
+  before orders and commands fire): cycles and the capacitor advance there and nowhere else, so a
+  pilot on an Attack order, or one whose client sends a burst of commands, does not refill twice.
+  `StepPlayerFire` advances it itself only when called as the whole tick (a test).
+- **Left for later**: an afterburner and repair modules that spend energy (slice 6: `energy` is in
+  the data of every kind already); per-gun cycles (every gun still cycles at
+  `PLAYER_FIRE_INTERVAL`); the recharge curve (it is linear, EVE's peaks at a third of the pool).
 
 Slice 1 alone fixes the owner's complaint. Slice 2 is where a fight becomes a skill. Slice 3
 is where the Fit tab and econagent become combat tools. Slices 1-3 are a good first release's

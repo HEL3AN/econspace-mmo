@@ -57,9 +57,23 @@ Ships::ModuleRuntime& ClientSession::Mods() const
         const auto it = moduleGroups.find(design);
         modules_.Reset(ship ? ship->GetStats().modules : std::vector<Ships::ModuleSpec>(),
                        it != moduleGroups.end() ? it->second : std::vector<int>());
+        if (ship)  // the capacitor is the design's, and a ship starts with it full (#619 slice 4)
+            modules_.SetCapacitor(ship->GetStats().energy, ship->GetStats().recharge);
         modulesFor_ = design;
     }
     return modules_;
+}
+
+int ClientSession::AmmoLeft(size_t slot) const
+{
+    const Ships::ModuleRuntime& mods = Mods();
+    if (slot >= mods.Size() || mods.Spec(slot).ammo.empty())
+        return -1;
+    int          left = mods.State(slot).rounds;
+    ResourceType good;
+    if (ship && Goods::Find(mods.Spec(slot).ammo, good))
+        left += ship->GetCargoAmount(good) * mods.Spec(slot).rounds;
+    return left;
 }
 
 void ClientSession::ArmWeapons(bool on)

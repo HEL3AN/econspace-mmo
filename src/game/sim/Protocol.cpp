@@ -1802,6 +1802,10 @@ json PlayerJson(const Proto::PlayerView& p)
                { "maxSh", p.maxShields },
                { "ar", p.armour },
                { "maxAr", p.maxArmour },
+               { "shw", Round2(p.shieldWait) },
+               { "en", Round2(p.energy) },
+               { "maxEn", Round2(p.maxEnergy) },
+               { "rch", Round2(p.recharge) },
                { "cargo", p.cargoUsed },
                { "cargoCap", p.cargoCap },
                { "oreCap", p.oreCap },
@@ -1890,8 +1894,8 @@ json PlayerJson(const Proto::PlayerView& p)
     {
         json ms = json::array();
         for (const Proto::ModuleView& m : p.modules)
-            ms.push_back(json::array(
-                { m.id, m.kind, m.on ? 1 : 0, m.group, Round2(m.cycle), Round2(m.left), m.why }));
+            ms.push_back(json::array({ m.id, m.kind, m.on ? 1 : 0, m.group, Round2(m.cycle),
+                                       Round2(m.left), m.why, Round2(m.energy), m.ammo }));
         j["mods"] = std::move(ms);
     }
     // Only where there is something to scan or a pass under way (#346).
@@ -2008,6 +2012,10 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
     p.maxShields = Val(pj, "maxSh", 0.0f);
     p.armour = Val(pj, "ar", 0.0f);
     p.maxArmour = Val(pj, "maxAr", 0.0f);
+    p.shieldWait = Val(pj, "shw", 0.0f);
+    p.energy = Val(pj, "en", 0.0f);
+    p.maxEnergy = Val(pj, "maxEn", 0.0f);
+    p.recharge = Val(pj, "rch", 0.0f);
     p.cargoUsed = Val(pj, "cargo", 0);
     p.cargoCap = Val(pj, "cargoCap", 0);
     p.oreCap = Val(pj, "oreCap", 0);
@@ -2090,9 +2098,9 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
     p.modules.clear();
     if (const auto ms = pj.find("mods"); ms != pj.end() && ms->is_array())
         for (const json& m : *ms)
-            if (m.is_array() && m.size() == 7 && m[0].is_string() && m[1].is_number_integer() &&
-                m[2].is_number() && m[3].is_number_integer() && m[4].is_number() &&
-                m[5].is_number() && m[6].is_string())
+            if (m.is_array() && (m.size() == 7 || m.size() == 9) && m[0].is_string() &&
+                m[1].is_number_integer() && m[2].is_number() && m[3].is_number_integer() &&
+                m[4].is_number() && m[5].is_number() && m[6].is_string())
             {
                 Proto::ModuleView v;
                 v.id = m[0].get<std::string>();
@@ -2102,6 +2110,11 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
                 v.cycle = m[4].get<float>();
                 v.left = m[5].get<float>();
                 v.why = m[6].get<std::string>();
+                if (m.size() == 9 && m[7].is_number() && m[8].is_number_integer())
+                {
+                    v.energy = m[7].get<float>();
+                    v.ammo = m[8].get<int>();
+                }
                 p.modules.push_back(std::move(v));
             }
     p.scan = Proto::ScanView{};

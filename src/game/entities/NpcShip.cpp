@@ -51,7 +51,8 @@ NpcShip::NpcShip(Vector2 pos, FactionId faction, NpcRole role, std::vector<Vecto
         mix_ = a->ship.mix;
         guns_ = a->ship.guns;
         modules_.Reset(a->ship.modules, {});
-        modules_.SetAllOn(Ships::ModuleKind::Weapon, true);  // a crew's guns are always ready
+        modules_.SetCapacitor(a->ship.energy, a->ship.recharge);  // the design's (#619 slice 4)
+        modules_.SetAllOn(Ships::ModuleKind::Weapon, true);       // a crew's guns are always ready
         resist_ = a->ship.resist;
         maxArmour_ = armour_ = a->ship.armour;
         maxHull_ = hull_ = a->ship.combatHull - a->ship.armour;

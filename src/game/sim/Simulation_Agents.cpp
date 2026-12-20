@@ -414,6 +414,12 @@ void Simulation::StepNpcCombat(SystemState& st, const std::vector<PlayerPresence
                 const Ships::Gun& g = npc->GetGuns()[(size_t)spec.gun];
                 if (distTo > Ships::ReachOf(g.spec))
                     continue;  // this one cannot reach; a longer one on the same ship does
+                // The capacitor is the design's, as a pilot's is (#619 slice 4): a gun the
+                // pool cannot pay for waits. Its ammunition is its faction's stock, already
+                // reckoned by the macro simulation (the military stations' `uses`), so a crew
+                // is never idle for want of a round.
+                if (!mods.CanAfford(i))
+                    continue;
                 mods.Begin(i);
                 fired.push_back(g);
             }

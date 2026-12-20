@@ -164,7 +164,10 @@ struct ClientSession
     Ships::ModuleRuntime& Mods() const;
     // The guns, as the one master switch a pilot and an order reach for: on or off for every
     // weapon module at once. `WeaponsOn` is whether any is on.
-    void                         ArmWeapons(bool on);
+    void ArmWeapons(bool on);
+    // Shots a gun that fires from the hold has left: what it has loaded and what the hold would
+    // load into it (#619 slice 4). -1 for a slot that does not fire from the hold.
+    int                          AmmoLeft(size_t slot) const;
     mutable Ships::ModuleRuntime modules_;     // read through Mods()
     mutable std::string          modulesFor_;  // the design it was made for
     bool                         WeaponsOn() const;

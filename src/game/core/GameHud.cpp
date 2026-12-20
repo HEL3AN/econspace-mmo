@@ -266,9 +266,10 @@ void Game::SetupWindows()
     // had at 1280 x 720; anchored, they now keep to their side at any other size.
     // The status window is laid out by Ui::Layout (#297), so it can be any size: resizable,
     // and no smaller than two gauges and a field. As tall as what it holds (#427): it was
-    // made taller than that once, and the rest was an empty panel over the world.
+    // made taller than that once, and the rest was an empty panel over the world. Taller by the
+    // capacitor gauge (#619 slice 4); the module bar's slots are one line each.
     WindowSpec status = panel(WIN_STATUS, "Status", "Status: the ship and its pilot",
-                              Anchor::TopLeft, { 72.0f, 8.0f, 264.0f, 352.0f });
+                              Anchor::TopLeft, { 72.0f, 8.0f, 272.0f, 452.0f });
     status.resizable = true;
     status.minSize = { 200.0f, 150.0f };
     // Shut at a first launch (#649): the first screen is the overview and the goal line, and
@@ -1161,6 +1162,18 @@ void Game::DrawMenuBar()
 // the instruments' (accent), never an object's (#117).
 void Game::DrawModuleBar(Ui::Layout& L)
 {
+    // The reason a slot waits, in a word that always fits the row with a margin; the tooltip has
+    // the whole of it.
+    auto ShortWhy = [](const std::string& why) -> std::string
+    {
+        if (why == "out of range")
+            return "range";
+        if (why == "no energy")
+            return "no cap";
+        if (why == "no effect yet")
+            return "no effect";
+        return why;  // "no lock", "no ammo"
+    };
     using Ui::Box;
     using Ui::TextStyle;
     const Ui::Theme&                      t = Ui::CurrentTheme();
@@ -1176,41 +1189,54 @@ void Game::DrawModuleBar(Ui::Layout& L)
                      const bool               weapon = m.kind == (int)Ships::ModuleKind::Weapon;
                      const bool               hot = L.Hovered("slot", (uint32_t)i);
                      const Color              ink = m.on ? t.colors.accent : t.colors.dim;
-                     L.Column(Box()
-                                  .Id("slot", (uint32_t)i)
-                                  .GrowX()
-                                  .Pad(t.metrics.gap * 0.75f, t.metrics.rowGap)
-                                  .Fill(m.on ? Fade(t.colors.accent, 0.22f) : Color{ 0, 0, 0, 0 })
-                                  .Border(m.on  ? t.colors.accent
-                                          : hot ? t.colors.dim
-                                                : t.colors.track,
-                                          t.metrics.border)
-                                  .ThemeCorners(),
-                              [&]
-                              {
-                                  L.Row(Box().GrowX().Gap(t.metrics.gap),
-                                        [&]
-                                        {
-                                            L.Text(TextFormat("%d  %s", (int)i + 1,
-                                                              Obs::ModuleName(m.id).c_str()),
-                                                   TextStyle::Caption().Tint(ink));
-                                            L.Spacer();
-                                            if (weapon)
-                                                L.Text(TextFormat("G%d", m.group),
-                                                       TextStyle::Caption().Tint(t.colors.dim));
-                                        });
-                                  if (m.on && !m.why.empty())
-                                      L.Text(m.why, TextStyle::Caption().Tint(t.colors.warn));
-                                  if (m.left > 0.0f && m.cycle > 0.0f)
-                                      L.Bar(std::clamp(1.0f - m.left / m.cycle, 0.0f, 1.0f),
-                                            t.colors.accent);
-                              });
-                     L.Tooltip("slot",
-                               Obs::ModuleName(m.id) + (m.on ? ": on" : ": off") +
-                                   (weapon ? ", group " + std::to_string(m.group) : std::string()) +
-                                   (m.why.empty() ? std::string() : " -- " + m.why) + "  (key " +
-                                   std::to_string(i + 1) + ")",
-                               (uint32_t)i);
+                     L.Column(
+                         Box()
+                             .Id("slot", (uint32_t)i)
+                             .GrowX()
+                             .Pad(t.metrics.gap * 0.5f, t.metrics.rowGap)
+                             .Fill(m.on ? Fade(t.colors.accent, 0.22f) : Color{ 0, 0, 0, 0 })
+                             .Border(m.on  ? t.colors.accent
+                                     : hot ? t.colors.dim
+                                           : t.colors.track,
+                                     t.metrics.border)
+                             .ThemeCorners(),
+                         [&]
+                         {
+                             L.Row(Box().GrowX().Gap(t.metrics.gap),
+                                   [&]
+                                   {
+                                       L.Text(TextFormat("%d  %s", (int)i + 1,
+                                                         Obs::ModuleName(m.id).c_str()),
+                                              TextStyle::Caption().Tint(ink));
+                                       // Shots left, for a gun that fires from the hold.
+                                       if (m.ammo >= 0)
+                                           L.Text(TextFormat("%d", m.ammo),
+                                                  TextStyle::Caption().Tint(
+                                                      m.ammo == 0 ? t.colors.bad : t.colors.text));
+                                       L.Spacer();
+                                       // Why a slot that is on is not firing replaces its
+                                       // group, in the warning colour: "no energy", "no ammo".
+                                       if (m.on && !m.why.empty())
+                                           L.Text(ShortWhy(m.why),
+                                                  TextStyle::Caption().Tint(t.colors.warn));
+                                       else if (weapon)
+                                           L.Text(TextFormat("G%d", m.group),
+                                                  TextStyle::Caption().Tint(t.colors.dim));
+                                   });
+                             if (m.left > 0.0f && m.cycle > 0.0f)
+                                 L.Bar(std::clamp(1.0f - m.left / m.cycle, 0.0f, 1.0f),
+                                       t.colors.accent);
+                         });
+                     L.Tooltip(
+                         "slot",
+                         Obs::ModuleName(m.id) + (m.on ? ": on" : ": off") +
+                             (weapon ? ", group " + std::to_string(m.group) : std::string()) +
+                             (m.energy > 0.0f ? TextFormat(", %.1f energy a shot", m.energy) : "") +
+                             (m.ammo >= 0 ? ", " + std::to_string(m.ammo) + " rounds left"
+                                          : std::string()) +
+                             (m.why.empty() ? std::string() : " -- " + m.why) + "  (key " +
+                             std::to_string(i + 1) + ")",
+                         (uint32_t)i);
                      if (L.Clicked("slot", (uint32_t)i))
                          SendAction(Proto::Act::Module{ (int)i + 1, 0, -1, false });
                  }
@@ -1244,24 +1270,39 @@ void Game::DrawStatusContent(const Ui::Frame& f)
     const bool mine = snapshot_.player.mining;
 
     // A labelled bar: what it measures, how much, and the bar itself.
-    auto gauge = [&](const char* label, float frac, Color c)
+    auto gauge = [&](const char* label, float frac, Color c, const std::string& note = "")
     {
         L.Column(Box().GrowX().Gap(t.metrics.rowGap),
                  [&]
                  {
-                     L.Field(label, TextFormat("%.0f%%", frac * 100.0f), t.colors.text);
+                     L.Field(label,
+                             note.empty()
+                                 ? std::string(TextFormat("%.0f%%", frac * 100.0f))
+                                 : std::string(TextFormat("%.0f%%  ", frac * 100.0f)) + note,
+                             t.colors.text);
                      L.Bar(frac, c);
                  });
     };
-    auto condition = [&]
+    // The capacitor every active module draws on (#619 slice 4): a share of what the ship holds,
+    // in the instruments' own colour, and red when the next cycle may not be paid for.
+    const Proto::PlayerView& pv = snapshot_.player;
+    const bool               hasCap = pv.maxEnergy > 0.0f;
+    const float eFrac = hasCap ? std::clamp(pv.energy / pv.maxEnergy, 0.0f, 1.0f) : 0.0f;
+    // The shield waits after a hit, and the gauge says for how long.
+    const std::string shieldNote = pv.shieldWait > 0.05f && shFrac < 0.999f
+                                       ? TextFormat("waits %.0fs", std::ceil(pv.shieldWait))
+                                       : "";
+    auto              condition = [&]
     {
         L.Column(Box().GrowX().Gap(t.metrics.gap),
                  [&]
                  {
-                     gauge("Shields", shFrac, t.colors.accent);
+                     gauge("Shields", shFrac, t.colors.accent, shieldNote);
                      if (armoured)
                          gauge("Armour", aFrac, t.colors.warn);
                      gauge("Hull", hFrac, hFrac > 0.3f ? t.colors.good : t.colors.bad);
+                     if (hasCap)
+                         gauge("Capacitor", eFrac, eFrac > 0.2f ? t.colors.money : t.colors.bad);
                      L.Divider();
                      L.Field("Speed", TextFormat("%.0f", playerShip_->GetSpeed()), t.colors.text);
                      L.Field("Money", TextFormat("%.0f", player_.GetMoney()), t.colors.money);

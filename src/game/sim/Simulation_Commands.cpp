@@ -292,7 +292,10 @@ void Simulation::ApplyCommand(ClientSession& s, const Proto::Command& c, float d
     Simulation::PlayerCombatEvents ev;
     s.selectedId = c.targetId;          // what it is told about in full, wherever it is (#349)
     const int fireAt = s.HeldTarget();  // a gun fires at a held lock, never at a selection (#619)
-    if (StepPlayerFire(s, *SystemOf(s), fireAt, dt, &ev))
+    // Module time is the world tick's (StepPlayerModules, called once by the host), not each
+    // command's: a pilot on an order, or catching up on a burst, does not refill the capacitor
+    // twice.
+    if (StepPlayerFire(s, *SystemOf(s), fireAt, dt, &ev, false))
     {
         FireEvent fe;
         fe.from = ev.shotFrom;

@@ -1056,6 +1056,32 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
         line("Scanner", 1.0f + q.before.scan, 1.0f + q.after.scan, "%.1fx");
         line("Armour", q.before.armour, q.after.armour, "%.0f");
         line("Hull", q.before.hull, q.after.hull, "%.0f");
+        line("Guns", q.before.damage, q.after.damage, "%.0f");
+        // What the guns do a second, and what they keep up (#619 slice 4): the burst is every gun
+        // firing while the capacitor lasts, the sustained what its refill pays for. The ship's
+        // own base gun is free; a gun that costs energy is held to the recharge.
+        {
+            line("Burst dps", q.before.damage / Ships::PLAYER_FIRE_INTERVAL,
+                 q.after.damage / Ships::PLAYER_FIRE_INTERVAL, "%.0f");
+            line("Sustained dps", q.before.sustained / Ships::PLAYER_FIRE_INTERVAL,
+                 q.after.sustained / Ships::PLAYER_FIRE_INTERVAL, "%.0f");
+            line("Capacitor", q.before.energy, q.after.energy, "%.0f");
+            line("Recharge", q.before.recharge, q.after.recharge, "%.0f/s");
+            const float draw = Ships::EnergyDraw(q.after.modules);
+            if (draw > 0.0f)
+            {
+                const bool over = draw > q.after.recharge;
+                L.Field("Guns draw", TextFormat("%.0f/s of %.0f/s", draw, q.after.recharge),
+                        over ? t.colors.warn : t.colors.good);
+                if (over)
+                    L.Text(TextFormat("Fired together the guns empty the capacitor in %.0f s, then "
+                                      "fire at %.0f%%.",
+                                      q.after.energy / (draw - q.after.recharge),
+                                      100.0f * q.after.recharge / draw),
+                           TextStyle::Small().Tint(t.colors.warn).Wrap());
+            }
+            line("Shield", q.before.shield, q.after.shield, "%.0f");
+        }
         // What the structure is made of, as the fit would have it (#557): the armour a hit
         // takes first, then the hull, each as its share of the two.
         {
@@ -1067,7 +1093,6 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
                 L.Bar(q.after.hull / whole, t.colors.good);
             }
         }
-        line("Guns", q.before.damage, q.after.damage, "%.0f");
         // ...and what the guns are made of: a share of the volley for each damage type, the
         // rest the base gun's, which is untyped and does the same to every layer.
         {

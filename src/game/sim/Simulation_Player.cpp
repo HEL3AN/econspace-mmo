@@ -65,7 +65,11 @@ Ships::Shot ShotAt(const std::vector<Ships::Gun>& guns, float damage, const Ship
 // The modules that fire now at something `dist` away from the muzzles (the edge, for a structure):
 // the weapons that are on, between runs, with the target inside their own reach (#619 slice 3).
 // Their cycles begin here -- and run to the end whatever is switched after -- and the guns come
-// back for the one hit rule. A weapon that is on and cannot fire says why on its slot.
+// back for the one hit rule. A weapon that is on and cannot fire says why on its slot: the target
+// is out of its reach, the capacitor has less than a cycle costs, or it fires from the hold and
+// has nothing loaded and no unit of its ammunition to load (#619 slice 4). A cycle spends its
+// energy when it begins; a gun's round is taken from what it has loaded, and a unit of the good
+// is taken out of the hold to load it, so what a railgun fires is what the pilot bought.
 std::vector<Ships::Gun> FireReady(ClientSession& s, float dist)
 {
     std::vector<Ships::Gun> fired;
@@ -82,6 +86,27 @@ std::vector<Ships::Gun> FireReady(ClientSession& s, float dist)
         {
             mods.SetWhy(i, Ships::Why::OutOfRange);
             continue;
+        }
+        if (!mods.CanAfford(i))
+        {
+            mods.SetWhy(i, Ships::Why::NoEnergy);
+            continue;
+        }
+        if (!spec.ammo.empty())
+        {
+            ResourceType good;
+            if (!mods.HasRound(i) && Goods::Find(spec.ammo, good) &&
+                s.ship->GetCargoAmount(good) > 0)
+            {
+                s.ship->RemoveCargo(good, 1);
+                mods.Load(i, spec.rounds);
+            }
+            if (!mods.HasRound(i))
+            {
+                mods.SetWhy(i, Ships::Why::NoAmmo);
+                continue;
+            }
+            mods.TakeRound(i);
         }
         mods.SetWhy(i, Ships::Why::None);
         mods.Begin(i);
@@ -569,14 +594,23 @@ void Simulation::StepPlayerShip(ClientSession& s, const Proto::Command& cmd, flo
     Sim::StepPlayerShip(*s.ship, cmd, pilotBonus, dt, holdPtr);
 }
 
+void Simulation::StepPlayerModules(ClientSession& s, float dt)
+{
+    if (!s.ship)
+        return;
+    Ships::ModuleRuntime& mods = s.Mods();
+    mods.Advance(dt);  // a run in progress completes, on or off; the capacitor refills
+    mods.RunEffectless();
+}
+
 bool Simulation::StepPlayerFire(ClientSession& s, SystemState& st, int targetId, float dt,
-                                PlayerCombatEvents* ev)
+                                PlayerCombatEvents* ev, bool advance)
 {
     if (!s.ship)
         return false;
+    if (advance)
+        StepPlayerModules(s, dt);
     Ships::ModuleRuntime& mods = s.Mods();
-    mods.Advance(dt);  // a run in progress completes, on or off
-    mods.RunEffectless();
     if (targetId == 0)
     {
         for (size_t i = 0; i < mods.Size(); ++i)
@@ -1832,6 +1866,7 @@ int Simulation::StepPlayerDock(ClientSession& s, SystemState& st)
                                                 " is your home now: if your ship is lost, you "
                                                 "wake here");
         }
+        s.Mods().Refill();      // the capacitor fills at a berth (#619 slice 4)
         GenerateDockOffers(s);  // fresh station mission board (M4f-2)
         SettleHangar(s);        // rent owed here, paid if it can be (#472)
         return s.dockedStationId;

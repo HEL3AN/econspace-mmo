@@ -38,181 +38,183 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    99;  // 99: the first ten minutes (#649): a StartOption's `about`, what to choose a start by,
-         // and a MissionView's `mv`, what a goods job's goods would sell for where it is handed in;
-         // 98: ships and structures in a bundle (#473 slice 5): a bundle carries `ships` and
-         // `structs`, a trade side and a contract describe each (`as`, `gas`: title, lines and
-         // what would stop it), the deal action `list` asks for what a pilot may put in and the
-         // player view's `offers` answers, once;
-         // 97: a field with a life carries, as the layout's `completesAt`, the moment it is born --
-         // an omen's arrival -- and a comet is in every snapshot like a satellite (#617 slice 4);
-         // 96: the module bar (#619): the verb `module` (switch a slot or a weapon group, regroup a
-         // slot) and a PlayerView's `mods`, each active module's on, group, cycle and why it idles;
-         // 95: a scanner line of a field carries what it is made of, its richness and its stage
-         // (#617 slice 3);
-         // 94: courier contracts (#473 slice 4): `board` carries `kind`, `dest` and `collateral`,
-         // and a DealView the courier's fields, the covered share and the NPC quote;
-         // 93: a client's frame-time report (#363): the message `perf`, new; nothing else changed;
-         // 92: range and tracking (#619): an entity's `v` (velocity) and a shot's `q` (how well it
-         // hit), which the target card's hit figure and the beams are drawn from;
-         // 91: exchange contracts (#473): the action `board` (post, accept, cancel) and a
-         // PlayerView's `board`, the contracts a pilot may take here or has posted;
-         // 90: lock before fire (#619) -- the verbs `lock`, `unlock`, `active` and `fire` replace
-         // the command's `tWeap`; the player view carries `locks`, `lockMax` and `lockedBy`, and an
-         // entity its `sh` (shield fraction);
-         // 89: a belt line of the snapshot carries what the field can hold now (#617);
-         // 88: a direct trade between two docked pilots (#473): the action `deal` and a
-         // PlayerView's `trade`, each side's bundle as the server describes it; 87: a ship is named
-         // by its id (#356) -- `ship` of the buy, switch and insure verbs and the view's `ships`
-         // and `ship` -- the hull's stock design, `<design>#<n>` for the n-th more, never a catalog
-         // index; 86: one-shot verbs leave the per-tick Command for their own message, an Action
-         // (#354): `act` with a `verb` tag, applied in order with the commands and never a tick;
-         // 85: a CorpView lists the corporation's `offices` at NPC stations (#572);
-         // 84: the player view carries `oreCap`, the ore hold inside the hold (#572, slice 12);
-         // 83: a livery is a spec (#552): an id, or `id/` and a pilot's paint;
-         // 82: each market line carries a fifth number, whether the market makes or uses the
-         // good, so an empty module row is listed only where a yard could fill it (#572);
-         // 81: ships are told apart by a key (#572): `ships`, `ship`, `insure` and the switch
-         // command name a ship's key -- its hull's catalog index, plus 1000 for each earlier
-         // ship of that hull -- so an account may own several of a kind; `buy` names a hull;
-         // 80: the market carries each good's target stock (a fourth number a line), so a client
-         // quotes several modules by the server's own price curve (#572);
-         // 79: a mission may be a raid job (#345): MissionType::Raid;
-         // 78: a mission may be a survey job (#345): MissionType::Survey, a plan's job like the
-         // rest;
-         // 77: a corporation's enemy list (#466) -- a CorpAct "enemy" (name: a faction or a
-         // corporation's ticker; value: add or remove), and a CorpView's `enemies`;
-         // 76: modules are goods (#472 slice 10) -- the goods registry has ten more entries, every
-         // per-good vector is wider, and a refit draws on the hangar, the hold and the market;
-         // 75: a PlayerView's shipments travel as `freight`: they were written as `ship`, the
-         // flown hull's key, and a delivery on its way made the client fly the starter (#554);
-         // 74: armour, a layer between shields and hull (#464, slice 8) -- a PlayerView's armour
-         // and maxArmour, an entity's armourFrac, and every hit is made of damage types; also
-         // covers the liveries of #544 (an entity's and a player's `livery`) and the region style
-         // of #545 (a galaxy system's `fits`), which landed without a bump;
-         // 73: the NPC delivery service brings goods from any hangar elsewhere (#472 slice 11) --
-         // a LockedHangarView is every hangar elsewhere, with its quote, `hostile` when the
-         // faction refuses the pilot;
-         // 72: the assets view is sent on request (#472 slice 9) -- a Command's requestAssets and a
-         // PlayerView's assets, once;
-         // 71: ships have places (#472 slice 8) -- a PlayerView says where each owned hull is and
-         // whether it can be switched to from here;
-         // 70: capacities and what is held are in volume (#472 slice 7) -- a hold, a storage, a
-         // hangar and a can count the room goods take, not their units;
-         // 69: goods can be had out of a hangar at a station that refuses the pilot, by NPC
-         // delivery (#472 slice 6) -- a Command's deliverFrom, a PlayerView's locked hangars and
-         // shipments in transit;
-         // 68: a corporation's storage has divisions and its members a hangar each (#472 slice 5)
-         // -- a PlayerView lists the divisions its role sees, a CorpAct "division" renames one
-         // or moves a right, and a move names "storage:stock" or "storage:command";
-         // 67: a licence is bought where it is granted (#509) -- a LicenceView says where and
-         // whether the pilot is docked there, the galaxy statistics say whose licence building
-         // in a system takes and its rent, and a CorpView lists the licences of a pilot in no
-         // corporation too;
-         // 66: a corporation's treasury can be paid into and out of (#509) -- a CorpAct
-         // "deposit" and "withdraw" (value: credits), and a CorpView carries the treasury's
-         // ledger;
-         // 65: a wreck holds every good, and a pilot can jettison into a can (#472) -- an
-         // EntityLayout's and an EntitySnapshot's holds replace a wreck's one cargo;
-         // 64: a Command's nameSystem may name any system by `nameSystemId`, not only the one the
-         // ship is in, and the galaxy index marks a name that is its people's (#513);
-         // 63: personal hangars at NPC stations (#472) -- a container "hangar", a PlayerView's
-         // hangar, a Command's rentHangar, and where a sale takes from and a purchase goes;
-         // 62: one verb moves goods between containers (#472) -- a Command's move names where
-         // from, where to, the good and how many;
-         // 61: a mission offer carries its number, and a Command's acceptOffer names that
-         // number rather than a place on the board (#425); and structure ownership (#468) -- a
-         // layout object's owner may be a corporation, "corp:<id>", and carries `ownerName`,
-         // the owner as a player reads it; a CorpAct "transfer" (value: a structure's id,
-         // system, pilot or ticker) hands one over and "take" (value, system) takes an
-         // abandoned one; and charts sold to a faction (#346, #431 slice 16) -- a command sells
-         // what the pilot has of a system, and the galaxy statistics carry, docked at a
-         // faction's station, what it would pay for each;
-         // 60: a patrol's threshold and allow-list (#431 slice 12, #186) -- a CorpAct "patrol"
-         // may carry them, and a CorpView's patrols show them;
-         // 59: a corporation's own patrols (#431 slice 12) -- a CorpAct "patrol" names a
-         // system, ships, a design and an engagement mode, a CorpView carries the patrols, and
-         // an NPC's role may be a corporation's guard (NpcRole 5);
-         // 58: drift marks (#431 slice 15) -- a system of the index says whether its region
-         // drifted away (cut off, or a chart of the archive's, by an id no system has), and its
-         // observed layer whether it is outdated, seen before the region came back renamed;
-         // 57: a player structure's storage (#438) -- a command stores and takes goods, the
-         // player's snapshot carries the storage docked at, and a structure's layout the tiers
-         // it grew through;
-         // 56: security is bought (#431 slice 11) -- a CorpAct "police" names a system and a
-         // budget, and a CorpView carries the police budget of each system the corporation
-         // holds;
-         // 55: a system of the index carries what the pilot last saw standing there and when,
-         // and whether that is live (#431 slice 14);
-         // 54: licences (#431 slice 6) -- a command buys one, a structure's layout says whether
-         // it stands licensed, unpaid or trespassing, the player's snapshot what building here
-         // takes, and a CorpView the corporation's licences;
-         // 53: a system's `found` is only a pilot who came before any faction, its `name` may
-         // be its natives' or its first charter's, and the map says "charted by" (#431 slice
-         // 2): the same fields, meaning less and more than an older client takes them for;
-         // 52: a galaxy stat says whether the recipient's corporation's front is open there
-         // (#431 slice 8);
-         // 51: PvP under the law (#431 slice 10): another pilot's ship says whether they are
-         // flagged a criminal and their security status, and the player their own status and
-         // what is left of their flag;
-         // 50: a structure's layout carries when its damage was set and whether it mends, and
-         // its damage mends on the clock at its blueprint tier's rate (#431 slice 7);
-         // 49: influence and claims (#431 slice 5) -- a galaxy stat names the corporation that
-         // holds the system and the fee its markets take, a CorpAct carries a policy's value
-         // (tax, docking), and a CorpView the treasury, the policies and the systems held;
-         // 48: the index and the galaxy map are each pilot's own (#431): what they and their
-         // corporation have charted, beside the public charts, and a system says whose
-         // charts it is on (`known`) and which faction charted it (`chartedBy`);
-         // 47: a route order carries its waypoints and a preference -- shortest, safer or less
-         // secure -- in place of avoid-danger, and the index marks an unstable mouth's link
-         // with when it closes and the mass it lets by (#432);
-         // 46: an escort job carries its convoy -- where it is, where it goes next, its hauler and
-         // escorts when they are in the recipient's system, and whether the pilot has been with
-         // it (#430);
-         // 45: a hello carries the client's build and a hash of each shared data file, and the
-         // server refuses a mismatch (#400);
-         // 44: a siege's job for the besieging side (#407) -- a mission of a new type, and
-         // a siege's job of either side names the faction it is against; 43: corporations (#347) --
-         // a CorpAct from a client, a CorpView to each member and invitee, a corp channel in
-         // ChatSay and ChatLine, each local pilot's ticker in ChatMembers, and a director reads a
-         // member's allow-list; 42: a mission may be a short market's contract (#343, #407), with
-         // its system and deadline; 40 and 41 were reserved for corporations and siege jobs, which
-         // landed as 43 and 44, and never shipped; 39: roaming holes and the scanner (#342 S9,
-         // #346) -- a scan in a command, the scanner and the system's signatures in the player's
-         // snapshot, a hidden object in a pilot's layout only once their scan resolved it, and a
-         // link of the index may be a hole with its tail; 38: NPC haulers (#343)
-         // -- a ship's cargo in the snapshot, a wreck's in its layout; what is left of each belt
-         // (#348) in the snapshot; 37: chat -- a ChatSay from a client, ChatLines and ChatMembers
-         // from the server (#347); 36: reserved for the haulers and never shipped; 35: a lost ship
-         // is lost -- insurance in a command, each hull's cover and the last loss in the player's
-         // snapshot, and death wakes the pilot docked at home (#344); 34: a mission may be a
-         // faction plan's job (#345), with its plan, system, deadline and site; 33: goods from
-         // data/goods.json (#343) -- cargo and the market by its order, the market a bid, an ask
-         // and a stock per good, a buy in a command and in its acknowledgement; 32: the named
-         // design library -- save, apply, rename and delete in a command, the library in the
-         // player's snapshot (#279 fitting, step 3); 31: the server's faction registry, sent before
-         // anything names one of its factions
-         // (#342 S5, #355); 30: a snapshot is numbered and may be a delta against one the client
-         // acknowledged with an Ack; entities are quantised integers, and beyond the area of
-         // interest they are coarse and refreshed once a second; missions are part of the delta
-         // (#349);
-         // 29: a gate's expiresAt is when an unstable wormhole mouth collapses (#342 S4); 28: a
-         // structure's allow-list is in its owner's layout only; anyone else's has its mode and
-         // threshold with the lists empty (#340); 27: a structure's rules of engagement, set by a
-         // command and carried in its layout; whether a system is claimed, in the galaxy stats
-         // (#340); 26: a refit, the whole fit asked for in a command (#279 fitting); 25: a login
-         // may be answered with the starts to choose from, and a ship exists only once one is
-         // chosen
-         // (#342 S2); 24: a ship flies a design of its own, filed by a hash of its content; a
-         // DesignDef tells a client what one is before any snapshot names it (#279 fitting); 23: a
-         // faction is named by its string id, never by index (#355); 22: a snapshot without
-         // missions means they are unchanged, and a command leaves out every field at its default
-         // (#341); 21: the build order, with its blueprint and name (#39); 20: reserved for
-         // #279's design ids, which landed as 24; 19: player hulls are designs -- a hull index
-         // means derived stats, and another player's ship carries its design (#279 step 5); 18:
-         // an NPC's ship design (#279); 17: dismantling, a structure's blueprint and damage, the
-         // attack order (#39); 16: follow (nav 5, hold 3) and hold orders (#298); 15: structures
-         // and deploying them (#39); 14: layout revisions and LayoutDelta (#38)
+    100;  // 100: energy and ammunition (#619 slice 4): a PlayerView's `en` (capacitor), `maxEn`,
+          // `rch` (refill rate) and `shw` (seconds the shield waits after a hit), and a module's
+          // energy cost and shots left;
+          // 99: the first ten minutes (#649): a StartOption's `about`, what to choose a start by,
+          // and a MissionView's `mv`, what a goods job's goods would sell for where it is handed
+          // in; 98: ships and structures in a bundle (#473 slice 5): a bundle carries `ships` and
+          // `structs`, a trade side and a contract describe each (`as`, `gas`: title, lines and
+          // what would stop it), the deal action `list` asks for what a pilot may put in and the
+          // player view's `offers` answers, once;
+          // 97: a field with a life carries, as the layout's `completesAt`, the moment it is born
+          // -- an omen's arrival -- and a comet is in every snapshot like a satellite (#617 slice
+          // 4); 96: the module bar (#619): the verb `module` (switch a slot or a weapon group,
+          // regroup a slot) and a PlayerView's `mods`, each active module's on, group, cycle and
+          // why it idles; 95: a scanner line of a field carries what it is made of, its richness
+          // and its stage
+          // (#617 slice 3);
+          // 94: courier contracts (#473 slice 4): `board` carries `kind`, `dest` and `collateral`,
+          // and a DealView the courier's fields, the covered share and the NPC quote;
+          // 93: a client's frame-time report (#363): the message `perf`, new; nothing else changed;
+          // 92: range and tracking (#619): an entity's `v` (velocity) and a shot's `q` (how well it
+          // hit), which the target card's hit figure and the beams are drawn from;
+          // 91: exchange contracts (#473): the action `board` (post, accept, cancel) and a
+          // PlayerView's `board`, the contracts a pilot may take here or has posted;
+          // 90: lock before fire (#619) -- the verbs `lock`, `unlock`, `active` and `fire` replace
+          // the command's `tWeap`; the player view carries `locks`, `lockMax` and `lockedBy`, and
+          // an entity its `sh` (shield fraction); 89: a belt line of the snapshot carries what the
+          // field can hold now (#617); 88: a direct trade between two docked pilots (#473): the
+          // action `deal` and a PlayerView's `trade`, each side's bundle as the server describes
+          // it; 87: a ship is named by its id (#356) -- `ship` of the buy, switch and insure verbs
+          // and the view's `ships` and `ship` -- the hull's stock design, `<design>#<n>` for the
+          // n-th more, never a catalog index; 86: one-shot verbs leave the per-tick Command for
+          // their own message, an Action
+          // (#354): `act` with a `verb` tag, applied in order with the commands and never a tick;
+          // 85: a CorpView lists the corporation's `offices` at NPC stations (#572);
+          // 84: the player view carries `oreCap`, the ore hold inside the hold (#572, slice 12);
+          // 83: a livery is a spec (#552): an id, or `id/` and a pilot's paint;
+          // 82: each market line carries a fifth number, whether the market makes or uses the
+          // good, so an empty module row is listed only where a yard could fill it (#572);
+          // 81: ships are told apart by a key (#572): `ships`, `ship`, `insure` and the switch
+          // command name a ship's key -- its hull's catalog index, plus 1000 for each earlier
+          // ship of that hull -- so an account may own several of a kind; `buy` names a hull;
+          // 80: the market carries each good's target stock (a fourth number a line), so a client
+          // quotes several modules by the server's own price curve (#572);
+          // 79: a mission may be a raid job (#345): MissionType::Raid;
+          // 78: a mission may be a survey job (#345): MissionType::Survey, a plan's job like the
+          // rest;
+          // 77: a corporation's enemy list (#466) -- a CorpAct "enemy" (name: a faction or a
+          // corporation's ticker; value: add or remove), and a CorpView's `enemies`;
+          // 76: modules are goods (#472 slice 10) -- the goods registry has ten more entries, every
+          // per-good vector is wider, and a refit draws on the hangar, the hold and the market;
+          // 75: a PlayerView's shipments travel as `freight`: they were written as `ship`, the
+          // flown hull's key, and a delivery on its way made the client fly the starter (#554);
+          // 74: armour, a layer between shields and hull (#464, slice 8) -- a PlayerView's armour
+          // and maxArmour, an entity's armourFrac, and every hit is made of damage types; also
+          // covers the liveries of #544 (an entity's and a player's `livery`) and the region style
+          // of #545 (a galaxy system's `fits`), which landed without a bump;
+          // 73: the NPC delivery service brings goods from any hangar elsewhere (#472 slice 11) --
+          // a LockedHangarView is every hangar elsewhere, with its quote, `hostile` when the
+          // faction refuses the pilot;
+          // 72: the assets view is sent on request (#472 slice 9) -- a Command's requestAssets and
+          // a PlayerView's assets, once; 71: ships have places (#472 slice 8) -- a PlayerView says
+          // where each owned hull is and whether it can be switched to from here; 70: capacities
+          // and what is held are in volume (#472 slice 7) -- a hold, a storage, a hangar and a can
+          // count the room goods take, not their units; 69: goods can be had out of a hangar at a
+          // station that refuses the pilot, by NPC delivery (#472 slice 6) -- a Command's
+          // deliverFrom, a PlayerView's locked hangars and shipments in transit; 68: a
+          // corporation's storage has divisions and its members a hangar each (#472 slice 5)
+          // -- a PlayerView lists the divisions its role sees, a CorpAct "division" renames one
+          // or moves a right, and a move names "storage:stock" or "storage:command";
+          // 67: a licence is bought where it is granted (#509) -- a LicenceView says where and
+          // whether the pilot is docked there, the galaxy statistics say whose licence building
+          // in a system takes and its rent, and a CorpView lists the licences of a pilot in no
+          // corporation too;
+          // 66: a corporation's treasury can be paid into and out of (#509) -- a CorpAct
+          // "deposit" and "withdraw" (value: credits), and a CorpView carries the treasury's
+          // ledger;
+          // 65: a wreck holds every good, and a pilot can jettison into a can (#472) -- an
+          // EntityLayout's and an EntitySnapshot's holds replace a wreck's one cargo;
+          // 64: a Command's nameSystem may name any system by `nameSystemId`, not only the one the
+          // ship is in, and the galaxy index marks a name that is its people's (#513);
+          // 63: personal hangars at NPC stations (#472) -- a container "hangar", a PlayerView's
+          // hangar, a Command's rentHangar, and where a sale takes from and a purchase goes;
+          // 62: one verb moves goods between containers (#472) -- a Command's move names where
+          // from, where to, the good and how many;
+          // 61: a mission offer carries its number, and a Command's acceptOffer names that
+          // number rather than a place on the board (#425); and structure ownership (#468) -- a
+          // layout object's owner may be a corporation, "corp:<id>", and carries `ownerName`,
+          // the owner as a player reads it; a CorpAct "transfer" (value: a structure's id,
+          // system, pilot or ticker) hands one over and "take" (value, system) takes an
+          // abandoned one; and charts sold to a faction (#346, #431 slice 16) -- a command sells
+          // what the pilot has of a system, and the galaxy statistics carry, docked at a
+          // faction's station, what it would pay for each;
+          // 60: a patrol's threshold and allow-list (#431 slice 12, #186) -- a CorpAct "patrol"
+          // may carry them, and a CorpView's patrols show them;
+          // 59: a corporation's own patrols (#431 slice 12) -- a CorpAct "patrol" names a
+          // system, ships, a design and an engagement mode, a CorpView carries the patrols, and
+          // an NPC's role may be a corporation's guard (NpcRole 5);
+          // 58: drift marks (#431 slice 15) -- a system of the index says whether its region
+          // drifted away (cut off, or a chart of the archive's, by an id no system has), and its
+          // observed layer whether it is outdated, seen before the region came back renamed;
+          // 57: a player structure's storage (#438) -- a command stores and takes goods, the
+          // player's snapshot carries the storage docked at, and a structure's layout the tiers
+          // it grew through;
+          // 56: security is bought (#431 slice 11) -- a CorpAct "police" names a system and a
+          // budget, and a CorpView carries the police budget of each system the corporation
+          // holds;
+          // 55: a system of the index carries what the pilot last saw standing there and when,
+          // and whether that is live (#431 slice 14);
+          // 54: licences (#431 slice 6) -- a command buys one, a structure's layout says whether
+          // it stands licensed, unpaid or trespassing, the player's snapshot what building here
+          // takes, and a CorpView the corporation's licences;
+          // 53: a system's `found` is only a pilot who came before any faction, its `name` may
+          // be its natives' or its first charter's, and the map says "charted by" (#431 slice
+          // 2): the same fields, meaning less and more than an older client takes them for;
+          // 52: a galaxy stat says whether the recipient's corporation's front is open there
+          // (#431 slice 8);
+          // 51: PvP under the law (#431 slice 10): another pilot's ship says whether they are
+          // flagged a criminal and their security status, and the player their own status and
+          // what is left of their flag;
+          // 50: a structure's layout carries when its damage was set and whether it mends, and
+          // its damage mends on the clock at its blueprint tier's rate (#431 slice 7);
+          // 49: influence and claims (#431 slice 5) -- a galaxy stat names the corporation that
+          // holds the system and the fee its markets take, a CorpAct carries a policy's value
+          // (tax, docking), and a CorpView the treasury, the policies and the systems held;
+          // 48: the index and the galaxy map are each pilot's own (#431): what they and their
+          // corporation have charted, beside the public charts, and a system says whose
+          // charts it is on (`known`) and which faction charted it (`chartedBy`);
+          // 47: a route order carries its waypoints and a preference -- shortest, safer or less
+          // secure -- in place of avoid-danger, and the index marks an unstable mouth's link
+          // with when it closes and the mass it lets by (#432);
+          // 46: an escort job carries its convoy -- where it is, where it goes next, its hauler and
+          // escorts when they are in the recipient's system, and whether the pilot has been with
+          // it (#430);
+          // 45: a hello carries the client's build and a hash of each shared data file, and the
+          // server refuses a mismatch (#400);
+          // 44: a siege's job for the besieging side (#407) -- a mission of a new type, and
+          // a siege's job of either side names the faction it is against; 43: corporations (#347)
+          // -- a CorpAct from a client, a CorpView to each member and invitee, a corp channel in
+          // ChatSay and ChatLine, each local pilot's ticker in ChatMembers, and a director reads a
+          // member's allow-list; 42: a mission may be a short market's contract (#343, #407), with
+          // its system and deadline; 40 and 41 were reserved for corporations and siege jobs, which
+          // landed as 43 and 44, and never shipped; 39: roaming holes and the scanner (#342 S9,
+          // #346) -- a scan in a command, the scanner and the system's signatures in the player's
+          // snapshot, a hidden object in a pilot's layout only once their scan resolved it, and a
+          // link of the index may be a hole with its tail; 38: NPC haulers (#343)
+          // -- a ship's cargo in the snapshot, a wreck's in its layout; what is left of each belt
+          // (#348) in the snapshot; 37: chat -- a ChatSay from a client, ChatLines and ChatMembers
+          // from the server (#347); 36: reserved for the haulers and never shipped; 35: a lost ship
+          // is lost -- insurance in a command, each hull's cover and the last loss in the player's
+          // snapshot, and death wakes the pilot docked at home (#344); 34: a mission may be a
+          // faction plan's job (#345), with its plan, system, deadline and site; 33: goods from
+          // data/goods.json (#343) -- cargo and the market by its order, the market a bid, an ask
+          // and a stock per good, a buy in a command and in its acknowledgement; 32: the named
+          // design library -- save, apply, rename and delete in a command, the library in the
+          // player's snapshot (#279 fitting, step 3); 31: the server's faction registry, sent
+          // before anything names one of its factions
+          // (#342 S5, #355); 30: a snapshot is numbered and may be a delta against one the client
+          // acknowledged with an Ack; entities are quantised integers, and beyond the area of
+          // interest they are coarse and refreshed once a second; missions are part of the delta
+          // (#349);
+          // 29: a gate's expiresAt is when an unstable wormhole mouth collapses (#342 S4); 28: a
+          // structure's allow-list is in its owner's layout only; anyone else's has its mode and
+          // threshold with the lists empty (#340); 27: a structure's rules of engagement, set by a
+          // command and carried in its layout; whether a system is claimed, in the galaxy stats
+          // (#340); 26: a refit, the whole fit asked for in a command (#279 fitting); 25: a login
+          // may be answered with the starts to choose from, and a ship exists only once one is
+          // chosen
+          // (#342 S2); 24: a ship flies a design of its own, filed by a hash of its content; a
+          // DesignDef tells a client what one is before any snapshot names it (#279 fitting); 23: a
+          // faction is named by its string id, never by index (#355); 22: a snapshot without
+          // missions means they are unchanged, and a command leaves out every field at its default
+          // (#341); 21: the build order, with its blueprint and name (#39); 20: reserved for
+          // #279's design ids, which landed as 24; 19: player hulls are designs -- a hull index
+          // means derived stats, and another player's ship carries its design (#279 step 5); 18:
+          // an NPC's ship design (#279); 17: dismantling, a structure's blueprint and damage, the
+          // attack order (#39); 16: follow (nav 5, hold 3) and hold orders (#298); 15: structures
+          // and deploying them (#39); 14: layout revisions and LayoutDelta (#38)
 
 // --- Command: client -> server, every tick ---
 // The first thing a client says, before any command: who it is (#3).
@@ -660,6 +662,10 @@ struct ModuleView
     float       cycle = 0.0f;  // seconds a run takes; 0 -- continuous
     float       left = 0.0f;   // seconds left of the run in progress
     std::string why;
+    // The capacitor and the hold (#619 slice 4): what a run costs in energy, and the shots left
+    // for a gun that fires from the hold -- loaded and in the hold -- or -1 for one that does not.
+    float energy = 0.0f;
+    int   ammo = -1;
 };
 
 // One entry of a player's design library: their name for it, and the design's id.
@@ -906,10 +912,14 @@ struct PlayerView
     float   heading = 0.0f;
     float   hull = 0.0f, maxHull = 0.0f, shields = 0.0f, maxShields = 0.0f;
     float   armour = 0.0f, maxArmour = 0.0f;  // the layer between them (#464, slice 8)
-    int     cargoUsed = 0, cargoCap = 0;
-    int     oreCap = 0;           // of cargoCap, the room only mined goods may fill (#572)
-    int     dockedStationId = 0;  // docked station id (0 — in flight); server-authoritative
-    int     warpPhase = 0;        // 0 none, 1 aligning, 2 warp
+    // The shield waits `shieldWait` seconds after a hit before it refills (#619 slice 4); the
+    // capacitor every active module draws on, what is in it, what it holds and what it refills.
+    float shieldWait = 0.0f;
+    float energy = 0.0f, maxEnergy = 0.0f, recharge = 0.0f;
+    int   cargoUsed = 0, cargoCap = 0;
+    int   oreCap = 0;           // of cargoCap, the room only mined goods may fill (#572)
+    int   dockedStationId = 0;  // docked station id (0 — in flight); server-authoritative
+    int   warpPhase = 0;        // 0 none, 1 aligning, 2 warp
     // Server-authoritative navigation (warp/autopilot): the client mirrors it and keeps
     // no warp-timer scale of its own (otherwise "bar ready" and flight start diverge).
     float   warpAlign = 0.0f;  // remaining warp spin-up timer

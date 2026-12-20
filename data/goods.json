@@ -30,6 +30,8 @@
         { "id": "hull.rcs", "name": "RCS block", "tier": 3, "stock": 4, "volume": 3, "module": "hull.rcs", "parts": {"Iron": 1, "Ice": 1} },
         { "id": "hull.cargo", "name": "Cargo pod", "tier": 3, "stock": 4, "volume": 15, "module": "hull.cargo", "parts": {"Iron": 6} },
         { "id": "hull.armour", "name": "Armour plate", "tier": 3, "stock": 4, "volume": 20, "module": "hull.armour", "parts": {"Iron": 10} },
+        { "id": "hull.reactor", "name": "Reactor", "tier": 3, "stock": 4, "volume": 20, "module": "hull.reactor", "parts": {"Iron": 8, "Crystal": 6} },
+        { "id": "hull.shield", "name": "Shield emitter", "tier": 3, "stock": 4, "volume": 10, "module": "hull.shield", "parts": {"Crystal": 4, "Circuits": 1} },
         { "id": "weapons.laser", "name": "Laser", "tier": 3, "stock": 4, "volume": 10, "module": "weapons.laser", "parts": {"Crystal": 2, "Circuits": 1} },
         { "id": "weapons.railgun", "name": "Railgun", "tier": 3, "stock": 4, "volume": 25, "module": "weapons.railgun", "parts": {"Steel": 3, "Ammunition": 1} },
         { "id": "weapons.tractor", "name": "Tractor beam", "tier": 3, "stock": 4, "volume": 10, "module": "weapons.tractor", "parts": {"Iron": 4, "Crystal": 2} },
@@ -60,7 +62,7 @@
                 { "in": { "Steel": 2, "Crystal": 1 }, "out": { "RepairPaste": 2 }, "rate": 6 }
             ],
             "makes": { "hull.cockpit": 1, "hull.engine": 1, "hull.thruster": 1, "hull.rcs": 1, "hull.cargo": 1, "hull.armour": 1,
-                       "weapons.laser": 1, "weapons.railgun": 1, "weapons.tractor": 1, "gate.probe": 1 },
+                       "hull.reactor": 1, "hull.shield": 1, "weapons.laser": 1, "weapons.railgun": 1, "weapons.tractor": 1, "gate.probe": 1 },
             "uses": { "Steel": 10, "Circuits": 2, "Fuel": 4, "Food": 6 }
         },
         "station.military": {
