@@ -1410,6 +1410,26 @@ double Game::MarketFeeHere() const
     return Goods::Rules().fee;
 }
 
+// Where a HUD block of `want`'s size goes: `want` if the desk's open windows leave it free, else
+// the nearest place that is (#660, #668). A screen that covers the view (map, sensor) is not an
+// obstacle; the bar down the left edge is.
+Rectangle Game::FreeHudSpot(Rectangle want, bool avoidTopBand) const
+{
+    std::vector<Rectangle> others;
+    const Ui::DeskLayout&  lay = desk_.Layout();
+    for (int h = 0; h < lay.Count(); h++)
+        if (lay.Shown(h) && !lay.Spec(h).covers)
+            others.push_back(lay.Rect(h));
+    others.push_back({ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ });
+    if (avoidTopBand && topBand_.width > 0.0f)
+        others.push_back(topBand_);  // the system plate and NEXT, set first
+    Rectangle at = want;
+    if (!Ui::FreeSpot(want, others, (float)screenWidth_, (float)screenHeight_, Ui::Px(8.0f), at))
+        at = Ui::LeastCovering(want, others, (float)screenWidth_, (float)screenHeight_,
+                               Ui::Px(8.0f));
+    return at;
+}
+
 // Where the ship is, at the top of the screen: the system, how safe it is, and who wants the
 // pilot. A plate laid out like a window's content (#297) rather than coloured text loose on
 // the world, and drawn under the windows, so a window over it hides it instead of the two
@@ -1430,87 +1450,119 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
     // The plate and the hint are one column in two passes (#649): the plate under the windows,
     // the hint over them, so a window dragged across the screen can never hide what to do next.
     // The hint passes the plate's height by, and the plate is measured by the first pass.
-    static float plateBottom = 0.0f;
-    Ui::Layout&  L = locationLayout_;
-    L.Begin({ MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ }, Ui::Scale());
-    L.Column(
-        Box()
-            .GrowX()
-            .Pad(0.0f, 0.0f, t.metrics.gap + (hintPass ? plateBottom / Ui::Scale() : 0.0f),
-                 t.metrics.gap)
-            .Gap(t.metrics.rowGap)
-            .Align(Ui::Align::Center, Ui::Align::Start),
-        [&]
-        {
-            if (si != nullptr && !hintPass)
+    //
+    // The block is set where the open windows leave room (#668, FreeHudSpot): measured whole
+    // by the first pass, which keeps the offset that carries it there for both passes.
+    static float   plateBottom = 0.0f;
+    static Vector2 shift{ 0.0f, 0.0f };
+    Ui::Layout&    L = locationLayout_;
+    auto           build = [&](Rectangle area, bool showPlate, bool showHint, float reserve)
+    {
+        L.Begin(area, Ui::Scale());
+        L.Column(
+            Box()
+                .GrowX()
+                .Pad(0.0f, 0.0f, t.metrics.gap + reserve / Ui::Scale(), t.metrics.gap)
+                .Gap(t.metrics.rowGap)
+                .Align(Ui::Align::Center, Ui::Align::Start),
+            [&]
             {
-                const float sec = ShownSecurity(si->id, si->security);
-                const char* tier = sec >= 0.7f   ? "High"
-                                   : sec >= 0.4f ? "Mid"
-                                   : sec >= 0.2f ? "Low"
-                                                 : "Null";
-                const Color col = sec >= 0.7f   ? t.colors.good
-                                  : sec >= 0.4f ? t.colors.accent
-                                  : sec >= 0.2f ? t.colors.warn
-                                                : t.colors.bad;
-                L.Column(
-                    Box()
-                        .Id("plate")
-                        .Pad(t.metrics.padding, t.metrics.rowGap)
-                        .Align(Ui::Align::Center, Ui::Align::Start)
-                        .Fill(t.colors.panel)
-                        .Border(t.colors.border, t.metrics.border)
-                        .ThemeCorners(),
-                    [&]
-                    {
-                        L.Row(Box().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                              [&]
-                              {
-                                  L.Text(si->name, TextStyle::Strong());
-                                  L.Text(TextFormat("%s security  %.1f", tier, sec),
-                                         TextStyle::Label().Tint(col));
-                              });
-                        if (!wanted.empty())
-                            L.Text("Wanted by " + wanted, TextStyle::Label().Tint(t.colors.bad));
-                        // Under the law (#431 slice 10): the flag while it runs, and the
-                        // pilot's own security status once it is anything but clean.
-                        if (player_.IsCriminal())
+                if (si != nullptr && showPlate)
+                {
+                    const float sec = ShownSecurity(si->id, si->security);
+                    const char* tier = sec >= 0.7f   ? "High"
+                                       : sec >= 0.4f ? "Mid"
+                                       : sec >= 0.2f ? "Low"
+                                                     : "Null";
+                    const Color col = sec >= 0.7f   ? t.colors.good
+                                      : sec >= 0.4f ? t.colors.accent
+                                      : sec >= 0.2f ? t.colors.warn
+                                                    : t.colors.bad;
+                    L.Column(
+                        Box()
+                            .Id("plate")
+                            .Pad(t.metrics.padding, t.metrics.rowGap)
+                            .Align(Ui::Align::Center, Ui::Align::Start)
+                            .Fill(t.colors.panel)
+                            .Border(t.colors.border, t.metrics.border)
+                            .ThemeCorners(),
+                        [&]
                         {
-                            const int left = (int)std::ceil(player_.CriminalLeft());
-                            L.Text(TextFormat("CRIMINAL  %d:%02d  lawful docks refuse you",
-                                              left / 60, left % 60),
-                                   TextStyle::Label().Tint(t.colors.bad));
-                        }
-                        const float status = player_.GetSecurityStatus();
-                        if (status != 0.0f)
-                            L.Text(TextFormat("Security status  %+.1f", status),
-                                   TextStyle::Label().Tint(status < 0.0f ? t.colors.warn
-                                                                         : t.colors.dim));
-                    });
-            }
-            // What to do next (#364), under where the player is: a line, not a window, so
-            // it asks for nothing and is gone once the loop is learned.
-            if (!goal.text.empty() && hintPass)
-                L.Row(Box()
-                          .Pad(t.metrics.padding, t.metrics.rowGap)
-                          .Gap(t.metrics.gap)
-                          .Align(Ui::Align::Start, Ui::Align::Center)
-                          .Fill(t.colors.panel)
-                          .Border(t.colors.accent, t.metrics.border)
-                          .ThemeCorners(),
-                      [&]
-                      {
-                          L.Text("NEXT", TextStyle::Label().Tint(t.colors.accent));
-                          L.Text(goal.text, TextStyle::Body());
-                      });
-        });
-    L.End();
+                            L.Row(
+                                Box().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                                [&]
+                                {
+                                    L.Text(si->name, TextStyle::Strong());
+                                    L.Text(TextFormat("%s security  %.1f", tier, sec),
+                                           TextStyle::Label().Tint(col));
+                                });
+                            if (!wanted.empty())
+                                L.Text("Wanted by " + wanted,
+                                       TextStyle::Label().Tint(t.colors.bad));
+                            // Under the law (#431 slice 10): the flag while it runs, and the
+                            // pilot's own security status once it is anything but clean.
+                            if (player_.IsCriminal())
+                            {
+                                const int left = (int)std::ceil(player_.CriminalLeft());
+                                L.Text(TextFormat("CRIMINAL  %d:%02d  lawful docks refuse you",
+                                                  left / 60, left % 60),
+                                       TextStyle::Label().Tint(t.colors.bad));
+                            }
+                            const float status = player_.GetSecurityStatus();
+                            if (status != 0.0f)
+                                L.Text(TextFormat("Security status  %+.1f", status),
+                                       TextStyle::Label().Tint(status < 0.0f ? t.colors.warn
+                                                                             : t.colors.dim));
+                        });
+                }
+                // What to do next (#364), under where the player is: a line, not a window, so
+                // it asks for nothing and is gone once the loop is learned.
+                if (!goal.text.empty() && showHint)
+                    L.Row(Box()
+                              .Id("hint")
+                              .Pad(t.metrics.padding, t.metrics.rowGap)
+                              .Gap(t.metrics.gap)
+                              .Align(Ui::Align::Start, Ui::Align::Center)
+                              .Fill(t.colors.panel)
+                              .Border(t.colors.accent, t.metrics.border)
+                              .ThemeCorners(),
+                          [&]
+                          {
+                              L.Text("NEXT", TextStyle::Label().Tint(t.colors.accent));
+                              L.Text(goal.text, TextStyle::Body());
+                          });
+            });
+        L.End();
+    };
+    const Rectangle full{ MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ };
     if (!hintPass)
     {
-        const Rectangle plate = L.BoxOf("plate");
-        plateBottom =
-            si != nullptr ? plate.y + plate.height + t.metrics.rowGap * Ui::Scale() : 0.0f;
+        build(full, true, true, 0.0f);  // measure the whole block where it would stand
+        const Rectangle plate = si != nullptr ? L.BoxOf("plate") : Rectangle{ 0, 0, 0, 0 };
+        const Rectangle hint = goal.text.empty() ? Rectangle{ 0, 0, 0, 0 } : L.BoxOf("hint");
+        plateBottom = 0.0f;
+        shift = { 0.0f, 0.0f };
+        topBand_ = { 0.0f, 0.0f, 0.0f, 0.0f };
+        const bool hasP = plate.width > 0.0f, hasH = hint.width > 0.0f;
+        if (hasP || hasH)
+        {
+            const float x0 = std::min(hasP ? plate.x : 1e9f, hasH ? hint.x : 1e9f);
+            const float y0 = std::min(hasP ? plate.y : 1e9f, hasH ? hint.y : 1e9f);
+            const float x1 =
+                std::max(hasP ? plate.x + plate.width : 0.0f, hasH ? hint.x + hint.width : 0.0f);
+            const float y1 =
+                std::max(hasP ? plate.y + plate.height : 0.0f, hasH ? hint.y + hint.height : 0.0f);
+            const Rectangle want{ x0, y0, x1 - x0, y1 - y0 };
+            const Rectangle at = FreeHudSpot(want, false);
+            topBand_ = { at.x, at.y, want.width, want.height };
+            shift = { at.x - want.x, at.y - want.y };
+        }
+        // Where the hint begins, from the plate as it will stand (shifted or not).
+        if (hasP)
+            plateBottom = plate.y + plate.height + t.metrics.rowGap * Ui::Scale();
     }
+    build({ full.x + shift.x, full.y + shift.y, full.width, full.height }, !hintPass, hintPass,
+          hintPass ? plateBottom : 0.0f);
     L.Draw();
 }
 
@@ -1863,18 +1915,11 @@ void Game::DrawCentreColumn(bool flying)
     // nearest place that is. A screen that covers the view (map, sensor) is not an obstacle;
     // the column is drawn over it as the flash always was. Docked, the station's name plate
     // is where the column would go (#427): above it then.
-    std::vector<Rectangle> others;
-    const Ui::DeskLayout&  lay = desk_.Layout();
-    for (int h = 0; h < lay.Count(); h++)
-        if (lay.Shown(h) && !lay.Spec(h).covers)
-            others.push_back(lay.Rect(h));
-    const float bottomMargin = flying ? Ui::Px(24.0f) : Ui::Px(100.0f);
-    Rectangle   want{ ((float)screenWidth_ - (float)colW) * 0.5f,
-                      (float)screenHeight_ - bottomMargin - (float)colH, (float)colW, (float)colH };
-    Rectangle   at = want;
-    if (!Ui::FreeSpot(want, others, (float)screenWidth_, (float)screenHeight_, Ui::Px(8.0f), at))
-        at = Ui::LeastCovering(want, others, (float)screenWidth_, (float)screenHeight_,
-                               Ui::Px(8.0f));
+    const float     bottomMargin = flying ? Ui::Px(24.0f) : Ui::Px(100.0f);
+    const Rectangle want{ ((float)screenWidth_ - (float)colW) * 0.5f,
+                          (float)screenHeight_ - bottomMargin - (float)colH, (float)colW,
+                          (float)colH };
+    const Rectangle at = FreeHudSpot(want, true);
 
     // Stack from the bottom up, each centred in the column.
     int y = (int)(at.y + at.height);
