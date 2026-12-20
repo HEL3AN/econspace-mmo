@@ -719,6 +719,8 @@ private:
     // them (on request, with a deal action "list"), the one chosen in each picker, and when they
     // were asked for. Shared by the Trade and Contracts windows; the pickers are each its own.
     std::vector<Proto::OfferView> offers_;
+    std::vector<std::string>      destinations_;  // what a courier may be sent to (#648)
+    double                        postingFee_ = 0.0;
     double                        offersAsked_ = -1000.0;
     bool                          offersHeard_ = false;
     int  tradeShip_ = 0, tradeStruct_ = 0, boardShip_ = 0, boardStruct_ = 0;

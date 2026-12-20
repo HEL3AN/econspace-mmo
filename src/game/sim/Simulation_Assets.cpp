@@ -331,16 +331,43 @@ Proto::OfferView Simulation::DescribeStructure(const SystemState& st, const Stru
                   bp != nullptr && !bp->tier.empty() ? bp->tier.c_str() : "no",
                   OwnerName(t.GetOwner()).c_str());
     o.lines.push_back(buf);
-    const float maxHull = t.MaxHull(time_);
-    const float frac = t.HullFraction(time_);
-    const float mend = t.MendRate();
-    std::snprintf(buf, sizeof buf, "Hull %.0f%% now (%.0f of %.0f); %s", frac * 100.0f,
-                  frac * maxHull, maxHull,
-                  mend > 0.0f ? ("mends " + std::to_string((int)std::lround(mend)) +
-                                 " hull a second: fire below that does nothing")
-                                    .c_str()
-                              : "it does not mend now");
-    o.lines.push_back(buf);
+    // The wall, in the yardstick every wall is measured in (#568): how long the reference fleet
+    // needs, net of the mending, and how many of its ships' guns it takes to out-fire the mending.
+    const float              maxHull = t.MaxHull(time_);
+    const float              frac = t.HullFraction(time_);
+    const float              mend = t.MendRate();
+    const Blueprints::Siege& siege = Blueprints::SiegeRules();
+    const std::string        hullNow = std::to_string((int)std::lround(frac * 100.0f)) + "%";
+    if (siege.referenceDps <= 0.0f || siege.referenceShip <= 0.0f)
+    {
+        std::snprintf(buf, sizeof buf, "Hull %s now (%.0f of %.0f)", hullNow.c_str(),
+                      frac * maxHull, maxHull);
+        o.lines.push_back(buf);
+    }
+    else
+    {
+        const std::string fleet = std::to_string(std::max(1, siege.referenceShips)) + " warship" +
+                                  (siege.referenceShips > 1 ? "s" : "");
+        std::string       wall = "Wall: hull " + hullNow + " now; ";
+        if (mend >= siege.referenceDps)
+            wall += "it mends faster than a reference fleet of " + fleet +
+                    " can fire: it holds against them";
+        else
+        {
+            const double secs = (double)(frac * maxHull) / (double)(siege.referenceDps - mend);
+            wall += "holds about " + Hours(secs) + " against a reference fleet of " + fleet;
+        }
+        if (mend > 0.0f)
+        {
+            std::snprintf(buf, sizeof buf, "; fire below %.1f ship%s' guns does nothing (it mends)",
+                          mend / siege.referenceShip,
+                          mend / siege.referenceShip == 1.0f ? "" : "s");
+            wall += buf;
+        }
+        else
+            wall += "; it does not mend now, so any fire counts";
+        o.lines.push_back(wall);
+    }
     if (t.GetStoredUsed() > 0)
         o.lines.push_back("Storage: " + std::to_string(t.GetStoredUsed()) +
                           " units aboard go with it");
@@ -398,12 +425,21 @@ Proto::OfferView Simulation::DescribeStructure(const SystemState& st, const Stru
     {
         InfluenceMap now = InfluenceIn(st);
         const auto   have = now.corp.find(oldParty);
-        std::string  text =
-            "Holds: " + heldBy + " holds " + SystemName(st.id) + "; this " +
-            (claim ? "claim" : "structure") + " is " + std::to_string((int)std::lround(w)) +
-            " of the " +
-            std::to_string((int)std::lround(have != now.corp.end() ? have->second : w)) +
-            " influence " + OwnerName(t.GetOwner()) + " has here";
+        int          theirs = 0;  // their structures here, to say what this one is among them
+        for (const auto& e : st.entities)
+            if (e->GetKind() == EntityKind::Structure && StructureParty(e->GetOwner()) == oldParty)
+                ++theirs;
+        const std::string owner = OwnerName(t.GetOwner());
+        const std::string what = claim ? "claim" : "structure";
+        std::string       text =
+            "Holds: " + heldBy + " holds " + SystemName(st.id) + "; " +
+            (theirs <= 1
+                 ? "this " + what + " is " + owner + "'s only structure here"
+                 : "this " + what + " is 1 of " + owner + "'s " + std::to_string(theirs) +
+                       " structures here, weighing " + std::to_string((int)std::lround(w)) +
+                       " of the " +
+                       std::to_string((int)std::lround(have != now.corp.end() ? have->second : w)) +
+                       " influence they have");
         if (!party.empty() && !oldParty.empty() && party != oldParty)
         {
             InfluenceMap after = now;

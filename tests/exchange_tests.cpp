@@ -1108,6 +1108,105 @@ TEST_CASE("a courier contract runs out, or its courier's ship is lost, and the c
     CHECK(ann.account.GetMoney() == doctest::Approx(annMoney - 3.0 * fee + 200.0));
 }
 
+TEST_CASE("a courier's destination may be a bare station name, and the pilot is shown the stations "
+          "they may name (#648)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann");
+    w.Dock(ann);
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 40));
+    const std::string bare = w.farName.substr(0, w.farName.rfind(", "));
+
+    // The picker's list: the stations this pilot knows that keep hangars, but not the one they
+    // are docked at, each as "Station, System".
+    const std::vector<std::string> dests = w.sim.DestinationsFor(ann);
+    CHECK(std::find(dests.begin(), dests.end(), w.farName) != dests.end());
+    std::string hereName;
+    for (const auto& e : w.sim.SystemById(w.home)->entities)
+        if (e->GetId() == w.origin)
+            hereName = w.sim.PlaceName(w.sim.HangarKey(*w.sim.SystemById(w.home), *e));
+    REQUIRE_FALSE(hereName.empty());
+    CHECK(std::find(dests.begin(), dests.end(), hereName) == dests.end());
+    for (const std::string& d : dests)
+        CHECK(d.find(", ") != std::string::npos);
+    // ...and it is the answer to "list", with what posting costs.
+    ann.offersDue = true;
+    Proto::Snapshot snap = w.sim.BuildSnapshot(ann, ann.systemId);
+    Proto::Snapshot back;
+    REQUIRE(Proto::DecodeSnapshot(Proto::EncodeSnapshot(snap), back));
+    CHECK(back.player.hasOffers);
+    CHECK(back.player.destinations == dests);
+    CHECK(back.player.postingFee == doctest::Approx(WorldRules::ExchangeRules().postingFee));
+    const std::string told = Obs::DescribeDestinations(dests, back.player.postingFee);
+    CHECK(told.find(w.farName) != std::string::npos);
+    CHECK(told.find("POSTING a contract costs") != std::string::npos);
+
+    // Each way of naming it lands on the same station.
+    const std::string forms[] = { w.farName, bare, w.farKey,
+                                  bare.substr(0, std::max<size_t>(3, bare.size() - 1)) };
+    for (const std::string& form : forms)
+    {
+        std::string       why;
+        const std::string key = w.sim.FindDestination(ann, form, why);
+        INFO(form << ": " << why);
+        CHECK(key == w.farKey);
+    }
+    // A lower-case one too, and a bare name in a posted contract.
+    std::string lower = bare;
+    for (char& c : lower)
+        c = (char)std::tolower((unsigned char)c);
+    w.Post(ann, Good::Iron(), 10, 100, 0);
+    {
+        Proto::Act::Board b;
+        b.action = "post";
+        b.kind = "courier";
+        b.dest = lower;
+        b.giving = w.Of(Good::Iron(), 10);
+        b.giving.credits = 100;
+        std::vector<Proto::TradeAck> acks;
+        w.sim.ApplyAction(ann, b, acks);
+    }
+    int posted = 0;
+    for (const auto& kv : w.sim.Contracts())
+        if (kv.second.IsCourier())
+        {
+            CHECK(kv.second.dest == w.farKey);
+            CHECK(kv.second.destName == w.farName);
+            posted++;
+        }
+    CHECK(posted == 2);
+
+    // A name nobody has is refused with a way forward, and nothing is taken.
+    const double money = ann.account.GetMoney();
+    std::string  why;
+    CHECK(w.sim.FindDestination(ann, "Nowhere Prime", why).empty());
+    CHECK(why.find("deals lists") != std::string::npos);
+    CHECK(ann.account.GetMoney() == doctest::Approx(money));
+}
+
+TEST_CASE("a courier reward above the freight service's price is no warning; the quote is told "
+          "as it is (#648)")
+{
+    Haul           w;
+    ClientSession& ann = w.Pilot("ann", 200000.0);
+    ClientSession& bob = w.Pilot("bob");
+    w.Dock(ann);
+    w.Dock(bob);
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 5));
+    w.Post(ann, Good::Iron(), 5, 100000, 0);
+    const auto view = w.sim.BoardFor(bob);
+    REQUIRE(view.size() == 1);
+    REQUIRE(view[0].quoteFee > 0.0);
+    REQUIRE((double)view[0].giveCredits > view[0].quoteFee);
+    CHECK(view[0].note.empty());
+    const std::string said = Obs::DescribeBoard(view, w.sim.Time());
+    CHECK(said.find("WARNING") == std::string::npos);
+    CHECK(said.find("for comparison, the freight service charges") != std::string::npos);
+    // The issuer is told whose risk a thin cover is.
+    const std::string mine = Obs::DescribeBoard(w.sim.BoardFor(ann), w.sim.Time());
+    CHECK(mine.find("RISK (yours)") != std::string::npos);
+}
+
 TEST_CASE("the issuer of an untaken courier contract may send the goods by the NPC freight "
           "service instead, which is one shipment model (#473 slice 4)")
 {
@@ -1612,7 +1711,9 @@ TEST_CASE("a structure is sold with its own transfer rules: described, licensed,
     REQUIRE(v.theirs.assets.size() == 1);
     CHECK(v.theirs.assets[0].problem.empty());
     CHECK(w.Text(v.theirs.assets, "Licence"));
-    CHECK(w.Text(v.theirs.assets, "Hull 100%"));
+    CHECK(w.Text(v.theirs.assets, "Wall: hull 100%"));
+    CHECK(w.Text(v.theirs.assets, "against a reference fleet"));
+    CHECK_FALSE(w.Text(v.theirs.assets, "influence ann has here"));
     CHECK(w.Text(v.theirs.assets, "Holds:"));
     CHECK(w.Text(v.theirs.assets, "outpost"));
 

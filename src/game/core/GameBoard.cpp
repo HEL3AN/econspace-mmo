@@ -10,6 +10,8 @@
 #include "ui/Theme.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
@@ -33,6 +35,13 @@ std::string Said(const std::vector<Exchange::GoodLine>& goods, long long credits
     for (const Proto::OfferView& o : assets)
         add((o.kind == "ship" ? "ship " : "structure ") + o.title);
     return out.empty() ? std::string("nothing") : out;
+}
+
+std::string Lowered(std::string s)
+{
+    for (char& c : s)
+        c = (char)std::tolower((unsigned char)c);
+    return s;
 }
 }  // namespace
 
@@ -109,16 +118,41 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                     L.Field("Carry", Said(d.give, 0, {}), t.colors.text);
                     L.Field("To", d.dest, t.colors.text);
                     L.Field("Reward", std::to_string(d.giveCredits) + " cr", t.colors.good);
-                    L.Field("Collateral",
-                            std::to_string(d.collateral) + " cr, covering " +
-                                TextFormat("%.0f%%", d.cover * 100.0) + " of the goods' " +
-                                TextFormat("%.0f", d.value) + " cr value there",
-                            d.cover < 0.5 ? t.colors.bad : t.colors.text);
+                    const std::string value = TextFormat("%.0f", d.value);
+                    if (d.mine)
+                    {
+                        // The issuer's: what the collateral does not cover is theirs to lose.
+                        const bool thin = d.cover < 0.5 && d.value > 0.0;
+                        L.Field("Collateral asked",
+                                std::to_string(d.collateral) + " cr, covering " +
+                                    TextFormat("%.0f%%", d.cover * 100.0) + " of the goods' " +
+                                    value + " cr value there",
+                                t.colors.text);
+                        if (thin)
+                            L.Text("Your risk: if the courier does not deliver, the collateral "
+                                   "repays you only " +
+                                       std::to_string(d.collateral) + " of the " + value +
+                                       " cr the goods are worth.",
+                                   TextStyle::Small().Tint(t.colors.bad).Wrap());
+                    }
+                    else
+                    {
+                        // The carrier's: the collateral is what they put up and may lose.
+                        L.Field("You put up",
+                                std::to_string(d.collateral) +
+                                    " cr, which you lose if the goods do not arrive",
+                                t.colors.text);
+                        L.Text(std::string("It covers ") + TextFormat("%.0f%%", d.cover * 100.0) +
+                                   " of the goods' " + value +
+                                   " cr value there; what it does not cover is the issuer's "
+                                   "risk, not yours.",
+                               TextStyle::Small().Tint(t.colors.dim).Wrap());
+                    }
                     if (d.quoteFee > 0.0)
                         L.Field("Freight service",
                                 TextFormat("%.0f cr, %.0f h, for the same route", d.quoteFee,
                                            d.quoteHours),
-                                t.colors.dim);
+                                t.colors.text);
                     else if (!d.quoteWhy.empty())
                         L.Field("Freight service", "will not carry it: " + d.quoteWhy,
                                 t.colors.dim);
@@ -147,7 +181,12 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                 if (!d.note.empty())
                     L.Text("Check the price: it " + d.note,
                            TextStyle::Small().Tint(t.colors.bad).Wrap());
-                if (!d.why.empty() && (!d.mine || d.carried))
+                // A refusal the deal block already says in red, under the ship or the structure it
+                // is about, is not said again above the buttons.
+                bool said = false;
+                for (const Proto::OfferView& o : d.giveAssets)
+                    said = said || (!o.problem.empty() && o.problem == d.why);
+                if (!d.why.empty() && (!d.mine || d.carried) && !said)
                     L.Text(d.why, TextStyle::Small().Tint(t.colors.dim).Wrap());
                 L.Row(Box().GrowX().Gap(t.metrics.gap),
                       [&]
@@ -164,7 +203,8 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                               return;
                           }
                           if (d.mine && courier && d.carrier.empty() && d.canService &&
-                              L.Button("service", "Send it by the service instead"))
+                              L.Button("service", TextFormat("Send by freight: %.0f cr, %.0f h",
+                                                             d.quoteFee, d.quoteHours)))
                           {
                               Proto::Act::Board b;
                               b.action = "service";
@@ -179,7 +219,15 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                               b.id = d.id;
                               SendBoard(b);
                           }
-                          if (!d.mine &&
+                          // Only a CEO or a director acts for a corporation, and not for a ship:
+                          // a pilot who may not is not shown a button that would refuse them.
+                          bool forShip = false;
+                          for (const Proto::OfferView& o : d.giveAssets)
+                              forShip = forShip || o.kind == "ship";
+                          const std::string role = corpView_.RoleOf(Lowered(pilotName_));
+                          const bool mayForCorp = !corpView_.id.empty() &&
+                                                  (role == "ceo" || role == "director") && !forShip;
+                          if (!d.mine && mayForCorp &&
                               L.Button("takecorp", "Take for corporation", false, d.here))
                           {
                               Proto::Act::Board b;
@@ -269,10 +317,22 @@ void Game::DrawBoardContent(const Ui::Frame& f)
             };
             picker("bship", "Ship", boardShip_, ships);
             picker("bstruct", "Structure", boardStruct_, structs);
+            // The destination: a search over the stations this pilot knows, listed as the server
+            // sends them ("Station, System"); picking one fills the field, and a name that only
+            // one of them has is enough (#648).
+            std::vector<const std::string*> hits;
+            bool                            destExact = false;
             if (boardCourier_)
             {
+                const std::string want = Lowered(boardDest_);
+                for (const std::string& d : destinations_)
+                {
+                    destExact = destExact || Lowered(d) == want;
+                    if (want.empty() || Lowered(d).find(want) != std::string::npos)
+                        hits.push_back(&d);
+                }
                 Ui::TextFieldOptions dopt;
-                dopt.placeholder = "carry to: Station, System";
+                dopt.placeholder = "carry to: search the stations you know";
                 L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
                       [&]
                       {
@@ -280,6 +340,27 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                           L.Text("collateral", TextStyle::Small());
                           L.NumberField("bcollateral", boardCollateral_, 0.0f, 1.0e9f);
                       });
+                if (destExact)
+                    L.Text("Carried to " + boardDest_ + ".",
+                           TextStyle::Small().Tint(t.colors.good).Wrap());
+                else if (destinations_.empty())
+                    L.Text(offersHeard_ ? "You know no other station that keeps hangars."
+                                        : "Asking the server for the stations you know...",
+                           TextStyle::Small().Tint(t.colors.dim).Wrap());
+                else if (hits.empty())
+                    L.Text("No station you know matches \"" + boardDest_ + "\".",
+                           TextStyle::Small().Tint(t.colors.bad).Wrap());
+                else
+                {
+                    constexpr size_t SHOWN = 4;
+                    for (size_t i = 0; i < hits.size() && i < SHOWN; ++i)
+                        if (L.Button("dest" + std::to_string(i), *hits[i], hits.size() == 1))
+                            boardDest_ = *hits[i];
+                    if (hits.size() > SHOWN)
+                        L.Text(std::to_string(hits.size() - SHOWN) +
+                                   " more: type to narrow the list.",
+                               TextStyle::Small().Tint(t.colors.dim));
+                }
             }
             else
             {
@@ -312,19 +393,35 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                       L.Text("days", TextStyle::Small());
                       L.NumberField("boarddays", boardDays_, 1.0f, 14.0f);
                   });
+            // What posting costs, before it is posted: the credits it puts up (a courier's
+            // reward, an exchange's gift) and the flat fee. A corporation pays from its treasury,
+            // which this window does not know, so only a pilot's own money is weighed.
+            const double fee = postingFee_;
+            const double put = std::floor(std::max(0.0f, giveCredits_));
+            const double total = put + fee;
+            const double money = std::floor(snapshot_.player.money);
+            const bool   affordable = boardCorp_ || total <= money;
+            if (offersHeard_)
+                L.Text(std::string(boardCourier_ ? "Cost to post: " : "Credits it puts up: ") +
+                           TextFormat("%.0f cr %s + %.0f cr posting fee = %.0f cr", put,
+                                      boardCourier_ ? "reward" : "given", fee, total) +
+                           (boardCorp_ ? " (from the treasury)"
+                                       : TextFormat(" of the %.0f cr you have", money)) +
+                           (affordable ? "" : " -- more than you have"),
+                       TextStyle::Small().Tint(affordable ? t.colors.text : t.colors.bad).Wrap());
             L.Row(Box().GrowX().Gap(t.metrics.gap),
                   [&]
                   {
                       if (L.Button("boardcorp",
                                    boardCorp_ ? "As corporation: on" : "As corporation: off"))
                           boardCorp_ = !boardCorp_;
-                      const bool anything = boardCourier_
-                                                ? !rows.empty() && giveAmount_ >= 1.0f &&
-                                                      giveCredits_ >= 1.0f && !boardDest_.empty()
-                                                : (!rows.empty() && giveAmount_ >= 1.0f) ||
-                                                      giveCredits_ >= 1.0f || boardShip_ > 0 ||
-                                                      boardStruct_ > 0;
-                      if (L.Button("post", "Post", true, anything))
+                      const bool anything =
+                          boardCourier_
+                              ? !rows.empty() && giveAmount_ >= 1.0f && giveCredits_ >= 1.0f &&
+                                    (destExact || hits.size() == 1)
+                              : (!rows.empty() && giveAmount_ >= 1.0f) || giveCredits_ >= 1.0f ||
+                                    boardShip_ > 0 || boardStruct_ > 0;
+                      if (L.Button("post", "Post", true, anything && affordable))
                       {
                           Proto::Act::Board b;
                           b.action = "post";
@@ -347,7 +444,7 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                           if (boardCourier_)
                           {
                               b.kind = "courier";
-                              b.dest = boardDest_;
+                              b.dest = !destExact && hits.size() == 1 ? *hits[0] : boardDest_;
                               b.collateral = (long long)boardCollateral_;
                           }
                           else

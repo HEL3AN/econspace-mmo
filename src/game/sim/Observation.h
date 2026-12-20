@@ -85,6 +85,8 @@ std::string DescribeTrade(const Proto::TradeView& trade);
 // it (#473 slice 5); and what a pilot may offer here, listed for an agent.
 std::string DescribeOffer(const Proto::OfferView& o, const char* indent);
 std::string DescribeOffers(const std::vector<Proto::OfferView>& offers);
+// The stations a courier contract may be sent to and what posting costs (#648), for an agent.
+std::string DescribeDestinations(const std::vector<std::string>& destinations, double postingFee);
 // The exchange contracts a pilot may read (#473): what each gives for what, where, until when,
 // what taking it costs in the market's fee, and whether this pilot may take it now. `now` is the
 // world time the deadlines are measured from. What the Contracts window shows; empty for none.
