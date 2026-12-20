@@ -261,6 +261,7 @@ private:
     void DrawWorld();
     void DrawStarfield();  // parallax star background (screen coordinates)
     void DrawHud();
+    void DrawCentreColumn(bool flying);  // dock prompt, hold line, flash: one column (#660)
     // Docked (#297): the station's hall where the world would be, and its windows on the desk
     // -- the station itself, its market and its hangar -- with the missions window beside
     // them. GameStation.cpp.

@@ -1720,14 +1720,6 @@ void Game::DrawHud()
     Ui::Text("[debug] F1: +money   F11: fullscreen", (int)(MenuBarW() + Ui::Px(8.0f)),
              screenHeight_ - (int)Ui::Px(24.0f), 12, Ui::TEXT_DIM);
 #endif
-    // Docking prompt: a line about the world view, so under the windows and never on the
-    // sensor screen or the map, which cover it (#427).
-    if (flying && nearbyStation_ != nullptr && !desk_.IsOpen(WIN_MAP) && !desk_.IsOpen(WIN_SENSOR))
-    {
-        const char* prompt = TextFormat("Press E to dock at %s", nearbyStation_->GetName().c_str());
-        int         tw = Ui::TextWidth(prompt, 20);
-        Ui::Text(prompt, (screenWidth_ - tw) / 2, screenHeight_ - 56, 20, Ui::ACCENT);
-    }
     desk_.Draw(Ui::Layer::Panels);
     if (goal.missionsWindow)
         DrawGoalPointer(goal);  // round a window, so after the windows
@@ -1769,6 +1761,33 @@ void Game::DrawHud()
     desk_.Draw(Ui::Layer::Popup);  // the context menu, over the windows
     Ui::DrawTooltip();             // over everything the HUD draws
 
+    DrawCentreColumn(flying);
+}
+
+// The bottom centre has one owner (#660): the dock prompt, the hold line and the flash are one
+// column, stacked from the bottom up, and set where the desk's open windows leave room (never over
+// a window, nor over each other). A window the player drags across the middle moves it.
+void Game::DrawCentreColumn(bool flying)
+{
+    constexpr int FONT = 18;
+    struct Line
+    {
+        std::vector<std::string> text;
+        int                      font;
+        Color                    colour;
+        bool                     plate;
+    };
+    std::vector<Line> items;  // bottom first
+
+    // Docking prompt: a line about the world view, never on the sensor screen or the map,
+    // which cover it (#427).
+    if (flying && nearbyStation_ != nullptr && !desk_.IsOpen(WIN_MAP) && !desk_.IsOpen(WIN_SENSOR))
+        items.push_back(
+            { { TextFormat("Press E to dock at %s", nearbyStation_->GetName().c_str()) },
+              20,
+              Ui::ACCENT,
+              false });
+
     // What the ship is holding station on, and how well (#157, #298). A standing behaviour
     // runs until something releases it, so it has to be visible the whole time it does.
     if (flying && playerShip_->GetHoldMode() != HoldMode::None)
@@ -1789,46 +1808,92 @@ void Game::DrawHud()
             line += "  (now " +
                     Ui::Distance(Vector2Distance(t->GetPosition(), playerShip_->GetPosition())) +
                     ")";
-        Ui::Text(line.c_str(), (screenWidth_ - Ui::TextWidth(line.c_str(), 16)) / 2,
-                 screenHeight_ - 98, 16, Ui::ACCENT);
+        items.push_back({ { line }, 16, Ui::ACCENT, false });
     }
 
-    // Short notification (saved/loaded).
+    // Short notification (saved/loaded, a criminal flag), on a plate of its own and wrapped to
+    // the screen (#649): text laid straight over a window's text reads as both mixed together.
+    const int pad = (int)Ui::Px(10.0f);
     if (flashTimer_ > 0.0f)
     {
-        // On a plate of its own, wrapped to the screen (#649): it is drawn over the windows, and
-        // text laid straight over a window's text reads as both mixed together.
-        constexpr int FONT = 18;
-        const int     pad = (int)Ui::Px(10.0f);
         const int maxW = std::max(160, std::min(760, screenWidth_ - 2 * pad - 2 * (int)MenuBarW()));
-        std::vector<std::string> lines;
-        std::string              cur;
-        std::istringstream       words(flashMsg_);
+        Line      l{ {}, FONT, LIME, true };
+        std::string        cur;
+        std::istringstream words(flashMsg_);
         for (std::string w; words >> w;)
         {
             const std::string next = cur.empty() ? w : cur + " " + w;
             if (!cur.empty() && Ui::TextWidth(next.c_str(), FONT) > maxW)
             {
-                lines.push_back(cur);
+                l.text.push_back(cur);
                 cur = w;
             }
             else
                 cur = next;
         }
         if (!cur.empty())
-            lines.push_back(cur);
+            l.text.push_back(cur);
+        items.push_back(l);
+    }
+    if (items.empty())
+        return;
+
+    // Measure the column.
+    const int        gap = (int)Ui::Px(6.0f);
+    int              colW = 0, colH = 0;
+    std::vector<int> widths, heights;
+    for (const Line& l : items)
+    {
         int widest = 0;
-        for (const std::string& l : lines)
-            widest = std::max(widest, Ui::TextWidth(l.c_str(), FONT));
-        const int lineH = FONT + 4;
-        const int pw = widest + 2 * pad, ph = (int)lines.size() * lineH + 2 * pad - 4;
-        // Docked, the station's name plate is where it would go (#427): above it then.
-        const int px = (screenWidth_ - pw) / 2;
-        const int py = screenHeight_ - (flying ? 70 : 100) - ph + FONT;
-        DrawRectangle(px, py, pw, ph, Fade(Ui::PANEL_BG, 0.96f));
-        DrawRectangleLines(px, py, pw, ph, LIME);
-        for (size_t i = 0; i < lines.size(); i++)
-            Ui::Text(lines[i].c_str(), px + pad, py + pad - 2 + (int)i * lineH, FONT, LIME);
+        for (const std::string& s : l.text)
+            widest = std::max(widest, Ui::TextWidth(s.c_str(), l.font));
+        const int lineH = l.font + 4;
+        const int w = widest + (l.plate ? 2 * pad : 0);
+        const int h = (int)l.text.size() * lineH + (l.plate ? 2 * pad - 4 : 0);
+        widths.push_back(w);
+        heights.push_back(h);
+        colW = std::max(colW, w);
+        colH += h + (colH > 0 ? gap : 0);
+    }
+
+    // The free place, from what the desk shows: the bottom centre if it is free, else the
+    // nearest place that is. A screen that covers the view (map, sensor) is not an obstacle;
+    // the column is drawn over it as the flash always was. Docked, the station's name plate
+    // is where the column would go (#427): above it then.
+    std::vector<Rectangle> others;
+    const Ui::DeskLayout&  lay = desk_.Layout();
+    for (int h = 0; h < lay.Count(); h++)
+        if (lay.Shown(h) && !lay.Spec(h).covers)
+            others.push_back(lay.Rect(h));
+    const float bottomMargin = flying ? Ui::Px(24.0f) : Ui::Px(100.0f);
+    Rectangle   want{ ((float)screenWidth_ - (float)colW) * 0.5f,
+                      (float)screenHeight_ - bottomMargin - (float)colH, (float)colW, (float)colH };
+    Rectangle   at = want;
+    if (!Ui::FreeSpot(want, others, (float)screenWidth_, (float)screenHeight_, Ui::Px(8.0f), at))
+        at = Ui::LeastCovering(want, others, (float)screenWidth_, (float)screenHeight_,
+                               Ui::Px(8.0f));
+
+    // Stack from the bottom up, each centred in the column.
+    int y = (int)(at.y + at.height);
+    for (size_t i = 0; i < items.size(); i++)
+    {
+        const Line& l = items[i];
+        y -= heights[i];
+        const int px = (int)(at.x + (at.width - (float)widths[i]) * 0.5f);
+        const int lineH = l.font + 4;
+        if (l.plate)
+        {
+            DrawRectangle(px, y, widths[i], heights[i], Fade(Ui::PANEL_BG, 0.96f));
+            DrawRectangleLines(px, y, widths[i], heights[i], l.colour);
+        }
+        for (size_t k = 0; k < l.text.size(); k++)
+        {
+            const int tw = Ui::TextWidth(l.text[k].c_str(), l.font);
+            const int tx = l.plate ? px + pad : px + (widths[i] - tw) / 2;
+            Ui::Text(l.text[k].c_str(), tx, y + (l.plate ? pad - 2 : 0) + (int)k * lineH, l.font,
+                     l.colour);
+        }
+        y -= gap;
     }
 }
 
