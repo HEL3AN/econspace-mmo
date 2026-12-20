@@ -898,7 +898,9 @@ void Game::DrawGalaxyMap()
     {
         if (s->id == activeSys)
             return 0;
-        return CheckCollisionPointCircle(m, toScreen(s->mapPos), u(12.0f)) ? 1 : 2;
+        return CheckCollisionPointCircle(m, toScreen(s->mapPos), u(12.0f)) ? 1
+               : s->id == MapSelection()                                   ? 1
+                                                                           : 2;
     };
     std::stable_sort(order.begin(), order.end(),
                      [&](const WorldLoader::SystemInfo* a, const WorldLoader::SystemInfo* b)
@@ -919,6 +921,24 @@ void Game::DrawGalaxyMap()
         const float   r = u(11.0f);
         claimed.push_back({ q.x - r, q.y - r, 2.0f * r, 2.0f * r });
     }
+
+    // Where every other star's name and short line will stand, so that a full block placed
+    // first does not take their place (#671).
+    struct Reserved
+    {
+        std::string id;
+        Rectangle   box;
+    };
+    std::vector<Reserved> reserved;
+    for (const auto& s : systems)
+        if (nearestOnScreen(s) >= u(45.0f))
+        {
+            const Vector2 q = toScreen(s.mapPos);
+            const float   w = (float)Ui::TextWidth(s.name.c_str(), namePx) + u(100.0f);
+            reserved.push_back({ s.id,
+                                 { q.x + u(14.0f), q.y - (float)namePx * 0.5f, w,
+                                   (float)namePx + u(2.0f) + (s.charted ? line : 0.0f) } });
+        }
 
     // What building in a system takes (#509), as its detail says it: whose leave and what it
     // costs a week; `kind` 1 for one the recipient's corporation holds, 2 for one anyone builds
@@ -967,8 +987,12 @@ void Game::DrawGalaxyMap()
         bool                           cur = (s.id == activeSys);
         const bool                     hovered = CheckCollisionPointCircle(m, p, u(12.0f));
         const float                    room = nearestOnScreen(s);
-        bool                           detail = cur || hovered || room >= u(110.0f);
-        bool                           named = cur || hovered || room >= u(45.0f);
+        // The full block is for the pilot's own system, the one under the cursor and the one
+        // the sidebar is about (#671); every other star is a name and one short line.
+        const bool full = cur || hovered || s.id == MapSelection();
+        bool       detail = full;
+        bool       named = full || room >= u(45.0f);
+        bool       showShort = false;
         // The itinerary's marks (#432): a ring round the destination, a waypoint's number, and
         // a diamond for a favourite.
         if (s.id == navigation_.Destination())
@@ -1031,6 +1055,7 @@ void Game::DrawGalaxyMap()
                 cardW = fmaxf(cardW, (float)Ui::TextWidth(l.c_str(), notePx));
         }
         const float gapX = u(14.0f);  // from the node to its labels
+        float       blockW = 0.0f;    // what a full block is wide, for what fits on a line
         float       lx = p.x + gapX;  // where its labels start
         // The name is centred on the node; line `i` of what is known sits under it.
         float nameY = p.y - (float)namePx * 0.5f;
@@ -1041,10 +1066,10 @@ void Game::DrawGalaxyMap()
             float nameW = (float)Ui::TextWidth(s.name.c_str(), namePx);
             if (!s.designation.empty())
                 nameW += u(8.0f) + (float)Ui::TextWidth(s.designation.c_str(), notePx);
-            const float termsW =
-                s.charted ? (float)Ui::TextWidth((terms + fits).c_str(), notePx) : 0.0f;
+            const float termsW = s.charted ? (float)Ui::TextWidth(terms.c_str(), notePx) : 0.0f;
             const float detailW =
                 fmaxf(fmaxf(fmaxf(nameW, termsW), cardW), u(s.charted ? 190.0f : 80.0f));
+            blockW = detailW;
             const int       lines = !s.charted ? 1
                                     : cur      ? 6
                                                : (Obs::ChartsOf(s).empty() && !s.drifted ? 4 : 5);
@@ -1054,7 +1079,7 @@ void Game::DrawGalaxyMap()
             const Rectangle detailBox{ p.x + gapX, nameY, detailW, bottom };
             // In order: everything to the right, the name to the right, the name to the left
             // of the node. A label that fits nowhere is left to the cursor.
-            if (cur || hovered)
+            if (full)
             {
                 // Always shown in full, so it chooses where instead (#427): "you are here"
                 // was written across a neighbour's disc. Beside the node to the right, then
@@ -1070,6 +1095,8 @@ void Game::DrawGalaxyMap()
                     int n = 0;
                     for (const Rectangle& c : claimed)
                         n += CheckCollisionRecs(r, c) ? 1 : 0;
+                    for (const Reserved& rv : reserved)
+                        n += rv.id != s.id && CheckCollisionRecs(r, rv.box) ? 1 : 0;
                     return n;
                 };
                 std::vector<Rectangle> places;
@@ -1080,6 +1107,24 @@ void Game::DrawGalaxyMap()
                             places.push_back(
                                 { right ? p.x + gapX + away : p.x - gapX - away - detailW,
                                   nameY - step * line, detailW, bottom });
+                // Then anywhere in the picture, nearest to the node first (#671): a start's
+                // neighbours stand close, and the free ground may be a screen's width away.
+                {
+                    std::vector<Rectangle> sweep;
+                    for (float y = area.y; y + bottom <= area.y + area.height; y += line)
+                        for (float x = area.x; x + detailW <= area.x + area.width; x += u(24.0f))
+                            sweep.push_back({ x, y, detailW, bottom });
+                    const auto dist = [&](const Rectangle& r)
+                    {
+                        const float cx = fminf(fmaxf(p.x, r.x), r.x + r.width);
+                        const float cy = fminf(fmaxf(p.y, r.y), r.y + r.height);
+                        return (cx - p.x) * (cx - p.x) + (cy - p.y) * (cy - p.y);
+                    };
+                    std::stable_sort(sweep.begin(), sweep.end(),
+                                     [&](const Rectangle& a, const Rectangle& b)
+                                     { return dist(a) < dist(b); });
+                    places.insert(places.end(), sweep.begin(), sweep.end());
+                }
                 Rectangle best = detailBox;
                 int       fewest = covered(best);
                 for (const Rectangle& r : places)
@@ -1091,6 +1136,10 @@ void Game::DrawGalaxyMap()
                 lx = best.x;
                 nameY = best.y;
                 claimed.push_back(best);
+                // Over the lines of the map, so that they do not run through the text.
+                DrawRectangleRec({ best.x - u(3.0f), best.y - u(1.0f), best.width + u(6.0f),
+                                   best.height + u(2.0f) },
+                                 Fade(Ui::PANEL_BG, 0.85f));
                 // Moved off its node: a faint line says whose it is.
                 if (best.x != detailBox.x || best.y != detailBox.y)
                 {
@@ -1102,26 +1151,48 @@ void Game::DrawGalaxyMap()
             }
             else
             {
-                // A card that would run off the panel is not shown (#649), as one that would
-                // cover another system's is not: the name is, and the cursor brings the rest.
+                // A label that would run off the panel is not shown (#649), as one that would
+                // cover another system's is not: name and a short line where there is room,
+                // the name alone, the name on the other side, else the cursor brings it (#671).
                 const auto within = [&](Rectangle r)
                 {
                     return r.x >= area.x && r.x + r.width <= area.x + area.width && r.y >= area.y &&
                            r.y + r.height <= area.y + area.height;
                 };
-                if (detail && (!unclaimed(detailBox) || !within(detailBox)))
-                    detail = false;
-                if (named && !detail && (!unclaimed(nameBox) || !within(nameBox)))
+                const auto ok = [&](Rectangle r) { return unclaimed(r) && within(r); };
+                detail = false;
+                const bool        canShort = s.charted && haveStats;
+                const std::string shortText =
+                    canShort
+                        ? std::string(TextFormat("sec %.1f \xC2\xB7 pir %d", security, pirates))
+                        : std::string();
+                const float shortW =
+                    fmaxf(nameW, canShort ? (float)Ui::TextWidth(shortText.c_str(), notePx) : 0.0f);
+                const float     twoH = (float)namePx + u(2.0f) + line;
+                const Rectangle rShort{ p.x + gapX, nameY, shortW, twoH };
+                const Rectangle lShort{ p.x - gapX - shortW, nameY, shortW, twoH };
+                if (!named)
+                    ;
+                else if (canShort && ok(rShort))
                 {
-                    if (unclaimed(leftBox))
-                        lx = leftBox.x;
-                    else
-                        named = false;
+                    showShort = true;
+                    claimed.push_back(rShort);
                 }
-                if (detail)
-                    claimed.push_back(detailBox);
-                else if (named)
-                    claimed.push_back(lx < p.x ? leftBox : nameBox);
+                else if (ok(nameBox))
+                    claimed.push_back(nameBox);
+                else if (canShort && ok(lShort))
+                {
+                    showShort = true;
+                    lx = lShort.x;
+                    claimed.push_back(lShort);
+                }
+                else if (ok(leftBox))
+                {
+                    lx = leftBox.x;
+                    claimed.push_back(leftBox);
+                }
+                else
+                    named = false;
             }
         }
         // Uncharted (#144): a gate from somewhere known leads there, and that is all anyone
@@ -1169,8 +1240,16 @@ void Game::DrawGalaxyMap()
         if (front)
             DrawCircleLines((int)p.x, (int)p.y, ring + u(4.0f), Fade(t.colors.warn, 0.8f));
         if (haveStats && !detail)
-            // Crowded: the controller only as the ring's colour.
+        {
+            // The controller as the ring's colour, and one short line under the name (#671).
             DrawCircleLines((int)p.x, (int)p.y, ring, Fade(FactionColor(controller), 0.7f));
+            if (showShort)
+                Ui::Text(TextFormat("sec %.1f \xC2\xB7 pir %d", security, pirates), (int)lx,
+                         lineY(1), notePx,
+                         security >= 0.7f   ? Color{ 120, 210, 130, 255 }
+                         : security >= 0.4f ? GOLD
+                                            : Color{ 230, 120, 60, 255 });
+        }
         else if (haveStats)
         {
             Color secCol = security >= 0.7f   ? Color{ 120, 210, 130, 255 }
@@ -1199,7 +1278,9 @@ void Game::DrawGalaxyMap()
                      termsKind == 1   ? t.standing.friendly
                      : termsKind == 2 ? Ui::TEXT_DIM
                                       : Ui::TEXT);
-            if (!fits.empty())
+            // What its NPCs fly goes on the line only where the block has room for it (#671).
+            if (!fits.empty() &&
+                (float)lx + (float)Ui::TextWidth((terms + fits).c_str(), notePx) <= lx + blockW)
                 Ui::Text(fits.c_str(), (int)lx + Ui::TextWidth(terms.c_str(), notePx), lineY(3),
                          notePx, Ui::TEXT_DIM);
             // The node ring is tinted with the controller's color.
