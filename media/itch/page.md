@@ -13,6 +13,8 @@
 | `cover-630x500.png` | Cover image (630×500) |
 | `banner-960x200.png` | Page banner / header image (960 wide) |
 | `screenshot-01-trade-hub.png` … `screenshot-08-shipyard.png` | Screenshots, 1280×720, in the suggested order |
+| `screenshot-09-…` … `screenshot-16-…` | 0.2 Beacon screenshots, 1280×720, taken through the screen treatment; captions in `media/0.2-shots.md`. Suggested order for 0.2: 11 (comet), 09 (combat), 13 (map), 12 (courier), 14 (start), 10 (impact), then 01–08 |
+| `screenshot-16-comet-tail.png` | Suggested new cover source (crop to 630×500) |
 
 The pictures are taken by the game and the editor themselves and skip the screen treatment
 (bloom, scanlines, grain), so they are plainer than the game looks with it on.

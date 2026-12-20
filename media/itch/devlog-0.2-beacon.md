@@ -54,7 +54,7 @@ In 0.2 the world makes its own ore:
   the overview; then the field changes its look through its life — fresh, mature,
   scattered. The news reports it in chat, and a pilot who logs in later hears the day's news.
 
-![A world event: impact debris and the news](../impact-debris-and-news.jpg)
+![A comet crossing a system, and the news about it](../comet-tail-and-news.jpg)
 
 ### Trade between pilots
 

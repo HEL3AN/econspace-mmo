@@ -45,14 +45,14 @@ A client plays only on a server of the **same release**; a mismatch is refused w
 
 | | |
 |---|---|
-| ![An ocean world and its moon, lit from the side by the system's star, with a ship below](media/ocean-world.jpg) | ![The overview on its Ships tab, with a Traders Guild hauler selected in the target window](media/overview-and-target.jpg) |
-| An ocean world and its moon, lit by the system's own star. | The overview lists every ship in the system by distance; a selection carries its actions — orbit, warp to, attack. |
-| ![Docked at a trade hub, the market window showing bid, ask and stock for ten goods](media/station-market.jpg) | ![Two pilots of the corporation Anchor Freight talking in local and corporation chat, the corporation window open](media/corporation-and-chat.jpg) |
-| Docked at a trade hub: every trade moves the price of the next. | Two pilots of a player corporation, `[ANCR]`, in local and corporation chat. |
-| ![The scanner has resolved a roaming wormhole, which now shows in the overview](media/scanner-wormhole.jpg) | ![The world editor's galaxy view: a hundred region slots, three civilisations and the frontier they opened](media/editor-galaxy.jpg) |
-| The scanner resolves a roaming wormhole into another region; until then nobody sees it. | The editor's galaxy: the skeleton of region slots a seed lays out, and the frontier open so far. |
+| ![A comet with its curved dust tail and straight ion tail, and the news about it in the chat window](media/comet-tail-and-news.jpg) | ![A scout in a fight with a pirate raider: the lock held, an 82% hit estimate, the capacitor gauge and the module bar](media/combat-lock-and-capacitor.jpg) |
+| A comet crosses a system for hours, shedding ice; its tail always points away from the star, and the news says it came. | Lock, then fire: the target card estimates the hit, the module bar runs the gun's cycle, every shot draws on the capacitor. |
+| ![The galaxy map at a start: "you are here", each neighbour labelled with its security and pirates, a one-jump route plotted](media/galaxy-map-pirates.jpg) | ![The Contracts window posting a courier contract: goods, reward, a destination picker and the cost line](media/courier-contract.jpg) |
+| Pirates lurk one jump out of every start, and the map says where before you go. | A courier contract: pick a station you know, set the reward and the collateral, see the cost before you post. |
+| ![An ocean world and its moon, lit from the side by the system's star, with a ship below](media/ocean-world.jpg) | ![Docked at a trade hub, the market window showing bid, ask and stock for ten goods](media/station-market.jpg) |
+| An ocean world and its moon, lit by the system's own star. | Docked at a trade hub: every trade moves the price of the next. |
 
-The project page is on **[itch.io](https://hel3an.itch.io/econspace)**. More in [media/](media/). Pictures are taken by the game and the editor themselves (`--shot`, `shot`) from the 0.2 Beacon release build; the game's go through its screen treatment (`--treated`).
+The project page is on **[itch.io](https://hel3an.itch.io/econspace)**. More in [media/](media/). Pictures are taken by the game and the editor themselves (`--shot`, `shot`) from release builds (0.1 Anchor and 0.2 Beacon); the game's go through its screen treatment (`--treated`).
 
 ---
 
