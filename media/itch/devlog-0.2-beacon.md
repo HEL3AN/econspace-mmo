@@ -35,8 +35,11 @@ spirit of EVE, built as one system for players and NPCs alike:
   answer. By default the game now refuses a criminal lock and names the law you would break;
   you can set it to ask first, or to stay out of your way.
 
-And because a first fight should not be a gamble, a lone pirate now lurks one jump out of
-every starting system — part of the world's own numbers, shown on the map.
+And so that a first fight is close to home, a lone pirate now lurks one jump out of every
+starting system — part of the world's own numbers, shown on the map. Be warned: it carries a
+railgun and opens fire from far away. The free starter ship alone loses to it; fit a laser at
+the start's shipyard and close in, and you win. A gentler first pirate is the first thing on
+the list after this release.
 
 ![Combat: a locked pirate, the module bar and the capacitor](../combat-lock-and-capacitor.jpg)
 
