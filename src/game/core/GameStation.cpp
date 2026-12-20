@@ -415,18 +415,28 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                                kept > 0 ? InventoryList::Units(m.type, kept).c_str() : "none",
                                room),
                     t.colors.text);
-            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                  [&]
-                  {
-                      if (L.Button("sellhangar", TextFormat("Sell %d from hangar", kept), false,
-                                   kept > 0))
-                          SellCargo(m.type, kept, "hangar");
-                      const int n =
-                          std::clamp((int)buyAmount_, 1, std::max(1, std::min(room, m.stock)));
-                      if (L.Button("buyhangar", TextFormat("Buy %d to hangar", n), false,
-                                   room > 0 && m.stock > 0))
-                          BuyCargo(m.type, n, "hangar");
-                  });
+            // Side by side where there is room for both labels, one above the other where not:
+            // "Sell 0 from hangar" was cut off at 1280 x 720 (#649).
+            const bool stacked = f.Area().width < Ui::Px(560.0f);
+            auto       twoButtons = [&](auto&& body)
+            {
+                if (stacked)
+                    L.Column(Box().GrowX().Gap(t.metrics.rowGap), body);
+                else
+                    L.Row(Box().GrowX().Gap(t.metrics.rowGap), body);
+            };
+            twoButtons(
+                [&]
+                {
+                    if (L.Button("sellhangar", TextFormat("Sell %d from hangar", kept), false,
+                                 kept > 0))
+                        SellCargo(m.type, kept, "hangar");
+                    const int n =
+                        std::clamp((int)buyAmount_, 1, std::max(1, std::min(room, m.stock)));
+                    if (L.Button("buyhangar", TextFormat("Buy %d to hangar", n), false,
+                                 room > 0 && m.stock > 0))
+                        BuyCargo(m.type, n, "hangar");
+                });
         }
         L.Text(TextFormat("Every unit traded moves the price of the next. A fee of %.1f%% is "
                           "paid on every trade.",

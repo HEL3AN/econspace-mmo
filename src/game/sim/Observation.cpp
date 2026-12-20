@@ -11,7 +11,10 @@
 #include "entities/ShipType.h"
 #include "entities/Structure.h"
 #include "missions/Mission.h"
+#include "core/Goal.h"
+#include "missions/MissionSystem.h"
 #include "sim/InventoryList.h"
+#include "sim/MissionList.h"
 
 #include <algorithm>
 #include <cmath>
@@ -403,6 +406,9 @@ std::string MissionLine(const Obs::View& view, size_t index, const Proto::Missio
     out += Fmt("       reward %.0f cr, %s standing %+.1f; hand in at %s\n", m.rewardMoney,
                FactionName(m.faction).c_str(), m.rewardRep,
                StationName(view, HandInStation(m)).c_str());
+    if (m.marketValue > 0.0)
+        out += Fmt("       market value %.0f cr (what the goods sell for there); reward %.0f cr\n",
+                   m.marketValue, m.rewardMoney);
     return out;
 }
 
@@ -1543,6 +1549,45 @@ std::string DriftOf(const WorldLoader::SystemInfo& si)
     return si.drifted ? "drifted away: no way there" : std::string();
 }
 
+std::string NextHint(const View& view)
+{
+    if (view.snapshot == nullptr)
+        return std::string();
+    const Proto::Snapshot& snap = *view.snapshot;
+    Goal::State            s;
+    s.docked = snap.player.docked;
+    s.dockedStationId = snap.player.dockedStationId;
+    s.offers = (int)snap.missionOffers.size();
+    s.roomForMore = (int)snap.missionActive.size() < MissionSystem::MAX_ACTIVE;
+    for (const MissionList::Row& r : MissionList::Build(view, MissionList::Board::Active))
+    {
+        Goal::Mission m;
+        m.title = r.title;
+        m.ready = r.ready;
+        m.needs = r.needs;
+        m.handInId = r.handInId;
+        m.handInName = r.handInName;
+        m.anywhere = r.job && !r.supply;
+        m.supply = r.supply;
+        m.aboard = r.aboard;
+        s.active.push_back(std::move(m));
+    }
+    float best = 0.0f;
+    for (const Proto::EntitySnapshot& e : snap.entities)
+    {
+        if (e.kind != EntityKind::Station)
+            continue;
+        const float d = std::hypot(e.pos.x - snap.player.pos.x, e.pos.y - snap.player.pos.y);
+        if (s.nearestStationId == 0 || d < best)
+        {
+            best = d;
+            s.nearestStationId = e.id;
+            s.nearestStationName = e.name;
+        }
+    }
+    return Goal::Next(s).text;
+}
+
 std::string Describe(const View& view, Detail detail)
 {
     if (view.snapshot == nullptr)
@@ -1661,6 +1706,13 @@ std::string Describe(const View& view, Detail detail)
     }
     else if (p.securityStatus != 0.0f)
         out += Fmt("LAW    security status %+.1f\n", p.securityStatus);
+    // What to do next (#364, #649): the line the client draws under the location plate, worked
+    // out by the same rules from the same lists, so an agent is told what a newcomer is.
+    {
+        const std::string next = NextHint(view);
+        if (!next.empty())
+            out += "NEXT   " + next + "\n";
+    }
     // A standing hold runs until something releases it (#157, #298), so say it is running.
     // A keep is said as what it does (#309): this distance from that object.
     if (p.holdMode == 2)
@@ -1789,7 +1841,12 @@ std::string Describe(const View& view, Detail detail)
     {
         out += Fmt("OFFERS (%d at this station)\n", (int)snap.missionOffers.size());
         for (const Proto::MissionView& m : snap.missionOffers)
-            out += Fmt("  [%d] %s  %.0f cr\n", m.offerId, m.title.c_str(), m.rewardMoney);
+        {
+            out += Fmt("  [%d] %s  %.0f cr", m.offerId, m.title.c_str(), m.rewardMoney);
+            if (m.marketValue > 0.0)
+                out += Fmt(" (goods sell for %.0f cr)", m.marketValue);
+            out += "\n";
+        }
     }
 
     // --- Standing business --------------------------------------------------

@@ -255,8 +255,13 @@ std::string DescribeStarts()
                                                : "") +
                       ".\nSTARTS (the capital of each civilisation):\n";
     for (const Proto::StartOption& o : s.options)
+    {
         out += "  " + o.system + "  " + o.name + " -- arrive at " + o.station + ", " + o.owner +
                " space\n";
+        std::istringstream facts(o.about);
+        for (std::string line; std::getline(facts, line);)
+            out += "      " + line + "\n";
+    }
     return out;
 }
 

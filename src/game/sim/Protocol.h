@@ -38,7 +38,9 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    98;  // 98: ships and structures in a bundle (#473 slice 5): a bundle carries `ships` and
+    99;  // 99: the first ten minutes (#649): a StartOption's `about`, what to choose a start by,
+         // and a MissionView's `mv`, what a goods job's goods would sell for where it is handed in;
+         // 98: ships and structures in a bundle (#473 slice 5): a bundle carries `ships` and
          // `structs`, a trade side and a contract describe each (`as`, `gas`: title, lines and
          // what would stop it), the deal action `list` asks for what a pilot may put in and the
          // player view's `offers` answers, once;
@@ -271,6 +273,9 @@ struct StartOption
     std::string name;     // what it is called
     std::string station;  // where you arrive: the heart's trade hub
     std::string owner;    // whose space it is, a faction id
+    // What to choose by, in a line or two of plain words made from the world's own numbers
+    // (HostRules::StartAbout): how safe it is, how open, what is near, what its people are like.
+    std::string about;
 };
 struct Starts
 {
@@ -1001,6 +1006,7 @@ struct MissionView
     int         progress = 0;
     double      rewardMoney = 0.0;
     float       rewardRep = 0.0f;
+    double      marketValue = 0.0;  // what the goods would sell for where it is handed in
     bool        completable = false;
     // A plan's job (#345): the plan, the system it is about -- by id and by name, since the
     // client sees only its own -- by when it must be done (world time; 0 for no time), and a

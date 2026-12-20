@@ -303,6 +303,59 @@ TEST_CASE("a convoy is set upon less the higher the security (#431 slice 11)")
     CHECK(Simulation::AmbushChance(4.0f, 1.0f) > 0.0f);  // never safe: police are not a wall
 }
 
+TEST_CASE("a mining job pays what the ore sells for there, and a premium on top (#649)")
+{
+    // A station's board: draw boards in fresh worlds until one offers mining.
+    for (unsigned seed = 1; seed < 60; seed++)
+    {
+        Held         h;
+        SystemState& core = *h.sim.SystemById("core");
+        int          station = 0;
+        for (const auto& e : core.entities)
+            if (station == 0 && e->GetKind() == EntityKind::Station)
+                station = e->GetId();
+        REQUIRE(station != 0);
+        ClientSession& s =
+            h.sim.CreateSession("core", Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+        s.accountName = "erik";
+        s.dockedStationId = station;
+        core.agg.security = 0.6f;
+        SetRandomSeed(seed);
+        h.sim.GenerateDockOffers(s);
+        for (const Mission& m : s.missions.Offers())
+        {
+            if (m.type != MissionType::Mining)
+                continue;
+            const double worth = core.market.QuoteSell(m.resource, m.targetCount);
+            REQUIRE(worth > 0.0);
+            // The market's value is on the offer, and the reward never falls below it.
+            CHECK(m.marketValue == doctest::Approx(worth));
+            CHECK(m.rewardMoney >= m.marketValue);
+            // What is left is the old reward -- the trip, the standing -- not a multiplier.
+            const float repMul =
+                MissionRewardMultiplier(Factions::TierOf(s.account.GetReputation(m.faction)));
+            const double premium =
+                m.targetCount * 16.0 * WorldRules::SecurityRules().Pay(core.agg.security) * repMul;
+            CHECK(m.rewardMoney - m.marketValue == doctest::Approx(premium));
+            // The market moves: a scarcer ore is worth more, and the job follows it.
+            core.market.SetStock(m.resource, core.market.Stock(m.resource) * 0.25);
+            h.sim.GenerateDockOffers(s);
+            for (const Mission& again : s.missions.Offers())
+                if (again.offerId == m.offerId)
+                {
+                    CHECK(again.marketValue > worth);
+                    CHECK(again.rewardMoney > m.rewardMoney);
+                }
+            // Work with no goods carries no market value.
+            for (const Mission& other : s.missions.Offers())
+                if (other.type == MissionType::Bounty)
+                    CHECK(other.marketValue == 0.0);
+            return;
+        }
+    }
+    FAIL("no board offered a mining job in 60 worlds");
+}
+
 TEST_CASE("the lower the security, the better the work pays and the richer the ore (#431 slice "
           "11)")
 {
@@ -332,7 +385,8 @@ TEST_CASE("the lower the security, the better the work pays and the richer the o
             double sum = 0.0;
             for (const Mission& m : s.missions.Offers())
                 if (!IsPlanJob(m.type) && m.type != MissionType::Contract)
-                    sum += m.rewardMoney;
+                    sum += m.rewardMoney -
+                           m.marketValue;  // the premium: the goods' worth is not risk's
             return sum;
         };
         const double safe = offers(1.0f), risky = offers(0.1f);

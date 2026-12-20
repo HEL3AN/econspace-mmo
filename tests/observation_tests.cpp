@@ -367,3 +367,30 @@ TEST_CASE("a paint in words is understood, and a word that is not is said (#552)
     CHECK(Has(Obs::DescribeLivery(again), "stripes chevrons"));
     CHECK(Has(Obs::DescribeLivery(again), "windows cold"));
 }
+
+TEST_CASE("observe carries the NEXT hint and a goods job's market value (#649)")
+{
+    // In space with a station near: the client's hint, in the agent's report.
+    Proto::Snapshot s = BaseSnapshot();
+    s.entities.push_back(Ent(12, Proto::EntityKind::Station, { 300.0f, 0.0f }, "Ceres Depot"));
+    Obs::View v;
+    v.snapshot = &s;
+    const std::string out = Obs::Describe(v, Obs::Detail::Brief);
+    CHECK(Has(out, "NEXT   Dock at Ceres Depot"));
+    CHECK(Obs::NextHint(v) == "Dock at Ceres Depot to pick up work");
+
+    // A job on the board says what its goods would sell for, and what it pays.
+    Docked             d;
+    Proto::MissionView mining = Job(MissionType::Mining, 3, 0, 33, 0);
+    mining.resource = 0;
+    mining.marketValue = 1250.0;
+    mining.rewardMoney = 1778.0;
+    d.s.missionOffers.push_back(mining);
+    const std::string board = Obs::DescribeMissions(d.v);
+    CHECK(Has(board, "market value 1250 cr"));
+    CHECK(Has(board, "reward 1778 cr"));
+    // Work with no goods says nothing of a market.
+    Docked other;
+    other.s.missionOffers.push_back(Job(MissionType::Delivery, 3, 44, 0, 0));
+    CHECK_FALSE(Has(Obs::DescribeMissions(other.v), "market value"));
+}

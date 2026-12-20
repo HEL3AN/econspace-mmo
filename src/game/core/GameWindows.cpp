@@ -175,6 +175,8 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
         // Who gave it, in the instruments' colours: allegiance is the viewer's (#117).
         L.Field("Issuer", FactionName(m.faction), StandingColor(m.faction));
         L.Field("Reward", TextFormat("%.0f cr", m.reward), t.colors.money);
+        if (m.marketValue > 0.0)
+            L.Field("Market value", TextFormat("%.0f cr", m.marketValue), t.colors.dim);
         L.Field("Standing", TextFormat("%+.1f", m.rep), t.colors.text);
         if (!offers)
         {

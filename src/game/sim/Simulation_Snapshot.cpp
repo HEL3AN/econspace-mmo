@@ -338,6 +338,7 @@ Proto::Snapshot Simulation::BuildSnapshot(const ClientSession& s, const std::str
         v.progress = m.progress;
         v.rewardMoney = m.rewardMoney;
         v.rewardRep = m.rewardRep;
+        v.marketValue = m.marketValue;
         v.completable = MissionCompletableNow(s, m);
         v.planId = m.planId;
         v.systemId = m.systemId;

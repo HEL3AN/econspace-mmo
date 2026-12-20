@@ -312,7 +312,7 @@ void Simulation::ServerRespawnPlayer(ClientSession& s)
     // Awake at home, docked, in whatever system that is.
     std::string homeSystem;
     const int   home = HomeOf(s, homeSystem);
-    std::string wokeAt;
+    std::string wokeAt, cloneNote;
     if (home != 0)
     {
         SystemState& dest = systems_[homeSystem];
@@ -328,6 +328,19 @@ void Simulation::ServerRespawnPlayer(ClientSession& s)
                 s.dockBearing = { 0.0f, 1.0f };
                 s.ship->Teleport(Sim::DockBerth(e->GetPosition(), e->GetSize(), s.dockBearing));
                 wokeAt = e->GetName() + ", " + SystemName(homeSystem);
+                // A flagged criminal wakes in a lawful station's clone bay (#649): the bay is
+                // not a dock -- what brings a pilot back is the clone, not the station's
+                // consent -- so the law does not bar it, but it bars the docks for as long as
+                // the flag lasts, and a pilot who undocks cannot come back in before it lapses.
+                // Said, not hidden: the pilot reads "lawful docks refuse you" in the same
+                // minute. (Sending them to a dock that would take them would put a respawn
+                // beyond their home, which is the place the clone is kept.)
+                if (e->GetKind() == EntityKind::Station && s.account.IsCriminal() &&
+                    Factions::IsLawful(static_cast<const Station&>(*e).GetFaction()))
+                    cloneNote = " Its clone bay took you in, but lawful docks refuse a flagged "
+                                "criminal for another " +
+                                std::to_string((int)std::ceil(s.account.CriminalLeft() / 60.0)) +
+                                " min";
                 break;
             }
         GenerateDockOffers(s);
@@ -356,6 +369,8 @@ void Simulation::ServerRespawnPlayer(ClientSession& s)
         text += "; it was not insured";
     text += wokeAt.empty() ? ". You are in your " + starter
                            : ". You wake at " + wokeAt + " in your " + starter;
+    if (!cloneNote.empty())
+        text += "." + cloneNote;
     s.RecordEvent(Ev::Kind::ShipDestroyed, text);
 }
 
@@ -1626,6 +1641,15 @@ void Simulation::GenerateDockOffers(ClientSession& s)
     {
         m.rewardMoney *= risk * repMul;
         m.rewardRep *= repMul;
+        if (m.type == MissionType::Mining)
+        {
+            // Ore is worth what this station's market pays for it, so the job starts there and
+            // the old reward is only its premium: a pilot who hands the ore in is never paid
+            // less than one who sells it (#649). The market moves, so the board is priced
+            // each time it is drawn and a taken job keeps the price it was taken at.
+            m.marketValue = st->market.QuoteSell(m.resource, m.targetCount);
+            m.rewardMoney += m.marketValue;
+        }
         board.push_back(m);
     }
     s.missions.SetOffers(std::move(board));
@@ -2298,7 +2322,8 @@ bool Simulation::SaveAccount(const ClientSession& s, const std::string& path)
                              { "target", m.targetCount },
                              { "progress", m.progress },
                              { "rewardMoney", m.rewardMoney },
-                             { "rewardRep", m.rewardRep } });
+                             { "rewardRep", m.rewardRep },
+                             { "marketValue", m.marketValue } });
         // A plan's job (#345): which plan -- its id is the world's and saved with it -- where,
         // and by when; an escort's convoy and whether the pilot has been with it.
         if (IsPlanJob(m.type))
@@ -2772,6 +2797,7 @@ Save::Result Simulation::LoadAccount(ClientSession& s, const std::string& path)
             m.progress = mj.value("progress", 0);
             m.rewardMoney = mj.value("rewardMoney", 0.0);
             m.rewardRep = mj.value("rewardRep", 0.0f);
+            m.marketValue = mj.value("marketValue", 0.0);
             const json giver = mj.value("giver", json());
             const json dest = mj.value("dest", json());
             if (IsPlanJob(m.type))

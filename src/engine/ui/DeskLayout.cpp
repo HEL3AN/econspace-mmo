@@ -401,6 +401,14 @@ void DeskLayout::Place(Entry& e) const
     // Collapsed, the title bar stays where the top of the window was.
     if (e.collapsed)
         r.height = TitlePx();
+    // Wholly on the screen (#649): a layout kept at another size, or another scale, is not
+    // allowed to leave a window cut off or lying across another's place. Only the rectangle
+    // is fitted -- the saved offset and size stay, so the window is back where it was put when
+    // the screen is. A drag may still push a window part way off (Reachable), by hand.
+    r.width = std::min(r.width, std::max(screenW_, 0.0f));
+    r.height = std::min(r.height, std::max(screenH_, 0.0f));
+    r.x = std::clamp(r.x, 0.0f, std::max(0.0f, screenW_ - r.width));
+    r.y = std::clamp(r.y, 0.0f, std::max(0.0f, screenH_ - r.height));
     e.rect = Reachable(r);
 }
 
@@ -530,6 +538,14 @@ bool DeskLayout::AtDefault(const Entry& e) const
 
 void DeskLayout::Arrange()
 {
+    if (judge_ && screenW_ > 0.0f)
+    {
+        judge_ = false;
+        if (std::fabs(savedScreenW_ - screenW_) > 0.5f ||
+            std::fabs(savedScreenH_ - screenH_) > 0.5f || std::fabs(savedUnit_ - unit_) > 0.001f)
+            for (Entry& e : entries_)
+                e.seek = e.open;
+    }
     // In the order they were raised: what opened first keeps its place, what opened onto it
     // moves.
     std::vector<int> order = Order();
@@ -944,6 +960,7 @@ nlohmann::json DeskLayout::Save() const
         }
         out[e.spec.id] = w;
     }
+    out["_screen"] = { screenW_, screenH_, unit_ };
     return out;
 }
 
@@ -963,6 +980,16 @@ void DeskLayout::Load(const nlohmann::json& windows)
         if (w.contains(key) && w[key].is_boolean())
             into = w[key].get<bool>();
     };
+    const auto context = windows.find("_screen");
+    judge_ = false;
+    if (context != windows.end() && context->is_array() && context->size() == 3 &&
+        (*context)[0].is_number() && (*context)[1].is_number() && (*context)[2].is_number())
+    {
+        savedScreenW_ = (*context)[0].get<float>();
+        savedScreenH_ = (*context)[1].get<float>();
+        savedUnit_ = (*context)[2].get<float>();
+        judge_ = true;
+    }
     std::map<std::string, int> groups, stacks;
     std::vector<int>           fronts;
     for (int h = 0; h < (int)entries_.size(); h++)

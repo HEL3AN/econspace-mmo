@@ -34,6 +34,8 @@
 #include "render/Textures.h"
 #include "raymath.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
+#include <sstream>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -269,7 +271,9 @@ void Game::SetupWindows()
                               Anchor::TopLeft, { 72.0f, 8.0f, 264.0f, 352.0f });
     status.resizable = true;
     status.minSize = { 200.0f, 150.0f };
-    desk_.AddWindow(status, "STATUS", true, [this](Ui::Frame& f) { DrawStatusContent(f); });
+    // Shut at a first launch (#649): the first screen is the overview and the goal line, and
+    // the ship's gauges are one click on the menu bar away.
+    desk_.AddWindow(status, "STATUS", false, [this](Ui::Frame& f) { DrawStatusContent(f); });
     // The selected item and the overview, one above the other on the right, as EVE has them:
     // pick from the list, act from the window above it (#297). Both are laid out by
     // Ui::Layout, so both can be any size.
@@ -311,12 +315,11 @@ void Game::SetupWindows()
     // pilot opens first is in the way. The goal line says when it is wanted.
     missions.reopen = false;
     desk_.AddWindow(missions, "MISSIONS", false, [this](Ui::Frame& f) { DrawMissionsContent(f); });
-    // Chat (#347): the local channel and private lines. Open from the start in space: other
-    // people are what makes this an MMO, and a channel nobody knows is there is a channel
-    // nobody talks in. Two windows showing the one log, one per context, because no place is
-    // free in both: in space it is bottom left, under the status window; docked, that is the
-    // station's and the stack beside it fills the rest, so there it waits for Enter or the
-    // menu bar, and opens on the right, where the overview was.
+    // Chat (#347): the local channel and private lines. Two windows showing the one log, one
+    // per context, because no place is free in both: in space it is bottom left, under the
+    // status window; docked, that is the station's and the stack beside it fills the rest, so
+    // there it opens on the right, where the overview was. Shut at a first launch (#649): the
+    // menu bar and Enter open it.
     // The ship's scanner (#346): a pass, and what it found. Space's: docked, nothing scans.
     WindowSpec scanner = panel(WIN_SCANNER, "Scanner", "Scanner: find what is hidden  (P)",
                                Anchor::TopRight, { 316.0f, 316.0f, 300.0f, 300.0f });
@@ -329,7 +332,7 @@ void Game::SetupWindows()
     chat.resizable = true;
     chat.minSize = { 280.0f, 130.0f };
     chat.context = CTX_SPACE;
-    desk_.AddWindow(chat, "CHAT", true, [this](Ui::Frame& f) { DrawChatContent(f); });
+    desk_.AddWindow(chat, "CHAT", false, [this](Ui::Frame& f) { DrawChatContent(f); });
     WindowSpec chatDocked = chat;
     chatDocked.id = WIN_CHAT_DOCKED;
     chatDocked.anchor = Anchor::TopRight;
@@ -1103,6 +1106,12 @@ void Game::DrawMenuBar()
     const Rectangle  area{ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ };
 
     const std::vector<Ui::Desk::MenuSlot> slots = desk_.MenuSlots();
+    // Every button stays on the screen (#649): at a large UI scale or a short window the column
+    // was longer than the bar, and the last buttons -- Settings -- were cut off. They shrink
+    // to share what there is, down to a sliver, rather than leave.
+    const float room = (float)screenHeight_ / Ui::Scale() - 2.0f * t.metrics.gap;
+    const float each = room / (float)std::max<size_t>(1, slots.size()) - t.metrics.rowGap;
+    const float buttonH = std::min(t.metrics.buttonHeight + t.metrics.gap, std::max(8.0f, each));
     L.Begin(desk_.SurfaceFrame(WIN_MENUBAR, area));
     L.Column(Box()
                  .Grow()
@@ -1120,7 +1129,7 @@ void Game::DrawMenuBar()
                      L.Row(Box()
                                .Id("menu", (uint32_t)i)
                                .GrowX()
-                               .Height(Size::Fixed(t.metrics.buttonHeight + t.metrics.gap))
+                               .Height(Size::Fixed(buttonH))
                                .Align(Ui::Align::Center, Ui::Align::Center)
                                .Fill(open    ? t.colors.selected
                                      : hover ? t.colors.hover
@@ -1360,7 +1369,7 @@ double Game::MarketFeeHere() const
 // pilot. A plate laid out like a window's content (#297) rather than coloured text loose on
 // the world, and drawn under the windows, so a window over it hides it instead of the two
 // running through each other.
-void Game::DrawLocation(const Goal::Prompt& goal)
+void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
 {
     using Ui::Box;
     using Ui::TextStyle;
@@ -1373,17 +1382,22 @@ void Game::DrawLocation(const Goal::Prompt& goal)
         if (player_.IsWanted(f))
             wanted += (wanted.empty() ? "" : ", ") + FactionName(f);
 
-    Ui::Layout& L = locationLayout_;
+    // The plate and the hint are one column in two passes (#649): the plate under the windows,
+    // the hint over them, so a window dragged across the screen can never hide what to do next.
+    // The hint passes the plate's height by, and the plate is measured by the first pass.
+    static float plateBottom = 0.0f;
+    Ui::Layout&  L = locationLayout_;
     L.Begin({ MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ }, Ui::Scale());
     L.Column(
         Box()
             .GrowX()
-            .Pad(0.0f, t.metrics.gap)
+            .Pad(0.0f, 0.0f, t.metrics.gap + (hintPass ? plateBottom / Ui::Scale() : 0.0f),
+                 t.metrics.gap)
             .Gap(t.metrics.rowGap)
             .Align(Ui::Align::Center, Ui::Align::Start),
         [&]
         {
-            if (si != nullptr)
+            if (si != nullptr && !hintPass)
             {
                 const float sec = ShownSecurity(si->id, si->security);
                 const char* tier = sec >= 0.7f   ? "High"
@@ -1396,6 +1410,7 @@ void Game::DrawLocation(const Goal::Prompt& goal)
                                                 : t.colors.bad;
                 L.Column(
                     Box()
+                        .Id("plate")
                         .Pad(t.metrics.padding, t.metrics.rowGap)
                         .Align(Ui::Align::Center, Ui::Align::Start)
                         .Fill(t.colors.panel)
@@ -1430,7 +1445,7 @@ void Game::DrawLocation(const Goal::Prompt& goal)
             }
             // What to do next (#364), under where the player is: a line, not a window, so
             // it asks for nothing and is gone once the loop is learned.
-            if (!goal.text.empty())
+            if (!goal.text.empty() && hintPass)
                 L.Row(Box()
                           .Pad(t.metrics.padding, t.metrics.rowGap)
                           .Gap(t.metrics.gap)
@@ -1445,6 +1460,12 @@ void Game::DrawLocation(const Goal::Prompt& goal)
                       });
         });
     L.End();
+    if (!hintPass)
+    {
+        const Rectangle plate = L.BoxOf("plate");
+        plateBottom =
+            si != nullptr ? plate.y + plate.height + t.metrics.rowGap * Ui::Scale() : 0.0f;
+    }
     L.Draw();
 }
 
@@ -1648,7 +1669,7 @@ void Game::DrawHud()
         DrawScaleBar();  // a scale for the world view; the sensor screen states its own
     // Under the windows: one dragged over it covers it, never mixes with it.
     const Goal::Prompt goal = CurrentGoal();
-    DrawLocation(goal);
+    DrawLocation(goal, false);
     if (flying && !goal.missionsWindow && !desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP))
         DrawGoalPointer(goal);
 #ifndef NDEBUG
@@ -1673,6 +1694,11 @@ void Game::DrawHud()
     // legend, which a window parked on top of it would hide. The flight keys still work
     // under it.
     desk_.Draw(Ui::Layer::Screen);
+
+    // What to do next goes over the windows, never under one (#649); the map and the sensor
+    // screen cover the world it is about, so it waits for them to close.
+    if (!desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP))
+        DrawLocation(goal, true);
 
     desk_.Draw(Ui::Layer::Modal);  // the menu bar
 
@@ -1728,10 +1754,39 @@ void Game::DrawHud()
     // Short notification (saved/loaded).
     if (flashTimer_ > 0.0f)
     {
-        int tw = Ui::TextWidth(flashMsg_.c_str(), 18);
+        // On a plate of its own, wrapped to the screen (#649): it is drawn over the windows, and
+        // text laid straight over a window's text reads as both mixed together.
+        constexpr int FONT = 18;
+        const int     pad = (int)Ui::Px(10.0f);
+        const int maxW = std::max(160, std::min(760, screenWidth_ - 2 * pad - 2 * (int)MenuBarW()));
+        std::vector<std::string> lines;
+        std::string              cur;
+        std::istringstream       words(flashMsg_);
+        for (std::string w; words >> w;)
+        {
+            const std::string next = cur.empty() ? w : cur + " " + w;
+            if (!cur.empty() && Ui::TextWidth(next.c_str(), FONT) > maxW)
+            {
+                lines.push_back(cur);
+                cur = w;
+            }
+            else
+                cur = next;
+        }
+        if (!cur.empty())
+            lines.push_back(cur);
+        int widest = 0;
+        for (const std::string& l : lines)
+            widest = std::max(widest, Ui::TextWidth(l.c_str(), FONT));
+        const int lineH = FONT + 4;
+        const int pw = widest + 2 * pad, ph = (int)lines.size() * lineH + 2 * pad - 4;
         // Docked, the station's name plate is where it would go (#427): above it then.
-        const int y = screenHeight_ - (flying ? 70 : 100);
-        Ui::Text(flashMsg_.c_str(), (screenWidth_ - tw) / 2, y, 18, LIME);
+        const int px = (screenWidth_ - pw) / 2;
+        const int py = screenHeight_ - (flying ? 70 : 100) - ph + FONT;
+        DrawRectangle(px, py, pw, ph, Fade(Ui::PANEL_BG, 0.96f));
+        DrawRectangleLines(px, py, pw, ph, LIME);
+        for (size_t i = 0; i < lines.size(); i++)
+            Ui::Text(lines[i].c_str(), px + pad, py + pad - 2 + (int)i * lineH, FONT, LIME);
     }
 }
 

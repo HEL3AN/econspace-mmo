@@ -321,6 +321,8 @@ add_library(shipcore STATIC
     src/game/sim/WarpPath.cpp
     src/game/sim/Orders.cpp            # order kinds, shared with the server
     src/game/sim/Observation.cpp       # the world as text: what a model reads (#42), the windows too
+    src/game/sim/MissionList.cpp       # the missions window's rows, and what the agent reads of them (#297)
+    src/game/core/Goal.cpp             # what to do next, in one line (#364): a window's hint and an agent's
     src/game/sim/NamingRule.cpp        # who may name a system, and the reason when not (#513)
     src/game/sim/InventoryList.cpp     # the containers reachable here, and what they hold (#472)
     src/game/sim/SaveFile.cpp          # a file is renamed into place, never half-written (#341)
@@ -412,11 +414,9 @@ add_executable(econspace
     src/game/core/GameCorp.cpp     # the corporation window, tickers and corp mates (#347)
     src/game/core/Actions.cpp      # what can be done about a thing: one list for every window (#297)
     src/game/core/StationList.cpp  # what the market and hangar windows list (#297)
-    src/game/core/Goal.cpp         # what to do next, in one line (#364)
     src/game/core/Prediction.cpp   # the own ship predicted and reconciled, without a window (#358)
     src/game/core/Interpolation.cpp # everything else drawn between two snapshots, likewise (#358)
     src/game/sim/Overview.cpp      # what the overview lists and in what order (#157)
-    src/game/sim/MissionList.cpp   # what the missions window lists (#297)
     src/game/core/GameInventory.cpp # the inventory window: containers, moves, drag and drop (#472)
     src/game/sim/Sensor.cpp        # the sensor screen's grid and allegiance colours (#123)
 )
@@ -665,10 +665,8 @@ add_executable(tests
     tests/fields_tests.cpp         # fields with a life: cap, density, dispersal, NPC crews (#617)
     tests/world_events_tests.cpp   # the events that leave a field: the bank, births, the past (#617)
     src/game/sim/Overview.cpp      # the overview's rows, tested without a window (#157)
-    src/game/sim/MissionList.cpp   # the missions window's rows, tested without one (#297)
     src/game/core/Actions.cpp      # the actions every window offers, tested without one (#297)
     src/game/core/StationList.cpp  # the market's and the hangar's rows, tested without them (#297)
-    src/game/core/Goal.cpp         # the goal prompt, tested without a window (#364)
     src/game/core/BenchScenes.cpp  # the bench's scenes and statistics, tested without a window (#363)
     tests/bench_tests.cpp
     src/game/core/Prediction.cpp   # the own ship's prediction, tested against the server (#358)
