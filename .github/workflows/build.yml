@@ -261,6 +261,34 @@ jobs:
           cat dist.log
           grep -q "beside the executable" dist.log
 
+      # The one-step install a host runs (docs/hosting.md), on a machine with systemd: install,
+      # the service up and listening, then the same again as an update that keeps the world.
+      - name: install-server.sh installs and updates a service
+        run: |
+          set -e
+          pkg=$(ls build/econspace-*-linux.tar.gz)
+          sudo ./tools/dist/install-server.sh "$pkg" --allow ci_pilot --port 50899 --memory 1G --cpu 100%
+          systemctl is-active econserver
+          systemctl show econserver -p MemoryMax -p CPUQuotaPerSecUSec
+          ss -tln | grep -q ":50899 "
+          sudo grep -qx ci_pilot /var/lib/econspace/world/allowlist.txt
+          # The world is the service user's alone; the program is readable by all.
+          [ "$(sudo stat -c %a /var/lib/econspace/world)" = 700 ]
+          [ "$(stat -c %a /opt/econspace/econserver)" = 755 ]
+          ! sudo ./tools/dist/install-server.sh "$pkg" --memory "1G
+          ExecStartPre=/bin/false"
+          sudo ./tools/dist/install-server.sh "$pkg" --allow ci_pilot
+          systemctl is-active econserver
+          sudo test -f /var/lib/econspace/world/server.json
+          [ "$(sudo grep -cx ci_pilot /var/lib/econspace/world/allowlist.txt)" = 1 ]
+          grep -q "MemoryMax=1G" /etc/systemd/system/econserver.service.d/limits.conf
+          ls -d /opt/econspace.before-*
+          # The hardened unit still serves its console, and how exposed it is, by systemd's measure.
+          sudo -u econspace /opt/econspace/econserver admin /var/lib/econspace/world status
+          systemd-analyze security econserver --no-pager | tail -1
+          sudo systemctl stop econserver
+          sudo journalctl -u econserver --no-pager | tail -20
+
       # The same end-to-end check the Windows job runs. A socket layer that compiles and
       # a socket layer that talks are different claims.
       - name: Agent selftest against a live server

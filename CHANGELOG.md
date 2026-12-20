@@ -11,13 +11,31 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 
 ## [Unreleased]
 
-`main` is far past 0.1: the protocol, the world save and the generator have all changed, so a
-0.1 client cannot join and the next playtest starts on a fresh world.
+## [0.2.0] - 2026-12-21 "Beacon"
+
+The second playtest build. Combat becomes a system of its own -- locks, range and tracking,
+modules on a bar, a capacitor and ammunition -- the world makes its own ore fields and comets,
+pilots trade ships, structures and courier work between themselves, and the first ten minutes
+were rebuilt from a newcomer's playtest. The protocol, the world save and the generator have all
+changed since 0.1: a 0.1 client cannot join, and 0.2 starts on a fresh world.
+
+### Combat and flight
+- **Lock before you fire.** Selecting a ship is free and arms nothing; a gun fires at a lock. A lock takes time -- the target's size against your sensors, about two seconds frigate to frigate -- holds one of your ship's lock slots, and is lost out of range. The one you lock is told, by a marker on their instruments. NPCs lock by the same rule. `Tab` cycles targets, `L` locks, `F` arms the guns; econagent has `lock` and `unlock` (#626).
+- **Range and tracking decide a hit.** Every gun has an optimal range, a falloff and a tracking speed: a laser is short and quick, a railgun long and slow, and a small fast ship circling close is hard to hit. No dice -- the server works it from both ships' real positions. The overview shows angular speed, the target card an estimated hit chance, and a beam is drawn as strong as it hit (#633).
+- **A module bar.** Weapons are modules in slots on one bar, grouped as you like and switched one by one or a group at a time; a cycle that started finishes, and a slot says why it is idle (#645).
+- **Energy and ammunition.** One capacitor feeds the lasers and shows beside shields and hull; a slot that cannot pay waits for it. A railgun fires `Ammunition` from the hold and says when it runs dry. Shields start to refill four seconds after the last hit. The Fit tab shows burst and sustained damage, capacitor, recharge and how long the guns last (#657).
+- **A safety level.** Green (the default) refuses a criminal lock or attack and names the law you would break; yellow asks, and the same act again within 30 seconds goes ahead; red allows it. In Settings, and a parameter of econagent's `lock` and `attack` (#651).
 
 ### Trade between pilots
+- **Courier contracts.** Post goods to be carried to another station, with a reward and a collateral; a courier takes them into their hold, puts the collateral up, and is paid on delivery -- or loses the collateral to the poster if the goods do not arrive in time or the ship is lost. The board shows how much of the goods' value the collateral covers and what the NPC freight service would charge, and an untaken contract can be sent by the service instead. Corporations post and carry too (#473).
+- Posting a courier contract picks the destination from the stations you know, shows what posting costs out of what you have, and tells each side what they risk (#648).
 - Ships and structures go in a trade or an exchange contract: a parked ship (not the one you fly, not the free starter) with its fit and its hold but not its insurance, a structure of yours with its licence and what is owed on it. The Trade and Contracts windows and econagent describe each in full -- hull, fit, hold, worth; a structure's tier, hull, licence, rent owed, and whether the sale moves who holds the system -- and say before anyone accepts why a deal would be refused: the holder would not license the buyer, or the structure is being built, under siege or under attack (#473).
 
 ### The first ten minutes
+- A lone pirate lurks in the systems one jump out of every start, from the world's own numbers -- shown on the map as `pir 1` -- so a first fight is close to home; the start system itself stays clean (#651). It flies a railgun: the free starter ship alone loses to it, and a laser from the start's shipyard and closing in win it. A cheaper first pirate is next (#677).
+- Cargo is counted one way everywhere -- units of a good against the hold's volume -- and units a mission needs are reserved, so selling cannot strand a delivery (#650).
+- The HUD's centre lines -- the system plate and NEXT at the top, the dock prompt, the hold line and the flash at the bottom -- stand in the free space between your windows and never cover one (#660, #668).
+- The galaxy map gives every star its name and a short line (`sec 0.8 · pir 1`) without labels running into each other; your own star is marked, and hovering a star shows all there is to know about it (#671).
 - A station's mining job pays what the ore sells for at that station's market, plus the old reward as its premium, so doing the job never pays less than selling the ore; the offer card and econagent's missions show "market value" beside the reward (#649).
 - The start screen says what each start is like -- security, gates, how far the pirates are, the faction's temperament from `factions.json` -- and drops the unexplained colour bar (#649).
 - A first launch opens the overview and the NEXT hint only; the hint is drawn over the windows, never under one. Status and Chat open from the menu bar (#649).
@@ -26,6 +44,10 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 - A criminal waking in a lawful station's clone bay is told why the bay took them in and the docks will not (#649); econagent's `observe` carries the NEXT line (#649).
 
 ### World, knowledge and territory
+- **See a world event happen.** A large event is announced before it comes -- an omen in the overview and on the target card with its time to arrival -- then the field changes its look through its life: fresh, mature, scattered (#617).
+- **Ice and comets.** A comet falls through a system on a track over hours, its tail turned from the star, and can be mined as it passes -- follow it, it moves -- until it sublimates away; a vent wakes on an ice planet and puffs ice for a few days (#617).
+- A system's miners work a new field at the pace its size allows and fly to it from the nearest market first, so an event field is no longer stripped a minute after it appears (#654).
+- A pilot who logs in hears the day's news: the last 24 hours of the world's news are replayed in chat, each line saying how long ago (#663).
 - World events read (#647): every field with a life has a name a pilot can say ("Helios II impact debris", "Helios Belt fragments"), `observe` always lists one however busy the system, "249 left (cap 600)" replaces "0/600 left (holds 249 now)", and the news is also said in chat on a `news` channel that scrolls back and that `econagent`'s `chat` reads.
 - The world makes its own ore fields: every hour a live region may see an Impact (a stream of rock strikes a planet and leaves debris on its orbit) or a Collision (two rocks of a belt meet and shed rich fragments), decided from the seed and the clock, paid from the region's ore bank -- a share of what its stations and fleets use, 40% in a centre and 70% on the frontier -- and kept in the save. A new region begins with a day of them already in their stages of life; a large one is seen by everybody, a small one is a signature a scan finds; the news tells what happened, never how much (#617).
 - A field of ore can have a life: its cap rises, holds, thins and ends with its age, a pull is slower the thinner it is, ore the cap takes away unmined is lost, and the system's miners work it at the rate of the miner design -- the hold they carry between the field and the market -- never past the shelf's room. An admin places one with the console's `field`; the target panel shows what it holds now and when it disperses (#617).
@@ -92,10 +114,13 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 - Built things get a finished surface, prototyped on the trade hub and the scout (#516, design in `documents/built_surfaces.md`): plating fitted to each part, bevelled seams, access panels, radiators that glow, solar cells, glass lit from inside on the night side, nozzles that heat up, lit windows on station decks, grime, wear and scorch -- and a livery by the culture that built it, never its side. Materials can map roles to surfaces (`roles`) and fall back to another (`fallback`).
 
 ### Playtest telemetry
+- `tools/bench.py` runs fixed scenes (a station, a gate, a battle, a crowd, the HUD) with a frozen clock and prints CPU and GPU time per phase at the 50th, 95th and 99th percentile, with the graphics card's name; reference numbers are in `docs/performance.md` (#363).
 
 - **The client reports how it runs.** Every five minutes, while flying, it times 600 frames and sends the server it plays on its graphics card and driver names, the window size, the built-object look, whether the screen treatment is on, the theme, and the median, 95th and 99th percentile of each phase's CPU and GPU time. The server writes one `perf:` line to its log with the pilot's name; nothing else about the machine is sent and nothing is stored. It is **on by default for the playtest**; **Settings > Share performance data with the server** turns it off. `econagent` sends nothing (#363).
 
 ### CI, tooling and docs
+- CI runs each test file as its own process, side by side on every core: a full run takes about 45 minutes instead of an hour and a half, and every test file must load what it reads (#673, #656).
+- `install-server.sh` in the Linux package installs or updates a server as a service in one step, with optional memory and CPU limits; the hosting guide no longer locks out SSH on a port other than 22 (#674).
 - CI: two clients no longer share one output pipe (#451).
 - `.gitignore` covers per-machine settings and the rest of a world folder (#470).
 - The design for knowledge, territory and law (#439); the top-level documents and design notes brought up to date with `main` (#469, #471); README screenshots from the 0.1 build (#424).
@@ -127,5 +152,6 @@ tarball; [release notes](https://github.com/HEL3AN/econspace-mmo/releases/tag/v0
 - Builds are not code-signed.
 - No in-game server browser or connect screen.
 
-[Unreleased]: https://github.com/HEL3AN/econspace-mmo/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/HEL3AN/econspace-mmo/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/HEL3AN/econspace-mmo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/HEL3AN/econspace-mmo/releases/tag/v0.1.0

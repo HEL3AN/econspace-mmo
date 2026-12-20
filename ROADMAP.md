@@ -4,7 +4,7 @@ An honest snapshot of where EconSpace is and where it is going. The project inve
 
 **The premise:** the game begins at the moment a wormhole opens into an unexplored region. Each server **generates a whole world from a seed** that grows by regions as the "tide" rises (#342), nothing has a name until somebody goes there and names it, and what a region becomes is the record of what players and factions did to it. Hand-written content is a layer on top (admin packs and pins), not the other way round. The reasoning is in [DECISIONS.md](DECISIONS.md).
 
-[Done](#done) is what exists. [Next](#next) is what comes now, in order. [Milestones](#milestones) is the longer plan. Live progress is on the [milestones page](https://github.com/HEL3AN/econspace-mmo/milestones). The first public release, **0.1 Anchor**, was tagged on 2026-10-17.
+[Done](#done) is what exists. [Next](#next) is what comes now, in order. [Milestones](#milestones) is the longer plan. Live progress is on the [milestones page](https://github.com/HEL3AN/econspace-mmo/milestones). The first public release, **0.1 Anchor**, was tagged on 2026-10-17; the second, **0.2 Beacon**, in December 2026.
 
 ---
 
@@ -19,6 +19,10 @@ An honest snapshot of where EconSpace is and where it is going. The project inve
 - Ships are designs (#279): stats derived from parts, refits at a shipyard paid in credits, a named design library; NPCs fly designs chosen by their faction's doctrine.
 - Ship loss and insurance: a lost ship is lost, and you wake at home (#344).
 - **One combat model** for NPCs and players: an NPC fires its design's real fit, at the player cooldown (#463).
+- Combat as one whole (#619, slices 1-4): a lock before fire, range and tracking per gun, a module bar with weapon groups, a capacitor and ammunition; a safety level against accidental crime (#651).
+- Fields the world makes itself (#617, slices 1-4): impact debris and rich fragments from the world's events, comets on a track and vents on ice worlds, announced before they come, with a life that thins them out.
+- NPC fits from the living world (#464): gang, faction, wealth and location decide what an NPC flies.
+- Trade between pilots (#473, slices 1-5): direct trades, exchange contracts for goods, ships and structures, and courier contracts with a collateral.
 
 **The world, generated and growing (#342, slices S1-S9)**
 - A galaxy skeleton of region slots per seed, several civilisation centres as starts, and a new pilot choosing one.
@@ -63,12 +67,13 @@ An honest snapshot of where EconSpace is and where it is going. The project inve
 
 In order. Releases are the owner's call.
 
-1. **#464 — NPC fits from the living world.** Gang, faction, wealth and location decide an NPC's fit. Slices 1-4 are built (variants, fleets, region style, buying with money limiting the count); next: refit and drift, pirates and captures, what players and agents see, damage types.
-2. **#466 — a corporation's enemy list**, with the war declarations #431 deferred.
-3. **#425-#427 — playtest polish** from 0.1: docking, reconnect, the job board, planet surfaces, UI overlaps and raw numbers.
-4. **A playtest on a fresh world** (so much has changed since 0.1 that an old world would not show it), then **0.2** if the owner decides to tag it.
+1. **A playtest of 0.2 on a public server**, on a fresh world, and what it finds.
+2. **Invite codes** for a playtest anyone can apply to: a one-time code beside each name on the allowlist, asked at the first login, so a name that became public cannot be claimed by someone else.
+3. **0.3 Current:** trading charts between pilots (#473, the last slice; designed with the owner first), the rest of combat (#619: repair and afterburner modules, the length of a duel) and of fields (#617).
+4. **#351 — transport encryption**, before a server open to everyone.
+5. **#363 — weak hardware:** a performance budget measured on integrated graphics.
 
-Also open and not scheduled: #342 S10 (scale to 10,000 systems), #407 (work near the starts), the review issues #350-#360 (code structure, saves, transport security), #179 (high-DPI), #333 (industry, a proposal).
+Also open and not scheduled: #342 S10 (scale to 10,000 systems), the review issues #350-#360 (code structure, saves, transport security), #179 (high-DPI), #333 (industry, a proposal), #574 (wars between corporations, deferred).
 
 ---
 

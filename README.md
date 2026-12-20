@@ -45,14 +45,14 @@ A client plays only on a server of the **same release**; a mismatch is refused w
 
 | | |
 |---|---|
-| ![An ocean world and its moon, lit from the side by the system's star, with a ship below](media/ocean-world.jpg) | ![The overview on its Ships tab, with a Traders Guild hauler selected in the target window](media/overview-and-target.jpg) |
-| An ocean world and its moon, lit by the system's own star. | The overview lists every ship in the system by distance; a selection carries its actions — orbit, warp to, attack. |
-| ![Docked at a trade hub, the market window showing bid, ask and stock for ten goods](media/station-market.jpg) | ![Two pilots of the corporation Anchor Freight talking in local and corporation chat, the corporation window open](media/corporation-and-chat.jpg) |
-| Docked at a trade hub: every trade moves the price of the next. | Two pilots of a player corporation, `[ANCR]`, in local and corporation chat. |
-| ![The scanner has resolved a roaming wormhole, which now shows in the overview](media/scanner-wormhole.jpg) | ![The world editor's galaxy view: a hundred region slots, three civilisations and the frontier they opened](media/editor-galaxy.jpg) |
-| The scanner resolves a roaming wormhole into another region; until then nobody sees it. | The editor's galaxy: the skeleton of region slots a seed lays out, and the frontier open so far. |
+| ![A comet with its curved dust tail and straight ion tail, and the news about it in the chat window](media/comet-tail-and-news.jpg) | ![A scout in a fight with a pirate raider: the lock held, an 82% hit estimate, the capacitor gauge and the module bar](media/combat-lock-and-capacitor.jpg) |
+| A comet crosses a system for hours, shedding ice; its tail always points away from the star, and the news says it came. | Lock, then fire: the target card estimates the hit, the module bar runs the gun's cycle, every shot draws on the capacitor. |
+| ![The galaxy map at a start: "you are here", each neighbour labelled with its security and pirates, a one-jump route plotted](media/galaxy-map-pirates.jpg) | ![The Contracts window posting a courier contract: goods, reward, a destination picker and the cost line](media/courier-contract.jpg) |
+| Pirates lurk one jump out of every start, and the map says where before you go. | A courier contract: pick a station you know, set the reward and the collateral, see the cost before you post. |
+| ![An ocean world and its moon, lit from the side by the system's star, with a ship below](media/ocean-world.jpg) | ![Docked at a trade hub, the market window showing bid, ask and stock for ten goods](media/station-market.jpg) |
+| An ocean world and its moon, lit by the system's own star. | Docked at a trade hub: every trade moves the price of the next. |
 
-The project page is on **[itch.io](https://hel3an.itch.io/econspace)**. More in [media/](media/). Pictures are taken by the game and the editor themselves (`--shot`, `shot`) from the 0.1 Anchor release build; the game's go through its screen treatment (`--treated`).
+The project page is on **[itch.io](https://hel3an.itch.io/econspace)**. More in [media/](media/). Pictures are taken by the game and the editor themselves (`--shot`, `shot`) from release builds (0.1 Anchor and 0.2 Beacon); the game's go through its screen treatment (`--treated`).
 
 ---
 
@@ -81,10 +81,12 @@ The repository has several documents at the top. Each owns one thing:
 **Playing**
 - Newtonian flight with a stabilizer, autopilot, server-authoritative **warp** across systems a million units wide, and standing behaviours: **orbit**, **keep at range** and **follow** a chosen object.
 - Routes planned over your own map, with EVE's preferences (shortest, safer, less secure), waypoints and favourites.
-- Mining from belts that run out and grow back; a goods chain with markets whose prices follow their stock, buying and selling, and a fee on every trade.
+- Mining from belts that run out and grow back, and from fields the world makes itself -- impact debris, rich fragments, comets that cross a system and vents on ice worlds -- announced before they come and thinning out over their life. A goods chain with markets whose prices follow their stock, buying and selling, and a fee on every trade.
 - Ships are **designs**: refit module by module at a shipyard, save designs in a library; a lost ship is lost, and insurance pays some of it back.
 - Missions, jobs posted by faction plans (supply, escort, siege) and delivery contracts from real shortages.
-- One combat model for players and NPCs — traders, miners, police, pirates, warships and corporation guards all fire their design's real fit. Reputation, bounties, and PvP that is a crime under the law: criminal flags, security status, police.
+- Trade between pilots: direct trades and exchange contracts for goods, ships and structures, and **courier contracts** with a reward and a collateral, beside the NPC freight service's quote.
+- Combat the EVE way: **lock** a target, then fire; every gun has an optimal range, a falloff and a tracking speed, so range and angular speed decide a hit. Weapons are modules on a bar, grouped as you like; lasers draw a **capacitor**, railguns fire **ammunition** from the hold, shields refill after a pause. One combat model for players and NPCs — traders, miners, police, pirates, warships and corporation guards all fire their design's real fit.
+- Reputation, bounties, and PvP that is a crime under the law: criminal flags, security status, police — and a **safety level** that stops you from committing a crime by accident.
 - A scanner that finds roaming wormholes and hidden bases.
 
 **Playing together**
@@ -190,7 +192,10 @@ Every command and flag is listed in [CLAUDE.md](CLAUDE.md#build-and-run).
 | `X` | stabilizer on / off | | `R` | radar |
 | `E` | dock, when beside a station | | `J` | missions |
 | `M` | mining on / off | | `G` | galaxy map |
-| `F` | weapon on / off | | wheel | zoom, from a hull to a whole system |
+| `Tab` / `Shift+Tab` | next / previous ship, hostile first | | wheel | zoom, from a hull to a whole system |
+| `L` / `Shift+L` | lock the selection / let go | | `I` | inventory — hold, hangar, cans |
+| `F` / `Shift+F` | guns on / off — they fire at the active lock | | | |
+| `1`–`8`, `Space` | switch a module slot; hold group 1 on | | | |
 | left click | select | | middle-drag | look away from the ship |
 | right click | actions on an object — approach, **orbit**, **keep at range**, warp, dock, jump, mine | | `C` | camera back to the ship |
 | | | | `V` | sensor screen — the surroundings on a grid, coloured by how you stand with them; wheel steps the range |
@@ -212,7 +217,6 @@ Planned, not built. Details and order are in [ROADMAP.md](ROADMAP.md); the reaso
 
 - **Trading charts** (#431 slice 16). What a pilot has found becomes something to sell — designed with the owner first.
 - **NPCs fitted by the world** (#464). A pirate's fit follows from its gang, its wealth and where it is, not one design per role.
-- **Owning and handing over structures**, the EVE way, and a corporation's enemy list with war declarations (#466).
 - **A builder** (M8). Players design their own *types* of structure from the same parts the world is built from — and a design's parts decide what it can do.
 - **A bigger world** (#342 S10). Scale to ten thousand systems.
 

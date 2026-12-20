@@ -14,11 +14,11 @@ your friends to use a secret they use nowhere else.
 
 You need `econserver` with `data/` beside it. Either unpack a release, or build one.
 
-**From a release.** Download `econspace-<version>-<codename>-linux.tar.gz` (for 0.1, `econspace-0.1.0-anchor-linux.tar.gz`) and unpack it into `/opt/econspace`:
+**From a release.** Download `econspace-<version>-<codename>-linux.tar.gz` (for 0.2, `econspace-0.2.0-beacon-linux.tar.gz`) and unpack it into `/opt/econspace`:
 
 ```sh
 sudo mkdir -p /opt/econspace
-sudo tar xzf econspace-0.1.0-anchor-linux.tar.gz -C /opt/econspace --strip-components=1
+sudo tar xzf econspace-0.2.0-beacon-linux.tar.gz -C /opt/econspace --strip-components=1
 ls /opt/econspace          # econserver, econspace, econagent, data/, README.txt
 ```
 
@@ -39,6 +39,18 @@ sudo tar xzf build-release/econspace-*-linux.tar.gz -C /opt/econspace --strip-co
 ```
 
 Always a **Release** build for a server people play on: a Debug build is several times slower.
+
+**In one step.** The Linux package carries `install-server.sh`, which does sections 2, 3, 5
+(the firewall, only if ufw is already on) and 6 at once, and updates an install the same way:
+
+```sh
+tar xzf econspace-0.2.0-beacon-linux.tar.gz
+sudo ./econspace-0.2.0-beacon-linux/install-server.sh econspace-0.2.0-beacon-linux.tar.gz \
+    --allow alice --allow bob --memory 1G --cpu 150%
+```
+
+`--memory` and `--cpu` cap what the server may take from the machine, which matters on a box
+that runs other things too. The sections below are what it does, step by step.
 
 ## 2. A user and a world
 
@@ -116,10 +128,19 @@ everything first. Then set it up as a service (section 5).
 
 ## 5. The network
 
-**Firewall.** If `ufw` is on (or you turn it on), allow SSH *first*, then the game port:
+**Firewall.** If `ufw` is already on, allowing the game port is all there is to do:
 
 ```sh
-sudo ufw allow OpenSSH
+sudo ufw status            # "Status: active"? then only:
+sudo ufw allow 50800/tcp
+```
+
+If it is off and you want to turn it on, allow SSH **on the port your SSH really listens on**
+first, or `ufw enable` cuts your own session. `OpenSSH` in ufw means port 22 only; if your
+`sshd` listens elsewhere (`sudo ss -tlnp | grep sshd` shows it), allow that port by number:
+
+```sh
+sudo ufw allow 22/tcp      # or your SSH port, e.g. 2222/tcp
 sudo ufw allow 50800/tcp
 sudo ufw enable
 sudo ufw status
