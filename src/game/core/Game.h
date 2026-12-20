@@ -256,12 +256,14 @@ public:
     bool EndedOnError() const { return !endReason_.empty(); }
 
 private:
-    void HandleInput(float dt);  // client: input → player command (cmd_)
-    void HandleDockedInput();    // docked: the menu bar and the keys that open windows
-    void DrawWorld();
-    void DrawStarfield();  // parallax star background (screen coordinates)
-    void DrawHud();
-    void DrawCentreColumn(bool flying);  // dock prompt, hold line, flash: one column (#660)
+    void      HandleInput(float dt);  // client: input → player command (cmd_)
+    void      HandleDockedInput();    // docked: the menu bar and the keys that open windows
+    void      DrawWorld();
+    void      DrawStarfield();  // parallax star background (screen coordinates)
+    void      DrawHud();
+    Rectangle FreeHudSpot(Rectangle want,
+                          bool avoidTopBand) const;  // where the open windows leave room (#668)
+    void      DrawCentreColumn(bool flying);  // dock prompt, hold line, flash: one column (#660)
     // Docked (#297): the station's hall where the world would be, and its windows on the desk
     // -- the station itself, its market and its hangar -- with the missions window beside
     // them. GameStation.cpp.
@@ -689,7 +691,8 @@ private:
     {
         return mode_ == GameMode::Docked ? WIN_CHAT_DOCKED : WIN_CHAT;
     }
-    Ui::Desk desk_;
+    Ui::Desk  desk_;
+    Rectangle topBand_{};  // where the system plate and NEXT stand this frame (#668)
     // Where the player is, for the windows that belong somewhere: the station's while docked,
     // the ones that look at space while flying (WindowSpec::context).
     static constexpr const char* CTX_DOCKED = "docked";
