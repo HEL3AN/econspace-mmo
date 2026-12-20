@@ -45,3 +45,5 @@ python tools/promo/make_key_art.py --scenes scenes --out media/itch/<version>
 The comet cannot be scripted from the start: the console's `event comet <system>` gives it a
 30-minute omen before it arrives, so it is taken by hand once it is up (`--warp` to its place,
 `--zoom 0.03`), and saved as `COMET.png` with the other scenes.
+
+**Chosen by the owner for 0.2:** cover `cover-c.png`, banner `banner-a.png`, devlog header `header-a.png`, social preview `social-a.png`.
