@@ -148,7 +148,7 @@ TEST_CASE("an NPC flying a derived design has the archetype of its look")
 {
     Fixture       f;
     Ships::Design d = ArmedScout();
-    d.id            = Ships::ContentId(d);
+    d.id = Ships::ContentId(d);
     std::string why;
     REQUIRE_MESSAGE(Archetypes::AddDesign(d, why), why);
     const Archetype* look = Archetypes::ForDesign(d.id);
@@ -159,7 +159,7 @@ TEST_CASE("an NPC flying a derived design has the archetype of its look")
 
     REQUIRE(Factions::Count() > 0);
     FactionId pirates = *Factions::All().begin();
-    NpcShip npc(Vector2{ 0.0f, 0.0f }, pirates, NpcRole::Pirate, {}, d.id);
+    NpcShip   npc(Vector2{ 0.0f, 0.0f }, pirates, NpcRole::Pirate, {}, d.id);
     REQUIRE(npc.GetArchetype() != nullptr);
     CHECK(npc.GetArchetype() == look);
     CHECK(npc.GetArchetype()->design == d.id);
