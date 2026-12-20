@@ -1,5 +1,7 @@
 #include "sim/AccessList.h"
 
+#include "core/PathUtil.h"
+
 #include "sim/HostRules.h"
 #include "sim/SaveFile.h"
 
@@ -98,13 +100,14 @@ AccessList::Stamp AccessList::StampOf(const std::string& path)
     namespace fs = std::filesystem;
     Stamp           s;
     std::error_code ec;
-    if (!fs::exists(path, ec) || ec)
+    const fs::path  p = PathUtil::ToPath(path);
+    if (!fs::exists(p, ec) || ec)
         return s;
     s.exists = true;
-    const auto t = fs::last_write_time(path, ec);
+    const auto t = fs::last_write_time(p, ec);
     if (!ec)
         s.time = (int64_t)t.time_since_epoch().count();
-    const auto size = fs::file_size(path, ec);
+    const auto size = fs::file_size(p, ec);
     if (!ec)
         s.size = (uint64_t)size;
     return s;

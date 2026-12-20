@@ -11,6 +11,10 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the client, the editor and the server start from a folder whose path has letters outside ASCII (a Cyrillic folder name, say) instead of dying with "Cannot convert character sequence: Illegal byte sequence".
+
 ## [0.2.0] - 2026-12-20 "Beacon"
 
 The second playtest build. Combat becomes a system of its own -- locks, range and tracking,

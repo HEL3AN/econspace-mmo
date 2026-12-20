@@ -5,6 +5,7 @@
 #include "gen/Pack.h"
 
 #include "core/Faction.h"
+#include "core/PathUtil.h"
 
 #include <algorithm>
 #include <cmath>
@@ -283,17 +284,17 @@ PackFiles NewRegionPack(const std::string& id, const std::string& name)
 bool WritePack(const std::string& dirIn, const PackFiles& files, bool overwrite, std::string& error)
 {
     namespace fs = std::filesystem;
-    const fs::path  dir(dirIn);
+    const fs::path  dir = PathUtil::ToPath(dirIn);
     std::error_code ec;
     if (!overwrite && fs::exists(dir / "pack.json", ec))
     {
-        error = dir.generic_string() + " already holds a pack";
+        error = dirIn + " already holds a pack";
         return false;
     }
     fs::create_directories(dir, ec);
     if (ec)
     {
-        error = "cannot make " + dir.generic_string() + ": " + ec.message();
+        error = "cannot make " + dirIn + ": " + ec.message();
         return false;
     }
     auto write = [&error](const fs::path& path, const json& j)
@@ -301,7 +302,7 @@ bool WritePack(const std::string& dirIn, const PackFiles& files, bool overwrite,
         std::ofstream out(path);
         if (!out.is_open())
         {
-            error = "cannot write " + path.generic_string();
+            error = "cannot write " + PathUtil::ToNarrowGeneric(path);
             return false;
         }
         out << j.dump(4) << "\n";

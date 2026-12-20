@@ -183,6 +183,7 @@ add_library(engine STATIC
     src/engine/core/WorldLoader.cpp
     src/engine/core/Route.cpp        # the one route planner: map preview and route order (#432)
     src/engine/core/DataDir.cpp     # where data/ is, found at runtime (#399)
+    src/engine/core/PathUtil.cpp    # a narrow string to a path and back, never throwing, for non-ASCII folders
     src/engine/core/AdminChannel.cpp  # commands to a running server through its world folder (#400)
     src/engine/core/Faction.cpp
     src/engine/core/Paint.cpp        # a pilot's own paint on a palette livery, within limits (#552)
@@ -650,6 +651,7 @@ add_executable(tests
     tests/access_tests.cpp         # the allowlist, bans and the server's log (#400)
     tests/server_ops_tests.cpp     # server.json, backups, the admin channel, log files (#400)
     tests/datadir_tests.cpp        # where data/ is: --data, ECONSPACE_DATA (#399, #486)
+    tests/pathutil_tests.cpp       # a game unpacked under a non-ASCII folder path
     tests/chat_tests.cpp           # local chat, private lines, limits and cleaning (#347)
     tests/corp_tests.cpp           # corporations: roles, the corp channel, trusted structures (#347)
     tests/territory_tests.cpp      # influence, claims, a holder's tax and docking (#431 slice 5)

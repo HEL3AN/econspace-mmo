@@ -20,6 +20,7 @@
 #include "ui/Paint.h"
 #include "ui/UiTheme.h"
 #include "ui/Units.h"
+#include "core/PathUtil.h"
 #include "raymath.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -94,7 +95,8 @@ void Game::LoadNavigation(const std::string& server)
     std::ifstream file(NavigationPath());
     if (!file)
     {
-        navigationWritable_ = !std::filesystem::exists(NavigationPath());
+        std::error_code ec;
+        navigationWritable_ = !std::filesystem::exists(PathUtil::ToPath(NavigationPath()), ec);
         return;
     }
     const nlohmann::json j = nlohmann::json::parse(file, nullptr, false);

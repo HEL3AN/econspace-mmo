@@ -1,5 +1,7 @@
 #include "sim/SaveFile.h"
 
+#include "core/PathUtil.h"
+
 #include <cstdio>
 #include <filesystem>
 #include <system_error>
@@ -28,8 +30,8 @@ namespace
 bool ReplaceFile(const std::string& from, const std::string& to)
 {
 #ifdef _WIN32
-    const std::wstring f = std::filesystem::path(from).wstring();
-    const std::wstring t = std::filesystem::path(to).wstring();
+    const std::wstring f = PathUtil::ToPath(from).wstring();
+    const std::wstring t = PathUtil::ToPath(to).wstring();
     return MoveFileExW(f.c_str(), t.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) !=
            0;
 #else
@@ -43,7 +45,7 @@ bool ReplaceFile(const std::string& from, const std::string& to)
 bool WriteAndSync(const std::string& path, const std::string& contents)
 {
 #ifdef _WIN32
-    FILE* f = _wfopen(std::filesystem::path(path).wstring().c_str(), L"wb");
+    FILE* f = _wfopen(PathUtil::ToPath(path).wstring().c_str(), L"wb");
 #else
     FILE* f = std::fopen(path.c_str(), "wb");
 #endif
@@ -77,24 +79,25 @@ bool WriteFileAtomic(const std::string& path, const std::string& contents, int b
     if (!WriteAndSync(tmp, contents))
     {
         std::error_code ec;
-        fs::remove(tmp, ec);
+        fs::remove(PathUtil::ToPath(tmp), ec);
         return false;
     }
 
     // The copies shift down before the current file joins them. A failure here costs a
     // backup, not the save, so it does not stop the write.
     std::error_code ec;
-    if (backups > 0 && fs::exists(path, ec))
+    if (backups > 0 && fs::exists(PathUtil::ToPath(path), ec))
     {
         for (int n = backups; n > 1; n--)
-            if (fs::exists(BackupPath(path, n - 1), ec))
+            if (fs::exists(PathUtil::ToPath(BackupPath(path, n - 1)), ec))
                 ReplaceFile(BackupPath(path, n - 1), BackupPath(path, n));
-        fs::copy_file(path, BackupPath(path, 1), fs::copy_options::overwrite_existing, ec);
+        fs::copy_file(PathUtil::ToPath(path), PathUtil::ToPath(BackupPath(path, 1)),
+                      fs::copy_options::overwrite_existing, ec);
     }
 
     if (!ReplaceFile(tmp, path))
     {
-        fs::remove(tmp, ec);
+        fs::remove(PathUtil::ToPath(tmp), ec);
         return false;
     }
     return true;

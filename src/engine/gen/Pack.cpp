@@ -2,6 +2,7 @@
 
 #include "core/Archetype.h"
 #include "core/Faction.h"
+#include "core/PathUtil.h"
 #include "core/World.h"
 #include "core/WorldLoader.h"
 #include "entities/Entity.h"
@@ -362,7 +363,7 @@ bool LoadPack(const std::string& dirIn, Pack& out, std::vector<std::string>& pro
     while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\'))
         dir.pop_back();
     const size_t      before = problems.size();
-    const std::string dirName = fs::path(dir).filename().string();
+    const std::string dirName = PathUtil::ToNarrow(PathUtil::ToPath(dir).filename());
     std::string       where = dirName + "/pack.json";
     std::ifstream     in(dir + "/pack.json");
     if (!in.is_open())
@@ -677,12 +678,13 @@ std::vector<Pack> LoadPacks(const std::string& packsDir, std::vector<std::string
     namespace fs = std::filesystem;
     std::vector<Pack> packs;
     std::error_code   ec;
-    if (!fs::is_directory(packsDir, ec))
+    if (!fs::is_directory(PathUtil::ToPath(packsDir), ec))
         return packs;
     std::vector<std::string> dirs;
-    for (fs::directory_iterator it(packsDir, ec), end; !ec && it != end; it.increment(ec))
+    for (fs::directory_iterator it(PathUtil::ToPath(packsDir), ec), end; !ec && it != end;
+         it.increment(ec))
         if (it->is_directory(ec) && fs::exists(it->path() / "pack.json", ec))
-            dirs.push_back(it->path().generic_string());
+            dirs.push_back(PathUtil::ToNarrowGeneric(it->path()));
     std::sort(dirs.begin(), dirs.end());
     for (const std::string& d : dirs)
     {

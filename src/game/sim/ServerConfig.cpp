@@ -1,5 +1,7 @@
 #include "sim/ServerConfig.h"
 
+#include "core/PathUtil.h"
+
 #include "sim/SaveFile.h"
 
 #include <nlohmann/json.hpp>
@@ -142,7 +144,7 @@ bool ParseServerConfig(const std::string& text, ServerConfig& out, std::string& 
 bool LoadServerConfig(const std::string& path, ServerConfig& out, bool& exists, std::string& error)
 {
     std::error_code ec;
-    exists = std::filesystem::exists(path, ec);
+    exists = std::filesystem::exists(PathUtil::ToPath(path), ec);
     if (!exists)
         return true;
     std::ifstream in(path, std::ios::binary);
@@ -288,12 +290,12 @@ bool InitWorldDir(const std::string& dir, const ServerConfig& c, std::string& er
     const std::string base = WithSlash(dir);
     const std::string configPath = base + SERVER_CONFIG_FILE;
     std::error_code   ec;
-    if (fs::exists(configPath, ec))
+    if (fs::exists(PathUtil::ToPath(configPath), ec))
     {
         error = configPath + " is already there; it has not been changed";
         return false;
     }
-    fs::create_directories(base, ec);
+    fs::create_directories(PathUtil::ToPath(base), ec);
     if (ec)
     {
         error = base + ": " + ec.message();
@@ -308,7 +310,7 @@ bool InitWorldDir(const std::string& dir, const ServerConfig& c, std::string& er
         return false;
     }
     const std::string allow = base + "allowlist.txt";
-    if (!fs::exists(allow, ec))
+    if (!fs::exists(PathUtil::ToPath(allow), ec))
     {
         std::ofstream out(allow, std::ios::binary);
         out << "# Who may play here: one account name per line. Anything after the name, and\n"

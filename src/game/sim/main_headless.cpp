@@ -37,6 +37,7 @@
 #include "core/Archetype.h"
 #include "core/Blueprint.h"
 #include "core/DataDir.h"
+#include "core/PathUtil.h"
 #include "core/Version.h"
 #include "core/Faction.h"
 #include "economy/Resource.h"
@@ -2114,7 +2115,8 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
     {
         const std::string beside = std::string(GetApplicationDirectory()) + "world.json";
         std::error_code   ec;
-        if (std::filesystem::exists(beside, ec) && !std::filesystem::exists(worldPath, ec))
+        if (std::filesystem::exists(PathUtil::ToPath(beside), ec) &&
+            !std::filesystem::exists(PathUtil::ToPath(worldPath), ec))
             Log::Printf("Note: there is a world at %s; this server makes a new one in %s. To "
                         "play the old one, stop and copy world.json, regions/, accounts/, "
                         "designs.json and corps.json into it.\n",
@@ -2185,8 +2187,9 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
     Host::AccessList access;
     {
         std::error_code ec;
-        const bool      listExists = std::filesystem::exists(worldDir + "allowlist.txt", ec);
-        const bool      listRequired =
+        const bool      listExists =
+            std::filesystem::exists(PathUtil::ToPath(worldDir + "allowlist.txt"), ec);
+        const bool listRequired =
             cfg.registration == Host::Registration::Auto
                 ? Host::AccessList::ListRequired(cfg.isPublic, false, listExists)
                 : cfg.registration == Host::Registration::Allowlist;
@@ -3217,13 +3220,13 @@ static int ValidateCommand(const std::string& path)
     std::vector<std::string>                      problems;
     std::vector<std::shared_ptr<const Gen::Pack>> packs;
     std::error_code                               ec;
-    if (fs::exists(fs::path(target) / "pack.json", ec))
+    if (fs::exists(PathUtil::ToPath(target) / "pack.json", ec))
     {
         Gen::Pack p;
         if (Gen::LoadPack(target, p, problems))
             packs.push_back(std::make_shared<const Gen::Pack>(std::move(p)));
     }
-    else if (fs::is_directory(target, ec))
+    else if (fs::is_directory(PathUtil::ToPath(target), ec))
         packs = ReadPacks(target, problems);
     else if (!path.empty())
     {
@@ -3296,7 +3299,8 @@ static int RegenerateCommand(int slot, const std::string& worldDir)
 {
     const std::string dataDir = DataDir::Path();
     const std::string worldPath = worldDir + "world.json";
-    if (!std::filesystem::exists(worldPath))
+    std::error_code   ec;
+    if (!std::filesystem::exists(PathUtil::ToPath(worldPath), ec))
     {
         fprintf(stderr, "regenerate: there is no world at %s\n", worldPath.c_str());
         return 1;
