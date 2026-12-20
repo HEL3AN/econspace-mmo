@@ -2,6 +2,7 @@
 // round-trip without losing fields. This used to be econserver selftest.
 #include "doctest/doctest.h"
 
+#include "core/Archetype.h"
 #include "core/Faction.h"
 #include "core/World.h"
 #include "sim/HostRules.h"
@@ -53,6 +54,9 @@ template <typename T> const T& As(const Proto::Action& a)
 
 TEST_CASE("every verb round-trips as an action (#354)")
 {
+    // Ship verbs name a hull by id through the catalog, which comes with the archetypes: load
+    // it here, not from whichever file ran first (#656).
+    REQUIRE(Archetypes::Load(std::string(TEST_DATA_DIR) + "archetypes.json"));
     std::vector<Proto::Action> all;
     all.emplace_back(Proto::Act::Dock{});
     all.emplace_back(Proto::Act::Undock{});
