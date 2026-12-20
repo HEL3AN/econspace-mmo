@@ -56,7 +56,8 @@ jobs:
         run: cmake --build build-release -j "$(nproc)"
 
       - name: Test
-        run: ctest --test-dir build-release --output-on-failure
+        # One entry per test file (CMakeLists.txt), side by side on every core.
+        run: ctest --test-dir build-release --output-on-failure -j "$(nproc)"
 
       - name: Server smoke tests
         timeout-minutes: 10
@@ -125,7 +126,8 @@ jobs:
         run: cmake --build build-release -j "$(nproc)"
 
       - name: Test
-        run: ctest --test-dir build-release --output-on-failure
+        # One entry per test file (CMakeLists.txt), side by side on every core.
+        run: ctest --test-dir build-release --output-on-failure -j "$(nproc)"
 
       - name: Server smoke tests
         timeout-minutes: 10
@@ -199,7 +201,8 @@ jobs:
         run: cmake --build build-release -j "$(sysctl -n hw.ncpu)"
 
       - name: Test
-        run: ctest --test-dir build-release --output-on-failure
+        # One entry per test file (CMakeLists.txt), side by side on every core.
+        run: ctest --test-dir build-release --output-on-failure -j "$(sysctl -n hw.ncpu)"
 
       - name: Server smoke tests
         timeout-minutes: 10

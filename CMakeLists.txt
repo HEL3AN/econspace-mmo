@@ -685,7 +685,19 @@ target_link_libraries(tests PRIVATE simcore engine netproto doctest::doctest)
 target_include_directories(tests PRIVATE ${CMAKE_SOURCE_DIR}/src)  # agent/Jsonrpc.h (#425)
 set_target_properties(tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/tests)
-add_test(NAME unit COMMAND tests)
+# One ctest entry per test file, so `ctest -j` runs them side by side: the suite as one process
+# took most of a CI job (13 minutes on Linux, 43 on Windows, over an hour under the sanitizers)
+# while the runner's other cores sat idle. It also holds every file to what a test must do
+# anyway -- load what it reads (#656) -- because each runs in a process of its own. A file is
+# picked by doctest's source-file filter, with either separator, as __FILE__ has the compiler's.
+get_target_property(_econ_test_sources tests SOURCES)
+foreach(_src IN LISTS _econ_test_sources)
+    get_filename_component(_stem "${_src}" NAME_WE)
+    if(_stem MATCHES "_tests$")
+        add_test(NAME unit.${_stem}
+                 COMMAND tests "--source-file=*/${_stem}.cpp,*\\${_stem}.cpp")
+    endif()
+endforeach()
 
 # --- Fuzzing: libFuzzer targets over what the server reads from strangers (#518) -----------
 # The option and the instrumentation flags are near the top of this file, before anything is

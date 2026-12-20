@@ -158,7 +158,8 @@ jobs:
           ccache --show-stats
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        # One entry per test file (CMakeLists.txt), side by side on every core.
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)"
 
       - name: Server smoke tests
         timeout-minutes: 10  # a hung socket fails the run instead of holding it for hours
@@ -232,7 +233,8 @@ jobs:
         run: cmake --build build -j "$(nproc)"
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        # One entry per test file (CMakeLists.txt), side by side on every core.
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)"
 
       - name: Server smoke tests
         timeout-minutes: 10  # a hung socket fails the run instead of holding it for hours
@@ -333,6 +335,16 @@ jobs:
           path: build/_deps
           key: deps-asan-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
+      # ccache is installed above and CMakeLists picks it up from PATH; without a saved cache it
+      # compiled everything from nothing on every run. Its own key: sanitizer objects are not
+      # the plain Linux job's.
+      - name: Cache compiled objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-asan-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-asan-${{ runner.os }}-
+
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
@@ -343,7 +355,8 @@ jobs:
         run: cmake --build build -j "$(nproc)"
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        # One entry per test file (CMakeLists.txt), side by side on every core.
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)"
 
       - name: Server smoke tests
         timeout-minutes: 15
@@ -377,7 +390,8 @@ jobs:
         run: cmake --build build -j "$(sysctl -n hw.ncpu)"
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        # One entry per test file (CMakeLists.txt), side by side on every core.
+        run: ctest --test-dir build --output-on-failure -j "$(sysctl -n hw.ncpu)"
 
       - name: Server smoke tests
         run: |
