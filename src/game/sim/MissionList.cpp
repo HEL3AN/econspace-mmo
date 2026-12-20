@@ -171,8 +171,9 @@ std::vector<Row> Build(const Obs::View& view, Board board)
         {
             case MissionType::Bounty: done = m.progress; break;
             case MissionType::Mining:
-                // The ore mined since the job was taken (the server counts it).
-                done = m.progress;
+                // What the hold carries is the progress: the ore is handed over at the end.
+                if (m.resource >= 0 && m.resource < (int)snap.player.cargoByType.size())
+                    done = snap.player.cargoByType[m.resource];
                 break;
             case MissionType::Delivery: break;
             case MissionType::Supply:

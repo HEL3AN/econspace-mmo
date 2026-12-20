@@ -341,44 +341,97 @@ TEST_CASE("a delivery is not taken without room in the hold for its parcel")
     CHECK(ann.ship->GetCargoUsed() == used);
 }
 
-TEST_CASE("a mining job counts only the ore mined after it was taken")
+namespace
 {
-    Board b = BoardWith(MissionType::Mining);
-    REQUIRE(b.found);
-    Simulation&                  sim = b.w->sim;
-    ClientSession&               ann = *b.ann;
-    const Mission                offer = b.offer;
-    std::vector<Proto::TradeAck> acks;
-    sim.ApplyAction(ann, Proto::Act::AcceptOffer{ offer.offerId }, acks);
-    REQUIRE(ann.missions.Active().size() == 1);
+// The home market's stock of every good set to `share` of its target; every other system's to
+// `others` of its own.
+void SetStocks(TradeWorld& w, double share, double others)
+{
+    for (auto& kv : w.sim.Systems())
+    {
+        SystemState* st = w.sim.SystemById(kv.first);
+        for (ResourceType g : AllResourceTypes())
+            st->market.SetStock(g, st->market.Target(g) * (kv.first == w.home ? share : others));
+    }
+}
 
-    // Ore bought at the same market is in the hold, and does not count.
+// An offer of mining on the home station's board, in some world per seed.
+bool MiningOffer(TradeWorld& w, ClientSession& ann, Mission& out)
+{
+    for (unsigned seed = 1; seed < 60; seed++)
+    {
+        SetRandomSeed(seed);
+        // A new draw of the station's work: its offers run out with time.
+        w.sim.SetTime(w.sim.Time() + WorldRules::JobRules().offerLife + 1.0);
+        w.sim.GenerateDockOffers(ann);
+        for (const Mission& m : ann.missions.Offers())
+            if (m.type == MissionType::Mining)
+            {
+                out = m;
+                return true;
+            }
+    }
+    return false;
+}
+}  // namespace
+
+TEST_CASE("an ore job is posted only while the station is short of the ore")
+{
+    TradeWorld     w;
+    ClientSession& ann = w.Pilot("ann", 100000.0);
+    SetStocks(w, 2.0, 2.0);  // plenty at home
+    for (unsigned seed = 1; seed < 40; seed++)
+    {
+        SetRandomSeed(seed);
+        w.sim.SetTime(w.sim.Time() + WorldRules::JobRules().offerLife + 1.0);
+        w.sim.GenerateDockOffers(ann);
+        for (const Mission& m : ann.missions.Offers())
+            CHECK(m.type != MissionType::Mining);
+    }
+    SetStocks(w, 0.3, 1.0);
+    Mission offer;
+    CHECK(MiningOffer(w, ann, offer));
+}
+
+TEST_CASE("buying ore at the posting station and handing it in never profits")
+{
+    TradeWorld     w;
+    ClientSession& ann = w.Pilot("ann", 1.0e6);
+    SetStocks(w, 0.3, 1.0);
+    Mission offer;
+    REQUIRE(MiningOffer(w, ann, offer));
+    std::vector<Proto::TradeAck> acks;
+    const double                 start = ann.account.GetMoney();
+    w.sim.ApplyAction(ann, Proto::Act::AcceptOffer{ offer.offerId }, acks);
+    REQUIRE(ann.missions.Active().size() == 1);
     Proto::Act::Buy buy;
     buy.type = offer.resource.Index();
     buy.amount = offer.targetCount;
-    sim.ApplyAction(ann, buy, acks);
-    const double money = ann.account.GetMoney();
-    CHECK_FALSE(sim.CompleteMission(ann, 0));
-    CHECK(ann.account.GetMoney() == doctest::Approx(money));
-    CHECK(ann.missions.Active()[0].progress == 0);
+    w.sim.ApplyAction(ann, buy, acks);
+    REQUIRE(ann.ship->GetCargoAmount(offer.resource) >= offer.targetCount);
+    w.sim.ApplyAction(ann, Proto::Act::CompleteMission{ 0 }, acks);
+    CHECK(ann.account.GetMoney() <= start);
+}
 
-    // Mined at a belt, it does.
-    SystemState& st = *sim.SystemOf(ann);
-    auto         field = std::make_unique<AsteroidField>(Vector2{ 20.0f, 0.0f }, 30.0f, "Belt",
-                                                         offer.resource, 100000);
-    field->SetId(990001);
-    st.entities.push_back(std::move(field));
-    ann.ship->ClearCargo();
-    ann.ship->SetPosition(Vector2{ 0.0f, 0.0f });
-    ann.ship->SetMiningOn(true);
-    for (int i = 0; i < 200000 && ann.missions.Active()[0].progress < offer.targetCount; i++)
-        sim.StepPlayerMining(ann, st, 4.0f, 1.0f / 60.0f);
-    REQUIRE(ann.missions.Active()[0].progress >= offer.targetCount);
-    ann.ship->SetMiningOn(false);
-    CHECK(sim.MissionCompletableNow(ann, ann.missions.Active()[0]));
-    const double before = ann.account.GetMoney();
-    REQUIRE(sim.CompleteMission(ann, 0));
-    CHECK(ann.account.GetMoney() == doctest::Approx(before + offer.rewardMoney));
+TEST_CASE("an ore job pays the ore's cost at a nearby market plus the freight quote")
+{
+    TradeWorld     w;
+    ClientSession& ann = w.Pilot("ann", 1.0e6);
+    SetStocks(w, 0.1, 3.0);  // dear here, plenty in every neighbour
+    Mission offer;
+    REQUIRE(MiningOffer(w, ann, offer));
+    const SystemState&       here = *w.sim.SystemById(w.home);
+    const Simulation::OreJob job = w.sim.OreJobFor(here, offer.resource, offer.targetCount);
+    REQUIRE_FALSE(job.from.empty());
+    CHECK(job.from != w.home);  // the station itself is never the source
+    CHECK(job.haul > 0.0);
+    CHECK(job.reward == doctest::Approx(job.source + job.haul).epsilon(0.01).scale(1.0));
+    CHECK(offer.rewardMoney == doctest::Approx(job.reward));
+    // Brought from there, it profits by about the freight.
+    const SystemState& from = *w.sim.SystemById(job.from);
+    const double       cost =
+        from.market.QuoteBuy(offer.resource, offer.targetCount) * (1.0 + Goods::Rules().fee);
+    CHECK(offer.rewardMoney - cost == doctest::Approx(job.haul).epsilon(0.02).scale(1.0));
 }
 
 TEST_CASE("a hidden cache is as absent as one that does not exist")

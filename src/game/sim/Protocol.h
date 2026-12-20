@@ -38,7 +38,7 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    103;  // 103: a mining job's `prog` is the ore mined since it was taken, and a delivery's `res`
+    103;  // 103: a delivery's `res`
           // and `tc` are the parcel it carries in the hold (reserved, as a job's goods are); 102:
           // the safety level (#651): the verb `safety` and a PlayerView's `safety`; 101: the answer
           // to a deal action `list` also carries `dests`, the stations a courier contract may be

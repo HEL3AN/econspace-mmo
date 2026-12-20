@@ -868,11 +868,6 @@ Simulation::PlayerMiningResult Simulation::StepPlayerMining(ClientSession& s, Sy
             if (got <= 0 || !s.ship->AddCargo(field->GetResource(), got))
                 break;
             r.minedUnits += got;
-            // A mining job counts the ore mined since it was taken: ore bought, looted or
-            // carried in does not count towards it.
-            for (Mission& m : s.missions.Active())
-                if (m.type == MissionType::Mining && m.resource == field->GetResource())
-                    m.progress += got;
         }
         break;
     }
@@ -1690,6 +1685,12 @@ std::vector<Mission> Simulation::StationWork(SystemState& st, int stationId)
     {
         StationOffer o;
         o.m = MissionSystem::MakeOffer(giver.id, giver.faction, giver.role, all);
+        // An ore job is only worth posting while the market is short of that ore: the draw is
+        // repeated, a few times, for work the station would actually post.
+        for (int tries = 0; tries < 8 && o.m.type == MissionType::Mining &&
+                            OreJobFor(st, o.m.resource, o.m.targetCount).reward <= 0.0;
+             tries++)
+            o.m = MissionSystem::MakeOffer(giver.id, giver.faction, giver.role, all);
         o.m.offerId = nextOfferId_++;
         if (nextOfferId_ >= Offers::CONTRACT_BASE)
             nextOfferId_ = 1;
@@ -1725,12 +1726,15 @@ void Simulation::GenerateDockOffers(ClientSession& s)
         m.rewardRep *= repMul;
         if (m.type == MissionType::Mining)
         {
-            // Ore is worth what this station's market pays for it, so the job starts there and
-            // the old reward is only its premium: a pilot who hands the ore in is never paid
-            // less than one who sells it (#649). The market moves, so the board is priced
-            // each time it is drawn and a taken job keeps the price it was taken at.
+            // An ore job is "bring it here": posted only while this market is short of the
+            // ore, and paid what the ore costs to source nearby plus the hauling, never more
+            // than buying it here costs. The market moves, so the board is priced each time
+            // it is drawn and a taken job keeps the price it was taken at.
+            const OreJob job = OreJobFor(*st, m.resource, m.targetCount);
+            if (job.reward <= 0.0)
+                continue;
             m.marketValue = st->market.QuoteSell(m.resource, m.targetCount);
-            m.rewardMoney += m.marketValue;
+            m.rewardMoney = job.reward;
         }
         if (m.type == MissionType::Delivery)
             ParcelFor(*st, m);  // what the pilot will carry, shown on the card
@@ -1804,8 +1808,7 @@ bool Simulation::MissionCompletableNow(const ClientSession& s, const Mission& m)
         case MissionType::Bounty:
             return m.giverStationId == s.dockedStationId && m.progress >= m.targetCount;
         case MissionType::Mining:
-            // Ore mined since the job was taken (`progress`), and in the hold to hand over.
-            return m.giverStationId == s.dockedStationId && m.progress >= m.targetCount &&
+            return m.giverStationId == s.dockedStationId &&
                    s.ship->GetCargoAmount(m.resource) >= m.targetCount;
         case MissionType::Delivery:
             return m.destStationId == s.dockedStationId && m.targetCount > 0 &&
@@ -1881,6 +1884,22 @@ bool Simulation::AcceptMission(ClientSession& s, int offerId)
             return false;
         }
     }
+    // An ore job is still wanted: a board drawn when the market was short may be stale. It is
+    // paid the lower of the price it showed and the price now.
+    double freshReward = -1.0;
+    if (want.type == MissionType::Mining)
+    {
+        const SystemState* here = SystemOf(s);
+        const OreJob       job =
+            here != nullptr ? OreJobFor(*here, want.resource, want.targetCount) : OreJob{};
+        if (job.reward <= 0.0)
+        {
+            s.RecordEvent(Ev::Kind::Notice,
+                          "Mission not taken: the station no longer needs that ore brought");
+            return false;
+        }
+        freshReward = job.reward;
+    }
     // A market's contract is taken only once the mission is, and given back if it is not.
     const bool contract = want.type == MissionType::Contract;
     const int  contractId = want.contractId;
@@ -1898,8 +1917,9 @@ bool Simulation::AcceptMission(ClientSession& s, int offerId)
         }
         return false;
     }
-    if (taken.type == MissionType::Mining || taken.type == MissionType::Delivery)
-        s.missions.Active().back().progress = 0;  // what counts is what comes after
+    if (freshReward >= 0.0)
+        s.missions.Active().back().rewardMoney =
+            std::min(s.missions.Active().back().rewardMoney, freshReward);
     if (taken.type == MissionType::Delivery && taken.targetCount > 0)
         s.ship->AddCargo(taken.resource, taken.targetCount);  // the parcel, in the hold
     if (taken.type == MissionType::Survey)
