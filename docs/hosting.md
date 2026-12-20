@@ -116,6 +116,38 @@ The server reads the file again when it changes, so this works while it runs. So
 console's `allow <name>` and `deny <name>` (section 6). The first login with a name on the list
 creates that account and sets its secret; nobody else can take the name after that.
 
+### Invite codes
+
+A name that becomes known can be claimed by someone else before your friend logs in: the first
+login sets the secret. An **invite code** closes that. A line of `allowlist.txt` is `name` or
+`name code`, and the first login under a name with a code must bring it; the account that
+exists afterwards logs in with its secret alone and is never asked again. A line without a code
+works exactly as before.
+
+`allow <name>` makes the code for you and prints it:
+
+```sh
+sudo -u econspace /opt/econspace/econserver admin --world /var/lib/econspace/world allow alice
+# allowed alice, invite code K7M2QX9PTD
+```
+
+- `allow <name> CODE` sets a code of your own (4 to 64 characters, no spaces or `#`), and
+  `allow <name> -` adds the name with no code. A name already on the list keeps its line, and
+  the command prints its code again.
+- `invites` lists the names whose code nobody has used yet.
+- `install-server.sh --allow NAME` makes a code the same way and prints all of them at the end.
+- **Send the code to the person, by a channel only they read** (a direct message, not the
+  Discord channel the server's address is in). They give it once, with the first login:
+
+  ```sh
+  econspace connect 203.0.113.7 50800 alice my-own-secret --invite K7M2QX9PTD
+  ```
+
+  or the `--invite` line in `connect-example.bat`. Codes are not case-sensitive. A wrong code
+  is refused with its reason and slows the next try from that address, like a wrong secret; a
+  code is not encrypted on the wire (the connection is not, yet), so it protects the name
+  until it is claimed, nothing more.
+
 ## 4. Try it in the foreground
 
 ```sh
@@ -202,7 +234,8 @@ network for it.
 | `who` | everyone on the server: in which system, from which address, for how long |
 | `say <text>` | a line to everyone online |
 | `kick <name> [reason]` | off the server now, told why; they can come back (`ban` keeps them out) |
-| `allow <name>` / `deny <name>` | add to / remove from the allowlist |
+| `allow <name> [code \| -]` / `deny <name>` | add to / remove from the allowlist; `allow` makes an invite code and prints it |
+| `invites` | the invite codes nobody has used yet |
 | `ban <name> [reason]` / `unban <name>` | bans.txt; a banned player is removed at once |
 | `mute <name> [minutes]` / `unmute <name>` | chat only |
 | `access` / `reload` | show who may come in / read allowlist.txt and bans.txt again |
@@ -270,7 +303,7 @@ a message that names both versions; they need the new client too.
 
 ## 10. The friend's side (Windows)
 
-1. Ask the owner to add your account name to the allowlist.
+1. Ask the owner to add your account name to the allowlist; they send you an invite code with it.
 2. Download `econspace-<version>-<codename>-windows.zip` and unzip it anywhere (no installer, no admin rights).
    Windows may warn that the program is unrecognised: *More info* -> *Run anyway*.
 3. Edit `connect-example.bat` (right click -> *Edit*): put in the server's address, your
@@ -282,10 +315,11 @@ a message that names both versions; they need the new client too.
    ```
 
 4. Double-click it. The first login creates your account with that secret; use the same one
-   every time after. If you are told the server *is by invitation* and you are *not on its
+   every time after. If the owner sent you an invite code, add `--invite CODE` to that line for
+   the first login only. If you are told the server *is by invitation* and you are *not on its
    list*, the owner has not added your name yet (or it is spelled differently).
 
-The same from a terminal: `econspace.exe connect <address> <port> <name> <secret>`.
+The same from a terminal: `econspace.exe connect <address> <port> <name> <secret> [--invite CODE]`.
 
 ## Hosting on Windows instead
 

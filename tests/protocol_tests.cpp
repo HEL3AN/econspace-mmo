@@ -616,6 +616,16 @@ TEST_CASE("a hello names the account, and a mismatched one is refused")
     Proto::Hello back;
     REQUIRE(Proto::DecodeHello(wire, back));
     CHECK(back.account == "alice");
+    CHECK(back.invite.empty());
+    CHECK(wire.find("invite") == std::string::npos);  // none sent, none on the wire
+
+    // An invite code rides in the hello, and is cut to what a code could be.
+    h.invite = "K7M2QX9P";
+    REQUIRE(Proto::DecodeHello(Proto::EncodeHello(h), back));
+    CHECK(back.invite == "K7M2QX9P");
+    h.invite = std::string(500, 'x');
+    REQUIRE(Proto::DecodeHello(Proto::EncodeHello(h), back));
+    CHECK(back.invite.size() == 64);
 
     // Wrong type and wrong version are both refused rather than read as an empty name:
     // an anonymous session would be one the server cannot save progress for.

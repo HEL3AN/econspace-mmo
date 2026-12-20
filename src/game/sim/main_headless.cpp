@@ -485,6 +485,7 @@ struct HostClient
     // The login in progress (#106). A name has been claimed and a challenge sent; none of
     // it means anything until the proof arrives.
     std::string pendingAccount;
+    std::string invite;         // the code its Hello brought, checked again at the answer
     std::string nonce;          // this connection's, single use
     std::string challengeSalt;  // the salt the client was told to use
     std::string fileStored;     // what the account file holds, for an account that exists
@@ -1965,9 +1966,19 @@ static void AdminCommand(Simulation& sim, Host::AccessList& access, const std::s
         std::getline(in, reason);
         bool ok = false;
         if (name.empty())
-            Log::Printf("Usage: %s <name>%s\n", verb.c_str(), verb == "ban" ? " [reason]" : "");
+            Log::Printf("Usage: %s <name>%s\n", verb.c_str(),
+                        verb == "ban"     ? " [reason]"
+                        : verb == "allow" ? " [code | -]"
+                                          : "");
         else if (verb == "allow")
-            Log::Printf("%s.\n", access.Allow(name, ok).c_str());
+        {
+            // A fresh invite code unless one is given, or `-` for none. No full stop:
+            // the code is what the admin copies.
+            std::istringstream words(reason);
+            std::string        code;
+            words >> code;
+            Log::Printf("%s\n", access.Allow(name, code, ok).c_str());
+        }
         else if (verb == "deny")
             Log::Printf("%s.\n", access.Deny(name, ok).c_str());
         else if (verb == "ban")
@@ -1992,6 +2003,18 @@ static void AdminCommand(Simulation& sim, Host::AccessList& access, const std::s
             Log::Printf("%s.\n", said.c_str());
         else
             Log::Printf("Not renamed: %s.\n", said.c_str());
+    }
+    else if (verb == "invites")
+    {
+        // The codes still waiting for a first login: a name with a code and no account.
+        int waiting = 0;
+        for (const auto& kv : access.Invites())
+            if (Host::NameFreeToRegister(AccountPath(run.accountsDir, kv.first), false))
+            {
+                Log::Printf("  %s  %s\n", kv.first.c_str(), kv.second.c_str());
+                waiting++;
+            }
+        Log::Printf("%d invite(s) waiting for a first login.\n", waiting);
     }
     else if (verb == "access")
         PrintAccess(access);
@@ -2071,7 +2094,8 @@ static void AdminCommand(Simulation& sim, Host::AccessList& access, const std::s
             "event <kind> <system | pilot> [omen seconds [hours]] (one of the world's own events, "
             "its omen first) | "
             "drift <region> (into the archive now) | pause | resume "
-            "(growth) | destroy <name> (their ship is lost) | allow <name> | deny <name> | "
+            "(growth) | destroy <name> (their ship is lost) | allow <name> [code | -] (makes an "
+            "invite code) | invites | deny <name> | "
             "ban <name> [reason] | unban <name> | "
             "rename <system> <name | -> (a system's name, or `-` to clear it) | "
             "access (who may come in) | reload (allowlist.txt, bans.txt and "
@@ -2496,6 +2520,28 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                             hc.conn.reset();
                             break;
                         }
+                        // A name on the list with an invite code is claimed only with it,
+                        // and only the first time: the account that exists answers with its
+                        // secret. Before the challenge, like a name not on the list; a wrong
+                        // code is a failed login, a missing one is not a guess.
+                        if (const Host::AccessList::Invite iv =
+                                access.CheckInvite(h.account, h.invite, hc.isNewAccount);
+                            iv == Host::AccessList::Invite::Missing ||
+                            iv == Host::AccessList::Invite::Wrong)
+                        {
+                            Proto::Bye bye;
+                            bye.reason = Host::AccessList::InviteRefusal(iv);
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            Log::Printf(
+                                "%s: refused from %s -- %s.\n", h.account.c_str(), from.c_str(),
+                                iv == Host::AccessList::Invite::Missing ? "no invite code"
+                                                                        : "wrong invite code");
+                            if (iv == Host::AccessList::Invite::Wrong)
+                                gate.LoginFailed(from, h.account, uptime);
+                            hc.conn.reset();
+                            break;
+                        }
+                        hc.invite = h.invite;
                         if (hc.isNewAccount && !gate.MayRegister(from, uptime))
                         {
                             // Accounts are free; a script that makes them by the thousand is
@@ -2548,14 +2594,21 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                             nameTaken = !Host::NameFreeToRegister(
                                 AccountPath(accountsDir, hc.pendingAccount), heldLive);
                         }
-                        if (nameTaken ||
+                        // The code is held to at the answer too: the list may have changed
+                        // since the hello, and a name that is not free is still not free.
+                        const Host::AccessList::Invite iv =
+                            access.CheckInvite(hc.pendingAccount, hc.invite, hc.isNewAccount);
+                        const bool inviteBad = iv == Host::AccessList::Invite::Missing ||
+                                               iv == Host::AccessList::Invite::Wrong;
+                        if (nameTaken || inviteBad ||
                             !Login::AnswerAccepted(hc.isNewAccount, hc.fileStored, a, hc.nonce))
                         {
                             // One guess per connection: a wrong answer ends it, so guessing
                             // costs a fresh socket every time.
                             Proto::Bye bye;
-                            bye.reason = hc.isNewAccount ? "Could not create that account"
-                                                         : "Wrong secret for that account";
+                            bye.reason = inviteBad         ? Host::AccessList::InviteRefusal(iv)
+                                         : hc.isNewAccount ? "Could not create that account"
+                                                           : "Wrong secret for that account";
                             hc.conn->Send(Proto::EncodeBye(bye));
                             Log::Printf("%s: refused (%s).\n", hc.pendingAccount.c_str(),
                                         hc.isNewAccount ? "bad registration" : "wrong secret");

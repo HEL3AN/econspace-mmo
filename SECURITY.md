@@ -29,7 +29,13 @@ know. In this codebase that means, among others:
   allocate, block or crash on input, or to get past those limits, is a vulnerability.
 - **Who may come in** (#400). A public server lets in only the names in `allowlist.txt` (unless
   it runs `--open`), never those in `bans.txt`, and refuses them before any challenge. A way
-  around either list belongs here. Nonces and salts come from the operating system's
+  around either list belongs here. A line of `allowlist.txt` may carry an invite code:
+  a *new* account under that name must bring it in its Hello, checked in constant time and
+  again when the answer arrives, and a wrong one counts as a failed login against the address
+  and name; an account that exists logs in with its secret alone. A way to claim a name with a
+  code on its line without the code, or to learn a code, is a finding. Codes are
+  not encrypted on the wire any more than the rest of the Hello: they protect a name until it
+  is claimed, not a link. Nonces and salts come from the operating system's
   generator; a predictable one is a finding.
 - **Authority**. The server owns the world. A client that can move faster than the simulation
   allows, act on something it cannot reach, trade without being docked, or change another

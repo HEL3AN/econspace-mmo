@@ -3718,16 +3718,17 @@ int main(int argc, char** argv)
     const bool selftest = argc >= 3 && std::strcmp(argv[1], "selftest") == 0;
     if (!selftest && (argc < 3 || std::strcmp(argv[1], "connect") != 0))
     {
-        std::fprintf(stderr,
-                     "econagent — EconSpace as an MCP server.\n"
-                     "  %s connect <host> <port> <name> <secret> [--start ID|random]\n"
-                     "                                             serve MCP on stdio\n"
-                     "  %s selftest <host> <port> <name> <secret>  scripted run\n"
-                     "  %s describe                                 the tools, resources and "
-                     "prompts, as JSON\n"
-                     "\n"
-                     "Start a server first:  econserver host 50800\n",
-                     argv[0], argv[0], argv[0]);
+        std::fprintf(
+            stderr,
+            "econagent — EconSpace as an MCP server.\n"
+            "  %s connect <host> <port> <name> <secret> [--start ID|random] [--invite CODE]\n"
+            "                                             serve MCP on stdio\n"
+            "  %s selftest <host> <port> <name> <secret>  scripted run\n"
+            "  %s describe                                 the tools, resources and "
+            "prompts, as JSON\n"
+            "\n"
+            "Start a server first:  econserver host 50800\n",
+            argv[0], argv[0], argv[0]);
         return 2;
     }
 
@@ -3748,9 +3749,14 @@ int main(int argc, char** argv)
     // --start ID|random: a new pilot begins there without a choose_start call (#342 S2) --
     // for a script that holds a session open and says nothing.
     std::string startAt;
+    std::string invite;  // --invite CODE: the first login on a server with a list
     for (int i = 6; i + 1 < argc; i++)
+    {
         if (std::strcmp(argv[i], "--start") == 0)
             startAt = argv[i + 1];
+        else if (std::strcmp(argv[i], "--invite") == 0)
+            invite = argv[i + 1];
+    }
 
     const std::string dataDir = DataDir::Path();
     if (!Factions::Load(dataDir + "factions.json"))
@@ -3772,7 +3778,7 @@ int main(int argc, char** argv)
         StartSelftestWatchdog();
         g_phase = "connecting and logging in";
     }
-    if (!g_session.Connect(host, port, account, secret))
+    if (!g_session.Connect(host, port, account, secret, invite))
     {
         std::fprintf(stderr, "econagent: could not connect to %s:%u\n", host.c_str(), port);
         return 1;

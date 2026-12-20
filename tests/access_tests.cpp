@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -96,7 +97,136 @@ TEST_CASE("allow and deny edit the file line by line and keep the owner's commen
     access.Deny("alice", ok);
     CHECK_FALSE(ok);  // not there any more
 
-    CHECK(ReadText(folder + "allowlist.txt") == "# friends only\ncarol\n");
+    // `allow` writes the name with a fresh invite code, beside the owner's comment.
+    const std::string file = ReadText(folder + "allowlist.txt");
+    CHECK(file.rfind("# friends only\ncarol ", 0) == 0);
+    CHECK(file.size() == std::string("# friends only\ncarol ").size() + 10 + 1);
+}
+
+TEST_CASE("a line is a name, or a name and its invite code, and old files read as before")
+{
+    TempDir           dir;
+    const std::string folder = dir.MakeDir("world") + "/";
+    WriteText(
+        folder + "allowlist.txt",
+        "# friends\nalice\nbob K7M2-QX9P # from work\r\ncarol -\ndave  \tCODE1234   and a note\n");
+    Host::AccessList access;
+    access.Open(folder, true);
+    CHECK(access.Problems().empty());
+    CHECK(access.Allowed().size() == 4);
+    // Only the lines with a code have one; `-` and a bare name have none.
+    REQUIRE(access.Invites().size() == 2);
+    CHECK(access.Invites().at("bob") == "K7M2-QX9P");
+    CHECK(access.Invites().at("dave") == "CODE1234");
+    // Everyone listed is let in at the door either way: the code is asked for at the Hello.
+    for (const char* n : { "alice", "bob", "carol", "dave" })
+        CHECK(access.Refusal(n).empty());
+}
+
+TEST_CASE("a new account under a name with a code must bring it; others are never asked")
+{
+    using Host::AccessList;
+    TempDir           dir;
+    const std::string folder = dir.MakeDir("world") + "/";
+    WriteText(folder + "allowlist.txt", "alice\nbob K7M2QX9P\n");
+    AccessList access;
+    access.Open(folder, true);
+
+    // No code on the line: nothing to bring, whatever is sent.
+    CHECK(access.CheckInvite("alice", "", true) == AccessList::Invite::NotNeeded);
+    CHECK(access.CheckInvite("alice", "whatever", true) == AccessList::Invite::NotNeeded);
+
+    CHECK(access.CheckInvite("bob", "", true) == AccessList::Invite::Missing);
+    CHECK(access.CheckInvite("bob", "K7M2QX9Q", true) == AccessList::Invite::Wrong);
+    CHECK(access.CheckInvite("bob", "K7M2QX9", true) == AccessList::Invite::Wrong);  // a prefix
+    CHECK(access.CheckInvite("bob", "K7M2QX9PP", true) == AccessList::Invite::Wrong);
+    CHECK(access.CheckInvite("bob", "K7M2QX9P", true) == AccessList::Invite::Ok);
+    CHECK(access.CheckInvite("bob", "k7m2qx9p", true) == AccessList::Invite::Ok);  // typed small
+
+    // An account that exists logs in with its secret and is not asked, right code or none.
+    CHECK(access.CheckInvite("bob", "", false) == AccessList::Invite::NotNeeded);
+    CHECK(access.CheckInvite("bob", "wrong", false) == AccessList::Invite::NotNeeded);
+
+    // What the Bye says names which of the two it is.
+    CHECK(AccessList::InviteRefusal(AccessList::Invite::Missing) ==
+          "This name needs an invite code: ask the server's admin");
+    CHECK(AccessList::InviteRefusal(AccessList::Invite::Wrong) ==
+          "That invite code is not right for this name");
+    CHECK(AccessList::InviteRefusal(AccessList::Invite::Ok).empty());
+
+    // A server whose list is not checked (registration open) ignores the codes in the file.
+    AccessList open;
+    open.Open(folder, false);
+    CHECK(open.CheckInvite("bob", "", true) == AccessList::Invite::NotNeeded);
+}
+
+TEST_CASE("allow makes, keeps and says invite codes, and invites lists those unused")
+{
+    TempDir           dir;
+    const std::string folder = dir.MakeDir("world") + "/";
+    Host::AccessList  access;
+    access.Open(folder, true);
+    bool ok = false;
+
+    // A fresh code: ten characters from an alphabet without look-alikes.
+    const std::string said = access.Allow("Erin", ok);
+    CHECK(ok);
+    REQUIRE(access.Invites().count("erin") == 1);
+    const std::string code = access.Invites().at("erin");
+    CHECK(code.size() == 10);
+    CHECK(code.find_first_of("0O1lIo") == std::string::npos);
+    for (const char c : code)
+        CHECK(std::string("ABCDEFGHJKLMNPQRSTUVWXYZ23456789").find(c) != std::string::npos);
+    CHECK(said == "allowed erin, invite code " + code);
+
+    // Two made codes differ (ten characters of a good generator: not a coincidence to hope for).
+    access.Allow("frank", ok);
+    CHECK(access.Invites().at("frank") != code);
+
+    // Allowing again keeps the line and says the code it has.
+    const std::string again = access.Allow("erin", ok);
+    CHECK_FALSE(ok);
+    CHECK(again.find("already on the allowlist") != std::string::npos);
+    CHECK(again.find(code) != std::string::npos);
+    CHECK(access.Invites().at("erin") == code);
+
+    // A given code, and none.
+    CHECK(access.Allow("gina", "FRIEND2026", ok) == "allowed gina, invite code FRIEND2026");
+    CHECK(ok);
+    CHECK(access.Invites().at("gina") == "FRIEND2026");
+    CHECK(access.Allow("hank", "-", ok) == "allowed hank, no invite code");
+    CHECK(ok);
+    CHECK(access.Invites().count("hank") == 0);
+    CHECK(access.Refusal("hank").empty());
+    CHECK(access.Allow("hank", ok).find("no invite code") != std::string::npos);  // kept as it is
+    // A code that would not read back is refused and nothing is written.
+    for (const char* bad : { "abc", "has#hash" })
+    {
+        access.Allow("ivan", bad, ok);
+        CHECK_FALSE(ok);
+        CHECK_FALSE(access.Refusal("ivan").empty());
+    }
+
+    // invites: the codes in the file, which the console then filters by who has an account.
+    CHECK(access.Invites().size() == 3);  // erin, frank, gina
+
+    // The file is whole (written beside and renamed over), the line is what was said, and the
+    // server's own re-read sees an edit by hand.
+    CHECK_FALSE(access.ReloadIfChanged());
+    const std::string file = ReadText(folder + "allowlist.txt");
+    CHECK(file.find("erin " + code + "\n") != std::string::npos);
+    CHECK(file.find("hank\n") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(folder + "allowlist.txt.tmp"));
+    WriteText(folder + "allowlist.txt", "erin NEWCODE99\n");
+    CHECK(access.ReloadIfChanged());
+    CHECK(access.Invites().at("erin") == "NEWCODE99");
+    CHECK(access.Invites().size() == 1);
+    CHECK(access.CheckInvite("erin", code, true) == Host::AccessList::Invite::Wrong);
+
+    // deny removes the line with its code.
+    access.Deny("erin", ok);
+    CHECK(ok);
+    CHECK(access.Invites().empty());
 }
 
 TEST_CASE("a ban refuses with its reason, listed or not, and unban lifts it (#400)")

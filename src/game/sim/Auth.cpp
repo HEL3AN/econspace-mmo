@@ -84,10 +84,11 @@ std::string Proof(const std::string& nonce, const std::string& stored)
 }
 
 bool ClientHandshake(ITransport& conn, const std::string& account, const std::string& secret,
-                     double timeoutSeconds, std::string& error)
+                     double timeoutSeconds, std::string& error, const std::string& invite)
 {
     Proto::Hello hello;
     hello.account = account;
+    hello.invite = invite;
     // What the server checks before it challenges (#400): a client of another build, or one
     // reading other data, is told so instead of playing a game the server is not running.
     hello.build = Version::NUMBER;

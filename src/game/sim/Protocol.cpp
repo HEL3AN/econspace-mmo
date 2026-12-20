@@ -456,6 +456,8 @@ std::string EncodeHello(const Hello& h)
     j["acct"] = h.account;
     j["build"] = h.build;
     j["data"] = h.data;
+    if (!h.invite.empty())
+        j["invite"] = h.invite;
     return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
@@ -466,6 +468,9 @@ bool DecodeHello(const std::string& s, Hello& out)
         return false;
     out.account = TextOf(j, "acct");
     out.build = TextOf(j, "build");
+    out.invite = TextOf(j, "invite");
+    if (out.invite.size() > 64)
+        out.invite.resize(64);  // a code is never longer: no reason to carry what is not one
     out.data.clear();
     // Strings only: anything else in a file's place reads as missing, and so as a mismatch.
     if (const auto d = j.find("data"); d != j.end() && d->is_object())
