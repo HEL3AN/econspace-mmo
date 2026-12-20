@@ -119,6 +119,8 @@ changed since 0.1: a 0.1 client cannot join, and 0.2 starts on a fresh world.
 - **The client reports how it runs.** Every five minutes, while flying, it times 600 frames and sends the server it plays on its graphics card and driver names, the window size, the built-object look, whether the screen treatment is on, the theme, and the median, 95th and 99th percentile of each phase's CPU and GPU time. The server writes one `perf:` line to its log with the pilot's name; nothing else about the machine is sent and nothing is stored. It is **on by default for the playtest**; **Settings > Share performance data with the server** turns it off. `econagent` sends nothing (#363).
 
 ### CI, tooling and docs
+- CI runs each test file as its own process, side by side on every core: a full run takes about 45 minutes instead of an hour and a half, and every test file must load what it reads (#673, #656).
+- `install-server.sh` in the Linux package installs or updates a server as a service in one step, with optional memory and CPU limits; the hosting guide no longer locks out SSH on a port other than 22 (#674).
 - CI: two clients no longer share one output pipe (#451).
 - `.gitignore` covers per-machine settings and the rest of a world folder (#470).
 - The design for knowledge, territory and law (#439); the top-level documents and design notes brought up to date with `main` (#469, #471); README screenshots from the 0.1 build (#424).
