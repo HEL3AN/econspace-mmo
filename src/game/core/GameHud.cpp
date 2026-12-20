@@ -566,8 +566,11 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
             case 0:
             {
                 // Another pilot under their corporation's ticker (#347).
-                const std::string name =
+                std::string name =
                     row.entity->kind == Proto::EntityKind::PlayerShip ? Tagged(row.name) : row.name;
+                // The system's own name is in the header: cut it from the front (#663).
+                if (const WorldLoader::SystemInfo* here = CurrentSystemInfo(); here != nullptr)
+                    name = Overview::ShortName(name, here->name);
                 // The convoy an escort job has this pilot fly with (#430), in the accent: it
                 // is what the pilot is here for, and the list is where that is said (#117).
                 const bool convoy =

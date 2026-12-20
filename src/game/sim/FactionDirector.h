@@ -73,7 +73,7 @@ public:
 
     // Writes an entry at `time`, numbering it, and drops the oldest past KEEP.
     void Record(double time, const std::string& kind, std::optional<FactionId> faction,
-                const std::string& system, const std::string& text);
+                const std::string& system, const std::string& text, bool told = false);
     const std::vector<ChronicleEntry>& Entries() const { return entries_; }
     long long                          Seq() const { return seq_; }
     // For a load: entries as they were saved, and the sequence they had reached.

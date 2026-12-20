@@ -31,7 +31,7 @@ void PlanBook::Clear()
 }
 
 void Chronicle::Record(double time, const std::string& kind, std::optional<FactionId> faction,
-                       const std::string& system, const std::string& text)
+                       const std::string& system, const std::string& text, bool told)
 {
     ChronicleEntry e;
     e.seq = ++seq_;
@@ -40,6 +40,7 @@ void Chronicle::Record(double time, const std::string& kind, std::optional<Facti
     e.faction = faction;
     e.system = system;
     e.text = text;
+    e.told = told;
     entries_.push_back(std::move(e));
     if (entries_.size() > KEEP)
         entries_.erase(entries_.begin(), entries_.begin() + (long)(entries_.size() - KEEP));

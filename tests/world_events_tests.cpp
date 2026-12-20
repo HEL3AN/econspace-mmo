@@ -734,3 +734,66 @@ TEST_CASE("a pilot who is there when a comet comes has it in the journal, said a
                                    sim.SystemName(system)) != std::string::npos;
     CHECK(told);
 }
+
+TEST_CASE("a pilot who comes in later is given the news the feed said, with how long ago (#663)")
+{
+    LoadData();
+    Simulation sim;
+    MakeWorld(sim, 13);
+    Run(sim, 4.0);
+    sim.TakeNews();
+    // A comet in a system on the public charts is announced; find one, the way the feed does.
+    std::string said;
+    for (const auto& kv : sim.Systems())
+    {
+        Simulation::FieldBirth b;
+        std::string            why;
+        bool                   star = false;
+        for (const auto& e : kv.second.entities)
+            star = star || e->GetKind() == EntityKind::Star;
+        if (!star || !sim.BirthFieldNow("comet", kv.first, b, why, 0.0))
+            continue;
+        const std::vector<std::string> news = sim.TakeNews();
+        if (!news.empty())
+        {
+            said = news.back();
+            break;
+        }
+    }
+    REQUIRE_FALSE(said.empty());
+
+    // Told, so it is replayed; only told lines are (a survey is in the chronicle, not the feed).
+    std::vector<Simulation::PastNews> past = sim.RecentNews();
+    REQUIRE_FALSE(past.empty());
+    CHECK(past.back().text == said);
+    for (const Simulation::PastNews& n : past)
+    {
+        bool told = false;
+        for (const ChronicleEntry& e : sim.Chronicle())
+            told = told || (e.told && e.text == n.text);
+        CHECK(told);
+    }
+    CHECK((int)past.size() <= WorldRules::NewsRules().replayMax);
+
+    // Hours later it says so; past the window it is gone.
+    Run(sim, 5.0 * 3600.0);
+    past = sim.RecentNews();
+    bool found = false;
+    for (const Simulation::PastNews& n : past)
+        if (n.text == said)
+        {
+            found = true;
+            CHECK(n.ago >= 5.0 * 3600.0);
+        }
+    CHECK(found);
+    WorldRules::News tight = WorldRules::NewsRules();
+    tight.replayHours = 1.0;
+    WorldRules::SetNewsRules(tight);
+    for (const Simulation::PastNews& n : sim.RecentNews())
+        CHECK(n.text != said);
+    tight.replayHours = 24.0;
+    tight.replayMax = 1;
+    WorldRules::SetNewsRules(tight);
+    CHECK(sim.RecentNews().size() <= 1);
+    WorldRules::SetNewsRules(WorldRules::News());
+}

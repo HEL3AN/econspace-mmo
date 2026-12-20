@@ -144,6 +144,17 @@ std::string Sanitize(std::string_view raw, size_t maxChars)
     return out;
 }
 
+std::string AgeText(long long seconds)
+{
+    if (seconds < 60)
+        return "just now";
+    if (seconds < 3600)
+        return std::to_string(seconds / 60) + " min ago";
+    if (seconds < 86400)
+        return std::to_string(seconds / 3600) + " h ago";
+    return std::to_string(seconds / 86400) + " d ago";
+}
+
 size_t CountChars(std::string_view utf8)
 {
     size_t n = 0;
@@ -351,6 +362,7 @@ std::vector<Presence> Hub::Track(const std::vector<Pilot>& online, double now)
             pr.members.pilots.push_back(entry.substr(0, gap));
             pr.members.corps.push_back(entry.substr(gap + 1));
         }
+        pr.joined = was == where_.end();
         if (arrived)
             pr.history = History(p.system, now);
         out.push_back(std::move(pr));

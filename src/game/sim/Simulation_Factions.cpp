@@ -279,9 +279,9 @@ Intel Simulation::Observe(const SystemState& st) const
 }
 
 void Simulation::Record(const std::string& kind, std::optional<FactionId> faction,
-                        const std::string& system, const std::string& text)
+                        const std::string& system, const std::string& text, bool told)
 {
-    director_.History().Record(time_, kind, faction, system, text);
+    director_.History().Record(time_, kind, faction, system, text, told);
 }
 
 // What every faction knows when the world begins (#295): the systems it holds and the ones

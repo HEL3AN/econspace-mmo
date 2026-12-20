@@ -1417,7 +1417,8 @@ nlohmann::json Simulation::WorldJson() const
                             { "kind", e.kind },
                             { "faction", e.faction ? Factions::Id(*e.faction) : std::string() },
                             { "system", e.system },
-                            { "text", e.text } });
+                            { "text", e.text },
+                            { "told", e.told } });
     j["chronicle"] = std::move(history);
     j["chronicleSeq"] = director_.History().Seq();
 
@@ -1842,6 +1843,7 @@ Save::Result Simulation::LoadWorld(const std::string& path)
                 e.faction = f;
             e.system = ej.value("system", std::string());
             e.text = ej.value("text", std::string());
+            e.told = ej.value("told", false);
             history.push_back(std::move(e));
         }
     director_.History().Restore(std::move(history), j.value("chronicleSeq", 0LL));

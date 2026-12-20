@@ -18,6 +18,10 @@
 namespace Chat
 {
 
+// How long ago a replayed line was said, for a reader to place it: "just now", "12 min ago",
+// "3 h ago", "2 d ago". The one wording the window and econagent share (#663).
+std::string AgeText(long long seconds);
+
 // The longest line, in characters (code points) after cleaning. A client caps what it lets
 // be typed at the same number; the server cuts anything longer.
 inline constexpr size_t MAX_CHARS = 200;
@@ -81,6 +85,7 @@ struct Presence
     int                          to = 0;
     Proto::ChatMembers           members;
     std::vector<Proto::ChatLine> history;  // empty unless it has just arrived
+    bool joined = false;  // first time this pilot is heard of: it just came in (#663)
 };
 
 class Hub

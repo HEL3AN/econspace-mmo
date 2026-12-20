@@ -7,6 +7,8 @@
 
 #include "sim/Simulation.h"
 
+#include <algorithm>
+
 #include "core/World.h"
 #include "entities/Ship.h"
 
@@ -51,6 +53,23 @@ std::vector<std::string> Simulation::TakeNews()
     return out;
 }
 
+std::vector<Simulation::PastNews> Simulation::RecentNews() const
+{
+    const WorldRules::News& rules = WorldRules::NewsRules();
+    std::vector<PastNews>   out;
+    const auto&             all = director_.History().Entries();
+    for (auto it = all.rbegin(); it != all.rend() && (int)out.size() < rules.replayMax; ++it)
+    {
+        const double ago = std::max(0.0, time_ - it->time);
+        if (ago > rules.replayHours * 3600.0)
+            break;  // entries are in time order: everything further back is older still
+        if (it->told)
+            out.push_back({ it->text, ago });
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
 void Simulation::Announce(const std::string& kind, std::optional<FactionId> faction,
                           const std::string& system, const std::string& text)
 {
@@ -62,5 +81,5 @@ void Simulation::Announce(const std::string& kind, std::optional<FactionId> fact
     if (newsOut_.size() > 32)
         newsOut_.erase(newsOut_.begin());
     // ...and the history keeps it, with a time and a number (#295).
-    Record(kind, faction, system, text);
+    Record(kind, faction, system, text, true);
 }

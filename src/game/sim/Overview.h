@@ -82,4 +82,10 @@ const char* KindWord(const Proto::EntitySnapshot& e);
 // what it is.
 std::string LabelOf(const Proto::EntitySnapshot& e);
 
+// A name as the overview's column shows it (#663): the current system's name is in the header,
+// so "Morara Minor Exchange" reads "Exchange" there. Only a whole leading word run is cut ("Ara"
+// does not cut "Arakan Station"), and a name that is the system's own, or would be left empty,
+// stays full. Every other place -- the card, chat, econagent -- keeps the full name.
+std::string ShortName(const std::string& name, const std::string& system);
+
 }  // namespace Overview

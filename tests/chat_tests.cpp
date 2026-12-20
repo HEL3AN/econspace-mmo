@@ -96,6 +96,22 @@ TEST_CASE("the world's news reaches everyone online on its own channel (#647)")
     CHECK(out[0].line.channel == std::string(Chat::NEWS));
 }
 
+TEST_CASE("a replayed line says how long ago it was, and a pilot is joined once (#663)")
+{
+    CHECK(Chat::AgeText(5) == "just now");
+    CHECK(Chat::AgeText(12 * 60) == "12 min ago");
+    CHECK(Chat::AgeText(20 * 3600) == "20 h ago");
+    CHECK(Chat::AgeText(3 * 86400) == "3 d ago");
+
+    Chat::Hub                   hub;
+    std::vector<Chat::Presence> p = hub.Track({ ANNA }, 1.0);
+    REQUIRE(p.size() == 1);
+    CHECK(p[0].joined);
+    p = hub.Track({ ANNA, BORIS }, 2.0);
+    for (const Chat::Presence& pr : p)
+        CHECK(pr.joined == (pr.to == BORIS.id));
+}
+
 TEST_CASE("a pilot who talks too fast is told to wait, and may talk again later (#347)")
 {
     Chat::Limits limits;

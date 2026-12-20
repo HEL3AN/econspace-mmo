@@ -276,6 +276,16 @@ struct Fields
 // is seen by everybody, a smaller one is a signature (#346); a system with a market is
 // `marketWeight` more likely to be the place and one a gate from a market `nearWeight` more. The
 // defaults are inert -- no chance -- so a world with no events in its data has none.
+// What a pilot is told of the world's news on coming in (#663): the lines the feed said
+// in the last `replayHours` of world time, at most `replayMax` of them, newest kept. A day
+// is what an EVE pilot expects to read back after a night away; the cap keeps a busy world
+// from filling the window.
+struct News
+{
+    double replayHours = 24.0;
+    int    replayMax = 20;
+};
+
 struct Events
 {
     double epochHours = 1.0;
@@ -668,6 +678,7 @@ const Scan&        ScanRules();
 const Ore&         OreRules();
 const Fields&      FieldRules();
 const Events&      EventRules();
+const News&        NewsRules();
 const Law&         LawRules();
 const Influence&   InfluenceRules();
 const Licences&    LicenceRules();
@@ -694,6 +705,7 @@ void SetScanRules(const Scan& s);
 void SetOreRules(const Ore& o);
 void SetFieldRules(const Fields& f);
 void SetEventRules(const Events& e);
+void SetNewsRules(const News& n);
 void SetLawRules(const Law& l);
 void SetInfluenceRules(const Influence& i);
 void SetLicenceRules(const Licences& l);

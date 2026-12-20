@@ -105,6 +105,15 @@ std::string LabelOf(const Proto::EntitySnapshot& e)
     return KindWord(e);
 }
 
+std::string ShortName(const std::string& name, const std::string& system)
+{
+    if (system.empty() || name.size() <= system.size() + 1 ||
+        name.compare(0, system.size() + 1, system + " ") != 0)
+        return name;
+    const size_t rest = name.find_first_not_of(' ', system.size() + 1);
+    return rest == std::string::npos ? name : name.substr(rest);
+}
+
 std::vector<Row> Build(const std::vector<Proto::EntitySnapshot>& entities, Vector2 from,
                        Filter filter, Sort sort, const IsHostile& hostile)
 {

@@ -350,6 +350,7 @@ struct ChronicleEntry
     std::optional<FactionId> faction;     // or nobody in particular
     std::string              system;      // id, or empty
     std::string              text;
+    bool told = false;  // the news feed said it too, so chat may replay it (#663)
 };
 
 namespace Intelligence
