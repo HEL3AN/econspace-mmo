@@ -169,6 +169,8 @@ Corps::Outcome Simulation::TransferStructure(const std::string& account, const s
     const std::string name = t->GetName();
     if (Abandoned(from))
         return Refuse(name + " is abandoned: take it, from a ship beside it");
+    if (StructureListed(st->id, id))
+        return Refuse(name + " is listed in a contract: take that back first");
     // A pilot hands over their own; a corporation's, its CEO or a director.
     if (!corps_.Commands(account, from))
     {

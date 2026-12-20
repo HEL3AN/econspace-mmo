@@ -1121,6 +1121,34 @@ std::string DescribeAssets(const std::vector<Proto::AssetView>& assets)
     return out;
 }
 
+std::string DescribeOffer(const Proto::OfferView& o, const char* indent)
+{
+    // A ship is named as the hangar names it ("Hauler", "Hauler #2"); a structure by its number.
+    std::string out = std::string(indent) + (o.kind == "ship" ? "SHIP " : "STRUCTURE ") + o.title +
+                      (o.kind == "ship" ? "  [ship: \"" + o.title + "\"]"
+                       : o.ref.empty()  ? std::string()
+                                        : "  [structure " + o.ref + "]") +
+                      "\n";
+    for (const std::string& l : o.lines)
+        out += std::string(indent) + "    " + l + "\n";
+    if (!o.problem.empty())
+        out += std::string(indent) + "    CANNOT BE TRADED NOW: " + o.problem + "\n";
+    return out;
+}
+
+std::string DescribeOffers(const std::vector<Proto::OfferView>& offers)
+{
+    if (offers.empty())
+        return "Nothing of yours can go in a deal here: a ship must be parked at this station "
+               "(not the one you fly, not the starter), a structure must stand in this system.\n";
+    std::string out =
+        "YOU MAY OFFER HERE (ships by name with give_ship / ship, structures by number "
+        "with give_structure / structure)\n";
+    for (const Proto::OfferView& o : offers)
+        out += DescribeOffer(o, "  ");
+    return out;
+}
+
 std::string DescribeTrade(const Proto::TradeView& t)
 {
     std::string out;
@@ -1142,9 +1170,14 @@ std::string DescribeTrade(const Proto::TradeView& t)
             add(Fmt("%lld cr", v.credits));
         for (const Exchange::ChartLine& c : v.charts)
             add("a chart: " + c.text);
+        for (const Proto::OfferView& o : v.assets)
+            add(std::string(o.kind == "ship" ? "the ship " : "the structure ") + o.title);
         line += items.empty() ? "nothing" : items;
         line += v.confirmed ? "  [CONFIRMED]" : "  [not confirmed]";
-        return line + "\n";
+        line += "\n";
+        for (const Proto::OfferView& o : v.assets)
+            line += DescribeOffer(o, "         ");
+        return line;
     };
     out += Fmt("TRADE  with %s, revision %d (a confirm must carry it; any change moves it); fee "
                "%.0f cr each\n",
@@ -1214,10 +1247,13 @@ std::string DescribeBoard(const std::vector<Proto::DealView>& board, double now)
             out += "\n";
             continue;
         }
+        std::string gives = bundle(d.give, d.giveCredits, d.giveCharts);
+        for (const Proto::OfferView& o : d.giveAssets)
+            gives = (gives == "nothing" ? std::string() : gives + ", ") +
+                    (o.kind == "ship" ? "the ship " : "the structure ") + o.title;
         out += Fmt("#%d  %s%s at %s%s: gives %s, for %s; ", d.id, d.issuer.c_str(),
                    d.to.empty() ? "" : (" -> " + d.to).c_str(), d.place.c_str(),
-                   d.here ? " (here)" : "", bundle(d.give, d.giveCredits, d.giveCharts).c_str(),
-                   bundle(d.ask, d.askCredits, {}).c_str());
+                   d.here ? " (here)" : "", gives.c_str(), bundle(d.ask, d.askCredits, {}).c_str());
         out += Fmt("%.1f days left; market fee to take it %.0f cr", (d.deadline - now) / 86400.0,
                    d.fee);
         if (d.mine)
@@ -1229,6 +1265,8 @@ std::string DescribeBoard(const std::vector<Proto::DealView>& board, double now)
         if (!d.note.empty())
             out += "  WARNING: " + d.note;
         out += "\n";
+        for (const Proto::OfferView& o : d.giveAssets)
+            out += DescribeOffer(o, "      ");
     }
     return out;
 }

@@ -235,6 +235,12 @@ A few that are worth knowing before reading the reference:
   carried: `accept` puts the collateral up and the goods in your hold, `deliver` hands them in
   docked at the destination, and `service` sends an untaken one of yours by the NPC freight
   service instead. `deals` shows the covered share of the goods' value and the service's quote.
+  A parked ship (`ship` / `give_ship`, named as `hangar` lists it) and a structure of yours in
+  the system (`structure` / `give_structure`, by number) go in a bundle too: the ship with its
+  fit and hold, never its insurance; the structure with its licence and debts, if the holder of
+  the system licenses the new owner. `deal_act list` and `deals` describe each in full and say
+  `CANNOT BE TRADED NOW` and why -- a besieged, attacked or unfinished structure, a refused
+  licence -- before anyone confirms or takes (#473).
 - `pay_bounty` pays the station owner's bounty unless you name another faction.
 - The station verbs are not orders: they need you docked, they say why when they cannot
   happen, and they report what the server actually did -- the money paid, the job taken.

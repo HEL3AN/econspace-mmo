@@ -1,7 +1,8 @@
 # Player-to-player exchange
 
-Status: **the owner accepted all six recommendations (comment on #473). Slices 1-3 are built**
-(direct trade; exchange contracts; corporation issuing and receiving); slices 4-9 are not. Calls
+Status: **the owner accepted all six recommendations (comment on #473). Slices 1-5 are built**
+(direct trade; exchange contracts; corporation issuing and receiving; courier contracts; ships and
+structures in bundles); slices 6-9 are not. Calls
 made where the issue is silent are marked *(call)*. Calls made while building slices 1-3:
 a direct trade needs the same dock and pays the market's fee on the dearer side's value, split;
 a contract's fee at taking is paid by the taker and a flat posting fee by the poster
@@ -418,6 +419,39 @@ holds work.
 5. **Ships and structures in bundles.** Needs #472 slice 8 and #468 (both built). Listing
    rules, insurance not transferring, a structure's debts shown, refusals under siege. *Agent:
    covered by `deal_act`.*
+   *Built (#473 slice 5, `Simulation_Assets.cpp`).* A bundle carries `ships` (a parked ship's id,
+   #356) and `structures` (an id in the deal's system), in a direct trade (both sides) and an
+   exchange contract (the giving side). The server describes each to the one reading it
+   (`Proto::OfferView`: a title, the lines a buyer needs, and a `problem` that says what would stop
+   the deal as it stands), so a refusal the buyer would meet is shown *before* they accept; the
+   Trade window and the Contracts window draw those blocks, and `deal_act list` (and `deals`) list
+   what a pilot may put in. Calls made:
+   - **A ship** must be parked at the dock the deal is at: not the one flown, not the starter
+     (free for every pilot, so nobody trades it), not one parked elsewhere. Its fit (design), hold
+     and place go with it; its insurance lapses and the buyer is told it comes uninsured. A buyer
+     gets it under the first key of its hull free in their account (`NextKey`). In a contract the
+     ship is *taken out of the poster's account at posting* and held in the contract (saved with
+     it); if it ends untaken it goes back, to an offline poster through the book of owners, given
+     at the next login with a journal line.
+   - **A structure** is not moved or escrowed: the contract holds its stable key, and it is locked
+     against dismantling and handing over while listed (and a trade re-checks at confirm). Sale is
+     `HandOver`, #468's rule exactly: licence, storage and rules of engagement go with it; the
+     buyer's licence is asked of the holder *again* (a sale is not a way past a refusal) and the
+     listing says so before they take it. It is refused while still being built, under siege
+     (a `Siege` plan against it, evictions included) or under attack (an attack episode under way);
+     a faction's is never for sale. The description gives system, tier, hull and mending, storage,
+     the licence line (own licence stands / paid for N h then rent / **rent unpaid, about X owed**
+     / stands without one and is asked from the sale) and a "Holds:" line: who holds the system,
+     what the structure weighs of its owner's influence, and whether the sale moves the lead here
+     from one party to another. A sale may change who holds a system by influence -- allowed (owner
+     decision 6, A) -- and the buyer and seller are told so. A listed structure that is destroyed,
+     or left without the poster (a corporation disbanded), ends the contract.
+   - **Who may give what:** a pilot gives their own structure (a corporation's is given by a
+     contract posted *for the corporation* by its CEO or a director); a ship is a pilot's, so a
+     corporation neither posts nor takes one (taking says so). Contracts *ask* only goods and
+     credits (as with charts); a courier contract carries goods only. Value for the market's fee
+     counts a ship at its fitted worth at the station's market and a structure at its blueprint's
+     cost at mid prices.
 6. **Player orders** in the market window, partial fills and crossing, with the "NPC market
    never takes them" rule and a macrobench to show the economy is untouched. *Agent: `orders`,
    `order_act`.*

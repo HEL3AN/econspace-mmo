@@ -664,6 +664,14 @@ int ShipKeyArg(const Rpc::Json& args, int hull)
     return first >= 0 ? first : hull;
 }
 
+// A ship named as hangar lists it ("Hauler", "Hauler #2") as the id a deal carries (#473 slice 5):
+// the first of the hull that is parked here, as switch_ship takes it, or the numbered one.
+std::string DealShipId(const std::string& name)
+{
+    const Rpc::Json j{ { "ship", name } };
+    return ShipIdOf(ShipKeyArg(j, ShipArg(j)));
+}
+
 bool OwnsKey(int key)
 {
     for (int o : g_session.Snapshot().player.ownedShips)
@@ -2342,15 +2350,36 @@ std::vector<Tool> BuildTools()
           "courier's hold (ship lost, jettisoned, put away), the collateral and the reward are "
           "the issuer's. The deals tool shows the NPC freight service's quote for the route, the "
           "ceiling of a courier's worth; 'service' with id (an untaken one of yours) sends the "
-          "goods by that service instead and returns the reward. as_corp works as for exchanges.",
+          "goods by that service instead and returns the reward. as_corp works as for exchanges. "
+          "SHIPS AND STRUCTURES (#473): 'put' with ship (a parked ship's name, as hangar lists it: "
+          "not the one you fly, not the starter) or structure (the number of one of yours in this "
+          "system) puts it in a trade; 'post' with give_ship or give_structure holds it in a "
+          "contract (a ship leaves your account and is held; a structure stays where it stands, "
+          "locked against dismantling and handing over). A ship goes with its fit and its hold; "
+          "its insurance does not. A structure goes with its licence and what is owed on it, its "
+          "storage and its rules of engagement, but the new owner must be licensed by the "
+          "holder of the system, and it is refused while under siege, under attack or still "
+          "being built. observe, deals and the TRADE lines describe each in full -- what the "
+          "buyer meets is told BEFORE accept or confirm, including 'CANNOT BE TRADED NOW'. "
+          "action 'list' shows what you may offer here. A corporation posts structures "
+          "(as_corp), never ships.",
           Obj({ { "action", Str("open, put, withdraw, confirm, cancel (a trade, or a contract "
-                                "with id), post, accept, deliver or service (contracts)") },
+                                "with id), list, post, accept, deliver or service "
+                                "(contracts)") },
                 { "with", Str("open: the pilot's name") },
                 { "resource", Str("put/withdraw: a good by name, e.g. 'Iron'") },
                 { "amount", Num("put/withdraw: how many of it") },
                 { "from", Str("put: the container the goods are in (default 'hold')") },
                 { "credits", Num("put/withdraw: whole credits") },
                 { "chart", Str("put/withdraw: a system's id or name from your own charts") },
+                { "ship", Str("put/withdraw: a parked ship, named as hangar lists it: 'Hauler', "
+                              "'Hauler #2'") },
+                { "structure", Num("put/withdraw: the number of a structure of yours in this "
+                                   "system") },
+                { "give_ship", Str("post: a parked ship, named as hangar lists it, to put up (held "
+                                   "by the server)") },
+                { "give_structure", Num("post: the number of a structure of yours here to put "
+                                        "up") },
                 { "rev", Num("confirm: the revision observe showed for the trade") },
                 { "id", Num("accept/cancel: the contract's number, from deals") },
                 { "give_resource", Str("post: a good to put up, by name") },
@@ -2381,10 +2410,28 @@ std::vector<Tool> BuildTools()
               c.action = args["action"].get<std::string>();
               if (c.action != "open" && c.action != "put" && c.action != "withdraw" &&
                   c.action != "confirm" && c.action != "cancel" && c.action != "post" &&
-                  c.action != "accept" && c.action != "deliver" && c.action != "service")
+                  c.action != "accept" && c.action != "deliver" && c.action != "service" &&
+                  c.action != "list")
                   throw Rpc::Error{ Rpc::INVALID_PARAMS,
-                                    "action is one of open, put, withdraw, confirm, cancel, post, "
-                                    "accept, deliver, service" };
+                                    "action is one of open, put, withdraw, confirm, cancel, list, "
+                                    "post, accept, deliver, service" };
+              if (c.action == "list")
+              {
+                  RequireDocked("listing what you may offer");
+                  g_session.ForgetOffers();
+                  std::string why;
+                  if (!Confirm(c, why))
+                      return "deal_act: " + why;
+                  for (int i = 0; i < 40 && !g_session.HasOffers(); i++)
+                  {
+                      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                      g_session.Pump();
+                  }
+                  if (!g_session.HasOffers())
+                      return std::string("deal_act list: the server has not answered yet; call "
+                                         "it again");
+                  return Obs::DescribeOffers(g_session.Offers());
+              }
               // A contract: posting, taking, or cancelling one by its number.
               if (c.action == "post" || c.action == "accept" || c.action == "deliver" ||
                   c.action == "service" || (c.action == "cancel" && args.contains("id")))
@@ -2422,6 +2469,11 @@ std::vector<Tool> BuildTools()
                       };
                       side("give", b.giving, true);
                       side("ask", b.asking, false);
+                      if (args.contains("give_ship") && args["give_ship"].is_string())
+                          b.giving.ships.push_back(
+                              DealShipId(args["give_ship"].get<std::string>()));
+                      if (args.contains("give_structure") && args["give_structure"].is_number())
+                          b.giving.structures.push_back((int)args["give_structure"].get<double>());
                       b.to = args.value("to", std::string());
                       b.days = (int)NumberOr(args, "days", 0);
                       b.kind = args.value("kind", std::string());
@@ -2439,7 +2491,8 @@ std::vector<Tool> BuildTools()
                       if (b.giving.Empty())
                           throw Rpc::Error{ Rpc::INVALID_PARAMS,
                                             "post puts something up: give_resource and "
-                                            "give_amount, give_credits or give_chart" };
+                                            "give_amount, give_credits, give_chart, give_ship or "
+                                            "give_structure" };
                   }
                   const int   seq = g_session.LastEventSeq();
                   std::string why;
@@ -2480,9 +2533,14 @@ std::vector<Tool> BuildTools()
                   c.bundle.credits = (long long)NumberOr(args, "credits", 0);
                   if (args.contains("chart") && args["chart"].is_string())
                       c.bundle.charts.push_back(args["chart"].get<std::string>());
+                  if (args.contains("ship") && args["ship"].is_string())
+                      c.bundle.ships.push_back(DealShipId(args["ship"].get<std::string>()));
+                  if (args.contains("structure") && args["structure"].is_number())
+                      c.bundle.structures.push_back((int)args["structure"].get<double>());
                   if (c.bundle.Empty())
                       throw Rpc::Error{ Rpc::INVALID_PARAMS,
-                                        "give a resource and amount, credits, or a chart" };
+                                        "give a resource and amount, credits, a chart, a ship "
+                                        "or a structure" };
               }
               const int         seq = g_session.LastEventSeq();
               const std::string before = Obs::DescribeTrade(g_session.Snapshot().player.trade);
@@ -2508,15 +2566,38 @@ std::vector<Tool> BuildTools()
           "market's is marked WARNING. Take one with deal_act accept and its number. A COURIER "
           "contract says where the goods go, the reward, the collateral and what share of the "
           "goods' value there it covers, the freight service's quote for the same route, and -- "
-          "once you carry one -- whether you may deliver it now.",
+          "once you carry one -- whether you may deliver it now. A contract that gives a ship "
+          "or a structure describes each in full (hull, fit, hold and that its insurance lapses; "
+          "a structure's system, tier, hull, licence, rent owed and what the sale does to who "
+          "holds the system) and says CANNOT BE TRADED NOW with the reason before you try. Docked, "
+          "it also lists what you may put in a deal here.",
           Obj({}), [](const Rpc::Json&)
           {
               RequireLive();
               const Proto::Snapshot& snap = g_session.Snapshot();
               const std::string      text = Obs::DescribeBoard(snap.player.board, snap.time);
-              return text.empty() ? std::string("No contracts here or yours. deal_act post puts "
-                                                "one up.")
-                                  : text;
+              std::string out = text.empty() ? std::string("No contracts here or yours. deal_act "
+                                                           "post puts one up.\n")
+                                             : text;
+              // What may be put in a deal here, described (ships, structures): asked for, once.
+              if (snap.player.docked)
+              {
+                  g_session.ForgetOffers();
+                  Proto::Act::Deal l;
+                  l.action = "list";
+                  std::string why;
+                  if (Confirm(l, why))
+                  {
+                      for (int i = 0; i < 40 && !g_session.HasOffers(); i++)
+                      {
+                          std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                          g_session.Pump();
+                      }
+                      if (g_session.HasOffers())
+                          out += Obs::DescribeOffers(g_session.Offers());
+                  }
+              }
+              return out;
           } });
 
     tools.push_back(

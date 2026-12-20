@@ -14,6 +14,7 @@
 // plan's job (#345), and taken by one pilot. It is done docked at its station with the goods in
 // the hold. Those go into the market, which is what the contract was for.
 #include "sim/Simulation.h"
+#include "entities/ShipType.h"
 #include "sim/ClientSession.h"
 #include "sim/WorldRules.h"
 
@@ -386,7 +387,12 @@ nlohmann::json Simulation::ExchangeJson(const Contract& c)
                            { "seen", WorldLoader::ToJson(k.seen) },
                            { "hops", k.hops },
                            { "from", k.from } });
+    json ships = json::array();
+    for (const ShipCopy& copy : c.giveShips)
+        ships.push_back(ShipCopyJson(copy));
     return { { "id", c.id },
+             { "giveShips", ships },
+             { "giveStructures", c.giveStructures },
              { "kind", c.kind },
              { "issuer", c.issuer },
              { "poster", c.poster },
@@ -457,6 +463,17 @@ bool Simulation::ExchangeFrom(const nlohmann::json& cj, Contract& c) const
             if (goodAt(l, g, n))
                 c.asking.goods.push_back({ g.Index(), n, "" });
         }
+    if (cj.contains("giveShips") && cj["giveShips"].is_array())
+        for (const json& k : cj["giveShips"])
+        {
+            ShipCopy copy;
+            if (ShipCopyFrom(k, copy))
+                c.giveShips.push_back(std::move(copy));
+        }
+    if (cj.contains("giveStructures") && cj["giveStructures"].is_array())
+        for (const json& k : cj["giveStructures"])
+            if (k.is_string())
+                c.giveStructures.push_back(k.get<std::string>());
     if (cj.contains("giveCharts") && cj["giveCharts"].is_array())
         for (const json& k : cj["giveCharts"])
         {

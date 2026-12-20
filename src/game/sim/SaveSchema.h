@@ -112,7 +112,11 @@ namespace Save
 // 25: a contract may be a courier's (#473 slice 4): it carries a destination, a collateral and,
 //    once taken, the courier and what they put up. A version 24 build reads the kind as the
 //    market's, and drops the goods and credits it holds.
-inline constexpr int WORLD_VERSION = 25;
+// 26: an exchange contract may hold ships and name structures (#473 slice 5), and the book of
+//    owners may hold ships waiting for a pilot who was away: a ship is taken out of its poster's
+//    account while it is held. A version 25 build reads neither and drops the ship -- the
+//    hull, its fit and what it carries -- when the contract ends or is taken.
+inline constexpr int WORLD_VERSION = 26;
 
 // 2: a ship's position is in a system a million units across (#159). An older one is
 //    read for everything else, and the ship is placed beside a station.

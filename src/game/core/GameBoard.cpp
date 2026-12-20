@@ -10,12 +10,14 @@
 #include "ui/Theme.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 
 namespace
 {
 std::string Said(const std::vector<Exchange::GoodLine>& goods, long long credits,
-                 const std::vector<std::string>& charts)
+                 const std::vector<std::string>&      charts,
+                 const std::vector<Proto::OfferView>& assets = {})
 {
     const std::vector<ResourceType> types = AllResourceTypes();
     std::string                     out;
@@ -28,6 +30,8 @@ std::string Said(const std::vector<Exchange::GoodLine>& goods, long long credits
         add(std::to_string(credits) + " cr");
     for (const std::string& c : charts)
         add("a chart (" + c + ")");
+    for (const Proto::OfferView& o : assets)
+        add((o.kind == "ship" ? "ship " : "structure ") + o.title);
     return out.empty() ? std::string("nothing") : out;
 }
 }  // namespace
@@ -49,7 +53,7 @@ void Game::DrawBoardContent(const Ui::Frame& f)
 
     L.Begin(f);
     L.Column(
-        Box().Grow().Gap(t.metrics.rowGap),
+        Box().Grow().ScrollY().Id("boardcol").Gap(t.metrics.rowGap),
         [&]
         {
             if (mode_ != GameMode::Docked)
@@ -85,7 +89,7 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                                                       std::to_string(d.collateral) + " cr",
                                                   t.colors.text };
                     if (c == 1)
-                        return Ui::Cell{ Said(d.give, d.giveCredits, {}) +
+                        return Ui::Cell{ Said(d.give, d.giveCredits, {}, d.giveAssets) +
                                              (d.giveCharts.empty() ? "" : " + chart"),
                                          t.colors.text };
                     return Ui::Cell{ Said(d.ask, d.askCredits, {}), t.colors.text };
@@ -123,8 +127,13 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                 }
                 else
                 {
-                    L.Field("Gives", Said(d.give, d.giveCredits, d.giveCharts), t.colors.text);
+                    L.Field("Gives", Said(d.give, d.giveCredits, d.giveCharts, d.giveAssets),
+                            t.colors.text);
                     L.Field("Asks", Said(d.ask, d.askCredits, {}), t.colors.text);
+                    // A ship or a structure it gives: described in full, for the one who would
+                    // take it, and what would stop them is said before they press the button.
+                    for (const Proto::OfferView& o : d.giveAssets)
+                        DrawOffer(L, o, "b" + std::to_string(d.id) + o.ref, false);
                 }
                 const double left = (d.deadline - snapshot_.time) / 86400.0;
                 L.Field("Time left", TextFormat("%.1f days", std::max(0.0, left)), t.colors.dim);
@@ -231,6 +240,35 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                       L.NumberField("gcredits", giveCredits_, 0.0f,
                                     (float)std::max(0.0, snapshot_.player.money));
                   });
+            // A ship parked here, or a structure of this system, may be given too (never in a
+            // courier contract, and a ship never for a corporation).
+            AskOffers();
+            std::vector<const Proto::OfferView*> ships, structs;
+            for (const Proto::OfferView& o : offers_)
+                (o.kind == "ship" ? ships : structs).push_back(&o);
+            auto picker = [&](const char* id, const char* what, int& sel,
+                              const std::vector<const Proto::OfferView*>& list)
+            {
+                if (list.empty() || boardCourier_)
+                    return;
+                sel = std::clamp(sel, 0, (int)list.size());  // 0: none
+                L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          const std::string tag = id;
+                          L.Text(what, TextStyle::Label());
+                          if (L.Button(tag + "prev", "<"))
+                              sel = (sel + (int)list.size()) % ((int)list.size() + 1);
+                          L.Text(sel == 0 ? std::string("none") : list[(size_t)sel - 1]->title,
+                                 TextStyle::Body());
+                          if (L.Button(tag + "next", ">"))
+                              sel = (sel + 1) % ((int)list.size() + 1);
+                      });
+                if (sel > 0)
+                    DrawOffer(L, *list[(size_t)sel - 1], std::string(id), false);
+            };
+            picker("bship", "Ship", boardShip_, ships);
+            picker("bstruct", "Structure", boardStruct_, structs);
             if (boardCourier_)
             {
                 Ui::TextFieldOptions dopt;
@@ -280,11 +318,12 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                       if (L.Button("boardcorp",
                                    boardCorp_ ? "As corporation: on" : "As corporation: off"))
                           boardCorp_ = !boardCorp_;
-                      const bool anything =
-                          boardCourier_
-                              ? !rows.empty() && giveAmount_ >= 1.0f && giveCredits_ >= 1.0f &&
-                                    !boardDest_.empty()
-                              : (!rows.empty() && giveAmount_ >= 1.0f) || giveCredits_ >= 1.0f;
+                      const bool anything = boardCourier_
+                                                ? !rows.empty() && giveAmount_ >= 1.0f &&
+                                                      giveCredits_ >= 1.0f && !boardDest_.empty()
+                                                : (!rows.empty() && giveAmount_ >= 1.0f) ||
+                                                      giveCredits_ >= 1.0f || boardShip_ > 0 ||
+                                                      boardStruct_ > 0;
                       if (L.Button("post", "Post", true, anything))
                       {
                           Proto::Act::Board b;
@@ -297,6 +336,14 @@ void Game::DrawBoardContent(const Ui::Frame& f)
                                                          (int)giveAmount_,
                                                          boardCorp_ ? "storage" : "" });
                           b.giving.credits = (long long)giveCredits_;
+                          if (!boardCourier_)
+                          {
+                              if (boardShip_ > 0 && boardShip_ <= (int)ships.size())
+                                  b.giving.ships.push_back(ships[(size_t)boardShip_ - 1]->ref);
+                              if (boardStruct_ > 0 && boardStruct_ <= (int)structs.size())
+                                  b.giving.structures.push_back(
+                                      std::atoi(structs[(size_t)boardStruct_ - 1]->ref.c_str()));
+                          }
                           if (boardCourier_)
                           {
                               b.kind = "courier";

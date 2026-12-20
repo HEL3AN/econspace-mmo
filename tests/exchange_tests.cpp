@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -1429,4 +1430,633 @@ TEST_CASE("nothing is made or lost across any run of courier contracts, collater
     }
     INFO("carried " << carried);
     CHECK(delivered >= 2);
+}
+
+// --- Ships and structures in bundles (#473, slice 5) -----------------------------------------
+
+namespace
+{
+struct Assets : Desk
+{
+    // A parked ship of hull 1, with `iron` aboard and a policy, at the dock: the pilot buys one,
+    // loads it, buys another to fly, and the first is left here.
+    int Parked(ClientSession& s, int iron = 12, bool insure = true)
+    {
+        REQUIRE(sim.BuyShip(s, 1));
+        const int key = s.currentShip;
+        if (iron > 0)
+            REQUIRE(s.ship->AddCargo(Good::Iron(), iron));
+        if (insure)
+            REQUIRE(sim.InsureShip(s, key));
+        REQUIRE(sim.BuyShip(s, 1));
+        REQUIRE(s.currentShip != key);
+        return key;
+    }
+
+    static Exchange::Bundle Ship(int key)
+    {
+        Exchange::Bundle b;
+        b.ships.push_back(ShipIdOf(key));
+        return b;
+    }
+    static Exchange::Bundle Struct(int id)
+    {
+        Exchange::Bundle b;
+        b.structures.push_back(id);
+        return b;
+    }
+
+    // A finished outpost of `owner` in the home system.
+    int Build(const std::string& owner)
+    {
+        const Blueprint* bp = Blueprints::Find("outpost");
+        REQUIRE(bp != nullptr);
+        auto t = std::make_unique<Structure>(
+            Vector2{ 140000.0f + 9000.0f * (float)built_++, -300000.0f }, 0.0f, "Depot " + owner,
+            bp->archetype);
+        t->SetBlueprint(bp->id);
+        const int id = sim.AddStatic(home, std::move(t), owner);
+        REQUIRE(id != 0);
+        return id;
+    }
+    const Structure* At(int id) const
+    {
+        for (const auto& e : sim.SystemById(home)->entities)
+            if (e->GetId() == id && e->GetKind() == EntityKind::Structure)
+                return static_cast<const Structure*>(e.get());
+        return nullptr;
+    }
+    int         built_ = 0;
+    std::string OwnerOf(int id) const { return At(id) != nullptr ? At(id)->GetOwner() : ""; }
+
+    bool Text(const std::vector<Proto::OfferView>& offers, const std::string& part) const
+    {
+        for (const Proto::OfferView& o : offers)
+        {
+            if (o.title.find(part) != std::string::npos ||
+                o.problem.find(part) != std::string::npos)
+                return true;
+            for (const std::string& l : o.lines)
+                if (l.find(part) != std::string::npos)
+                    return true;
+        }
+        return false;
+    }
+};
+}  // namespace
+
+TEST_CASE("a ship is traded with its fit and its hold; its insurance lapses; both are told (#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 500000.0);
+    ClientSession& bob = w.Pilot("bob", 500000.0);
+    w.Dock(ann);
+    w.Dock(bob);
+    const int key = w.Parked(ann);
+    REQUIRE(ann.CoverOf(key) > 0.0);
+    const std::string design = ann.DesignOf(key);
+    w.Open(ann, bob);
+
+    // What may be put in is told to the pilot first: the parked ship, never the flown one.
+    const std::vector<Proto::OfferView> offers = w.sim.OffersFor(ann);
+    REQUIRE(offers.size() == 1);
+    CHECK(offers[0].kind == "ship");
+    CHECK(offers[0].ref == ShipIdOf(key));
+    CHECK(offers[0].problem.empty());
+
+    w.Act(ann, "put", "", w.Ship(key));
+    const Proto::TradeView seller = w.sim.TradeViewFor(ann), buyer = w.sim.TradeViewFor(bob);
+    REQUIRE(seller.mine.assets.size() == 1);
+    REQUIRE(buyer.theirs.assets.size() == 1);
+    CHECK(w.Text(buyer.theirs.assets, "Hold: 12 Iron"));
+    CHECK(w.Text(buyer.theirs.assets, "Fit (stock)"));
+    CHECK(w.Text(buyer.theirs.assets, "comes to you uninsured"));
+    CHECK(w.Text(seller.mine.assets, "lapses with it"));
+    // ...and across the wire, in the snapshot.
+    Proto::Snapshot snap = w.sim.BuildSnapshot(bob, bob.systemId);
+    Proto::Snapshot back;
+    REQUIRE(Proto::DecodeSnapshot(Proto::EncodeSnapshot(snap), back));
+    REQUIRE(back.player.trade.theirs.assets.size() == 1);
+    CHECK(back.player.trade.theirs.assets[0].lines == buyer.theirs.assets[0].lines);
+
+    // A confirm waits for both; nothing moves before.
+    w.Confirm(ann);
+    CHECK(ann.Owns(key));
+    w.Confirm(bob);
+    CHECK_FALSE(ann.Owns(key));
+    CHECK(ann.CoverOf(key) == 0.0);
+    CHECK(ann.berths.count(key) == 0);
+    REQUIRE(bob.ownedShips.size() == 2);  // the starter he flies, and this one
+    const int got = bob.ownedShips.back();
+    CHECK(ShipHull(got) == ShipHull(key));
+    CHECK(bob.DesignOf(got) == design);
+    CHECK(bob.berths.at(got).hold.Amount(Good::Iron()) == 12);
+    CHECK(bob.CoverOf(got) == 0.0);
+    CHECK(Told(ann, "Trade with bob done"));
+    CHECK(Told(bob, "you received the ship " + GetShipCatalog()[1].name));
+}
+
+TEST_CASE(
+    "a ship that is flown, the starter, or parked elsewhere is refused with the reason (#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 500000.0);
+    ClientSession& bob = w.Pilot("bob", 500000.0);
+    w.Dock(ann);
+    w.Dock(bob);
+    const int key = w.Parked(ann, 0, false);
+    w.Open(ann, bob);
+
+    w.Act(ann, "put", "", w.Ship(ann.currentShip));
+    CHECK(Told(ann, "you are flying"));
+    w.Act(ann, "put", "", w.Ship(0));
+    CHECK(Told(ann, "starter"));
+    w.Act(ann, "put", "", w.Ship(key + SHIP_STRIDE * 5));
+    CHECK(Told(ann, "you have no ship"));
+    CHECK(w.sim.TradeViewFor(ann).mine.assets.empty());
+
+    // Put in, then flown before the confirms: the settlement checks again and says so.
+    w.Act(ann, "put", "", w.Ship(key));
+    REQUIRE(w.sim.TradeViewFor(ann).mine.assets.size() == 1);
+    REQUIRE(w.sim.SwitchShip(ann, key));
+    CHECK(w.sim.TradeViewFor(bob).theirs.assets[0].problem.find("flying") != std::string::npos);
+    w.Confirm(bob);
+    w.Confirm(ann);
+    CHECK(ann.Owns(key));
+    CHECK(bob.ownedShips.size() == 1);
+}
+
+TEST_CASE("a structure is sold with its own transfer rules: described, licensed, never in a fight "
+          "(#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 50000.0);
+    ClientSession& bob = w.Pilot("bob", 50000.0);
+    w.Dock(ann);
+    w.Dock(bob);
+    SystemState& st = *w.sim.SystemById(w.home);
+    REQUIRE_FALSE(w.sim.LicenceHolder(st).empty());  // the Guild's space: a licence is asked
+    const int id = w.Build("ann");
+    w.Open(ann, bob);
+
+    // The holder licenses those it thinks well of: bob is not, and is told before accepting.
+    w.Act(ann, "put", "", w.Struct(id));
+    CHECK(Told(ann, "would not license bob"));
+    CHECK(w.sim.TradeViewFor(ann).mine.assets.empty());
+
+    bob.account.AddReputation(Fac::TradersGuild(), 50.0f);
+    w.sim.StepOwners();  // standing is noted while a pilot is on
+    ann.journal.clear();
+    w.Act(ann, "put", "", w.Struct(id));
+    const Proto::TradeView v = w.sim.TradeViewFor(bob);
+    REQUIRE(v.theirs.assets.size() == 1);
+    CHECK(v.theirs.assets[0].problem.empty());
+    CHECK(w.Text(v.theirs.assets, "Licence"));
+    CHECK(w.Text(v.theirs.assets, "Hull 100%"));
+    CHECK(w.Text(v.theirs.assets, "Holds:"));
+    CHECK(w.Text(v.theirs.assets, "outpost"));
+
+    // Under fire, it cannot change hands: the confirm is refused and nothing moves.
+    REQUIRE_FALSE(w.sim.DamageStructure(st, id, 1.0f, &bob));
+    w.Confirm(ann);
+    w.Confirm(bob);
+    CHECK(w.OwnerOf(id) == "ann");
+    CHECK(w.sim.TradeViewFor(ann).problem.find("under attack") != std::string::npos);
+
+    // The shooting stops; the sale goes through, and the licence goes with it.
+    w.sim.SetTime(w.sim.Time() + Simulation::ATTACK_EPISODE_SECONDS + 1.0);
+    w.sim.StepOwners();
+    w.Act(ann, "withdraw", "", w.Struct(id));
+    w.Act(ann, "put", "", w.Struct(id));
+    w.Confirm(ann);
+    w.Confirm(bob);
+    CHECK(w.OwnerOf(id) == "bob");
+    CHECK(Told(ann, "Trade with bob done"));
+    CHECK(Told(bob, "the structure Depot ann"));
+    // Not theirs any more, so it is not theirs to sell again.
+    w.Act(ann, "put", "", w.Struct(id));
+    CHECK(Told(ann, "is not yours"));
+}
+
+TEST_CASE("a contract can hold a ship and a structure: escrow, a description before taking, saved, "
+          "and back to a pilot who is away (#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 500000.0);
+    ClientSession& bob = w.Pilot("bob", 500000.0);
+    w.Dock(ann);
+    w.Dock(bob);
+    const int key = w.Parked(ann);
+    const int tag = w.Build("ann");
+    bob.account.AddReputation(Fac::TradersGuild(), 50.0f);
+    w.sim.StepOwners();
+
+    Exchange::Bundle give = w.Ship(key);
+    give.structures.push_back(tag);
+    w.Board(ann, "post", give, w.Credits(9000));
+    const int id = w.OpenId();
+    REQUIRE(id != 0);
+    // Held: the ship is out of her account, the structure is locked where it stands.
+    CHECK_FALSE(ann.Owns(key));
+    CHECK(ann.CoverOf(key) == 0.0);
+    CHECK(w.sim.Contracts().at(id).giveShips.size() == 1);
+    CHECK(w.sim.StructureListed(w.home, tag));
+    CHECK(Told(ann, "insurance on the ship lapsed"));
+    // ...and cannot be handed over or posted twice meanwhile.
+    w.Board(ann, "post", w.Struct(tag), w.Credits(1));
+    CHECK(w.sim.Contracts().size() == 1);
+    CHECK(Told(ann, "already listed"));
+
+    // Bob reads it as the server describes it, over the wire.
+    Proto::Snapshot snap = w.sim.BuildSnapshot(bob, bob.systemId);
+    Proto::Snapshot back;
+    REQUIRE(Proto::DecodeSnapshot(Proto::EncodeSnapshot(snap), back));
+    REQUIRE(back.player.board.size() == 1);
+    const Proto::DealView& d = back.player.board[0];
+    CHECK(d.canAccept);
+    REQUIRE(d.giveAssets.size() == 2);
+    CHECK(d.giveAssets[0].kind == "ship");
+    CHECK(w.Text(d.giveAssets, "Hold: 12 Iron"));
+    CHECK(w.Text(d.giveAssets, "Licence"));
+    const std::string seen = Obs::DescribeBoard(back.player.board, back.time);
+    CHECK(seen.find("the ship") != std::string::npos);
+    CHECK(seen.find("STRUCTURE") != std::string::npos);
+
+    // Saved with the world, loaded again, and still there.
+    const TempDir     tmp;
+    const std::string path = tmp.Path("world.json");
+    w.sim.SaveWorld(path);
+    {
+        Simulation b;
+        b.LoadUniverse(std::string(TEST_WORLD_DIR) + "universe.json");
+        b.AttachRegion(7, SYSTEMS);
+        REQUIRE(b.LoadWorld(path) == Save::Result::Ok);
+        REQUIRE(b.Contracts().count(id) == 1);
+        const Contract& c = b.Contracts().at(id);
+        REQUIRE(c.giveShips.size() == 1);
+        CHECK(c.giveShips[0].hold.Amount(Good::Iron()) == 12);
+        CHECK(c.giveStructures.size() == 1);
+    }
+
+    // Bob takes it: the ship is in his hangar and the structure is his; Ann is paid.
+    const double annMoney = ann.account.GetMoney();
+    w.Board(bob, "accept", {}, {}, id);
+    CHECK(w.sim.Contracts().count(id) == 0);
+    CHECK(w.OwnerOf(tag) == "bob");
+    REQUIRE(bob.ownedShips.size() == 2);
+    CHECK(bob.berths.at(bob.ownedShips.back()).hold.Amount(Good::Iron()) == 12);
+    CHECK(ann.account.GetMoney() == doctest::Approx(annMoney + 9000.0));
+    CHECK(Told(ann, "was taken by bob"));
+    CHECK(Told(bob, "Took contract"));
+    CHECK_FALSE(w.sim.StructureListed(w.home, tag));
+}
+
+TEST_CASE("a contract's ship goes back when it ends, even to a pilot who is away; a structure is "
+          "unlocked (#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 500000.0);
+    w.Dock(ann);
+    const int        key = w.Parked(ann);
+    const int        tag = w.Build("ann");
+    Exchange::Bundle give = w.Ship(key);
+    give.structures.push_back(tag);
+    w.Board(ann, "post", give, w.Credits(5000));
+    const int id = w.OpenId();
+    REQUIRE(id != 0);
+
+    // Taken back by cancelling: the ship is hers again, uninsured, with its hold.
+    w.Board(ann, "cancel", {}, {}, id);
+    CHECK(w.sim.Contracts().empty());
+    const int back = ann.ownedShips.back();
+    CHECK(back == key);  // the first key of its hull that is free
+    CHECK(ShipHull(back) == ShipHull(key));
+    CHECK(ann.berths.at(back).hold.Amount(Good::Iron()) == 12);
+    CHECK(ann.CoverOf(back) == 0.0);
+    CHECK_FALSE(w.sim.StructureListed(w.home, tag));
+
+    // Posted again, and left to run out while she is away: she finds it at her next login.
+    const TempDir     tmp;
+    const std::string path = tmp.Path("ann.json");
+    Exchange::Bundle  again = w.Ship(back);
+    w.Board(ann, "post", again, w.Credits(5000));
+    REQUIRE(w.OpenId() != 0);
+    REQUIRE(w.sim.SaveAccount(ann, path));
+    w.sim.DestroySession(ann.id);
+    w.sim.SetTime(w.sim.Time() + 20.0 * 86400.0);
+    w.sim.StepBoard();
+    CHECK(w.sim.Contracts().empty());
+    ClientSession& again2 = w.Pilot("ann", 0.0);
+    REQUIRE(w.sim.LoadAccount(again2, path) == Save::Result::Ok);
+    CHECK_FALSE(again2.Owns(back));  // not yet: a book of owners gives it at the next pass
+    w.sim.StepOwners();
+    CHECK(again2.Owns(back));
+    CHECK(Told(again2, "came back to your hangar"));
+    // ...and only once.
+    w.sim.StepOwners();
+    int n = 0;
+    for (int k : again2.ownedShips)
+        n += ShipHull(k) == ShipHull(back) ? 1 : 0;
+    CHECK(n == 2);  // the one she flies, and the one that came back, once
+}
+
+TEST_CASE("a structure that is under fire, still being built, or a corporation's cannot be posted "
+          "as the pilot's; a taker the holder would refuse is told before taking (#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 50000.0);
+    ClientSession& bob = w.Pilot("bob", 50000.0);
+    w.Dock(ann);
+    w.Dock(bob);
+    SystemState& st = *w.sim.SystemById(w.home);
+    const int    id = w.Build("ann");
+
+    // Posted openly; bob is not well thought of by the holder, so it is shown, with why, and
+    // taking is refused.
+    w.Board(ann, "post", w.Struct(id), w.Credits(100));
+    const int cid = w.OpenId();
+    REQUIRE(cid != 0);
+    const std::vector<Proto::DealView> board = w.sim.BoardFor(bob);
+    REQUIRE(board.size() == 1);
+    CHECK_FALSE(board[0].canAccept);
+    CHECK(board[0].why.find("would not license bob") != std::string::npos);
+    w.Board(bob, "accept", {}, {}, cid);
+    CHECK(w.OwnerOf(id) == "ann");
+    CHECK(Told(bob, "would not license"));
+
+    // Well thought of, it can be taken -- unless it is under attack.
+    bob.account.AddReputation(Fac::TradersGuild(), 50.0f);
+    w.sim.StepOwners();
+    REQUIRE_FALSE(w.sim.DamageStructure(st, id, 1.0f, &bob));
+    CHECK_FALSE(w.sim.BoardFor(bob)[0].canAccept);
+    CHECK(w.sim.BoardFor(bob)[0].why.find("under attack") != std::string::npos);
+    w.sim.SetTime(w.sim.Time() + Simulation::ATTACK_EPISODE_SECONDS + 1.0);
+    w.sim.StepOwners();
+    CHECK(w.sim.BoardFor(bob)[0].canAccept);
+
+    // Courier contracts carry goods only.
+    Proto::Act::Board b;
+    b.action = "post";
+    b.kind = "courier";
+    b.giving = w.Struct(id);
+    b.giving.credits = 100;
+    b.dest = "anywhere";
+    std::vector<Proto::TradeAck> acks;
+    w.sim.ApplyAction(ann, b, acks);
+    CHECK(Told(ann, "carries goods"));
+}
+
+TEST_CASE("a listed structure that is destroyed ends its contract and gives the ship back (#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 500000.0);
+    w.Dock(ann);
+    const int        key = w.Parked(ann);
+    const int        tag = w.Build("ann");
+    Exchange::Bundle give = w.Ship(key);
+    give.structures.push_back(tag);
+    w.Board(ann, "post", give, w.Credits(5000));
+    REQUIRE(w.OpenId() != 0);
+    w.sim.RemoveStatic(w.home, tag);
+    w.sim.StepBoard();
+    CHECK(w.sim.Contracts().empty());
+    CHECK(Told(ann, "lost a structure it listed"));
+    int n = 0;
+    for (int k : ann.ownedShips)
+        n += ShipHull(k) == ShipHull(key) ? 1 : 0;
+    CHECK(n >= 1);
+}
+
+TEST_CASE("nothing is duplicated or lost across any run of ship and structure deals (#473)")
+{
+    Assets                      w;
+    std::vector<ClientSession*> pilots = { &w.Pilot("ann", 5.0e6), &w.Pilot("bob", 5.0e6),
+                                           &w.Pilot("cy", 5.0e6) };
+    for (ClientSession* p : pilots)
+    {
+        w.Dock(*p);
+        p->account.AddReputation(Fac::TradersGuild(), 50.0f);
+    }
+    w.sim.StepOwners();
+    for (ClientSession* p : pilots)
+        w.Parked(*p, 5, true);
+    std::vector<int> tags;
+    for (ClientSession* p : pilots)
+        tags.push_back(w.Build(p->accountName));
+
+    // Every ship by hull and hold: owned, held in a contract, or waiting for someone away.
+    auto ships = [&]()
+    {
+        long long n = 0, iron = 0;
+        for (ClientSession* p : pilots)
+        {
+            n += (long long)p->ownedShips.size();
+            for (const auto& b : p->berths)
+                iron += b.second.hold.Amount(Good::Iron());
+        }
+        for (const auto& kv : w.sim.Contracts())
+            for (const ShipCopy& c : kv.second.giveShips)
+            {
+                n++;
+                iron += c.hold.Amount(Good::Iron());
+            }
+        return std::make_pair(n, iron);
+    };
+    auto structs = [&]()
+    {
+        int n = 0;
+        for (int id : tags)
+            n += w.At(id) != nullptr ? 1 : 0;
+        return n;
+    };
+    const auto before = ships();
+    const int  built = structs();
+    REQUIRE(built == 3);
+    // Pilots keep their parked hulls apart from the flown one: the total of ships is fixed.
+
+    std::uint32_t rng = 4242u;
+    auto          next = [&](std::uint32_t n)
+    {
+        rng = rng * 1664525u + 1013904223u;
+        return (rng >> 8) % n;
+    };
+    int moved = 0;
+    for (int i = 0; i < 400; ++i)
+    {
+        ClientSession& who = *pilots[next(3)];
+        ClientSession& other = *pilots[next(3)];
+        switch (next(6))
+        {
+            case 0:  // post a ship or a structure
+            {
+                Exchange::Bundle give;
+                const int        pick = (int)next(4);
+                if (pick < 3 && who.ownedShips.size() > 1)
+                    give = w.Ship(who.ownedShips[next((std::uint32_t)who.ownedShips.size())]);
+                else
+                    give = w.Struct(tags[next(3)]);
+                w.Board(who, "post", give, w.Credits((long long)next(500)));
+                break;
+            }
+            case 1:
+            case 2:
+            {
+                const int before2 = (int)w.sim.Contracts().size();
+                w.Board(who, "accept", {}, {}, w.OpenId());
+                moved += (int)w.sim.Contracts().size() < before2 ? 1 : 0;
+                break;
+            }
+            case 3: w.Board(who, "cancel", {}, {}, w.OpenId()); break;
+            case 4:  // a direct trade of one thing, confirmed by both
+            {
+                if (&who == &other)
+                    break;
+                w.Act(who, "cancel");
+                w.Act(who, "open", other.accountName);
+                w.Act(other, "open", who.accountName);
+                Exchange::Bundle give =
+                    next(2) && who.ownedShips.size() > 1
+                        ? w.Ship(who.ownedShips[next((std::uint32_t)who.ownedShips.size())])
+                        : w.Struct(tags[next(3)]);
+                w.Act(who, "put", "", give);
+                w.Confirm(who);
+                w.Confirm(other);
+                moved += w.sim.TradeViewFor(who).mine.assets.empty() &&
+                                 !w.sim.TradeViewFor(who).with.empty()
+                             ? 1
+                             : 0;
+                break;
+            }
+            default:  // time passes: what is left runs out; the shooting stops
+                if (next(5) == 0)
+                {
+                    w.sim.SetTime(w.sim.Time() + 20.0 * 86400.0);
+                    w.sim.StepBoard();
+                }
+                break;
+        }
+        const auto now = ships();
+        CHECK(now.first == before.first);
+        CHECK(now.second == before.second);
+        CHECK(structs() == built);
+    }
+    CHECK(moved > 3);
+}
+
+TEST_CASE("a structure a siege is against cannot be sold, put in a trade or listed in a contract "
+          "(#473)")
+{
+    Assets w;
+    w.Pilot("ann", 50000.0);
+    const int         id = w.Build("ann");
+    const std::string key = w.sim.StaticKey(w.home, id);
+    REQUIRE_FALSE(key.empty());
+    const TempDir     tmp;
+    const std::string path = tmp.Path("world.json");
+    w.sim.SaveWorld(path);
+
+    // The world as saved, with one more plan in it: the Syndicate's siege of that structure,
+    // standing at it (a plan is the faction's record, saved like any other).
+    nlohmann::json j;
+    {
+        std::ifstream in(path);
+        in >> j;
+    }
+    j["plans"].push_back({ { "id", 9001 },
+                           { "kind", "siege" },
+                           { "faction", Factions::Id(Fac::Syndicate()) },
+                           { "against", Factions::Id(Fac::TradersGuild()) },
+                           { "from", w.entry },
+                           { "target", w.home },
+                           { "site", key },
+                           { "startedAt", 0.0 },
+                           { "dueAt", 1.0e9 },
+                           { "force", 3.0 },
+                           { "evicting", "ann" },
+                           { "arrived", true } });
+    {
+        std::ofstream out(path);
+        out << j.dump();
+    }
+    Simulation b;
+    b.LoadUniverse(std::string(TEST_WORLD_DIR) + "universe.json");
+    b.AttachRegion(7, SYSTEMS);
+    REQUIRE(b.LoadWorld(path) == Save::Result::Ok);
+    b.MaterializeAllSystems(SYSTEMS);
+    REQUIRE(b.Plans().size() >= 1);
+    const SystemState* st = b.SystemById(w.home);
+    const Structure*   t = nullptr;
+    for (const auto& e : st->entities)
+        if (e->GetKind() == EntityKind::Structure && e->GetOwner() == "ann")
+            t = static_cast<const Structure*>(e.get());
+    REQUIRE(t != nullptr);
+    CHECK(b.StructureSaleProblem(*st, *t, "").find("under siege") != std::string::npos);
+
+    // ...and through the verbs: put in a trade, listed in a contract.
+    ClientSession& a = b.CreateSession(w.home, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+    a.accountName = "ann";
+    a.ship->SetPilotName("ann");
+    a.account.SetMoney(5000.0);
+    ClientSession& c = b.CreateSession(w.home, Vector2{ 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+    c.accountName = "bob";
+    c.ship->SetPilotName("bob");
+    for (ClientSession* s : { &a, &c })
+        for (const auto& e : st->entities)
+            if (e->GetKind() == EntityKind::Station &&
+                static_cast<const Station&>(*e).GetFaction() == Fac::TradersGuild())
+            {
+                s->dockedStationId = e->GetId();
+                break;
+            }
+    std::vector<Proto::TradeAck> acks;
+    Proto::Act::Board            post;
+    post.action = "post";
+    post.giving.structures.push_back(t->GetId());
+    post.asking.credits = 10;
+    b.ApplyAction(a, post, acks);
+    CHECK(Told(a, "under siege"));
+    CHECK(b.Contracts().empty());
+    Proto::Act::Deal open;
+    open.action = "open";
+    open.with = "bob";
+    b.ApplyAction(a, open, acks);
+    open.with = "ann";
+    b.ApplyAction(c, open, acks);
+    Proto::Act::Deal put;
+    put.action = "put";
+    put.bundle.structures.push_back(t->GetId());
+    b.ApplyAction(a, put, acks);
+    CHECK(Told(a, "under siege"));
+    CHECK(b.TradeViewFor(a).mine.assets.empty());
+    // Described to its owner, the reason is on the line too.
+    const std::vector<Proto::OfferView> offers = b.OffersFor(a);
+    REQUIRE(offers.size() == 1);
+    CHECK(offers[0].problem.find("under siege") != std::string::npos);
+}
+
+TEST_CASE("a CEO reading a structure contract is told what taking it for the corporation would "
+          "mean (#473)")
+{
+    Assets         w;
+    ClientSession& ann = w.Pilot("ann", 500000.0);
+    ClientSession& bob = w.Pilot("bob", 500000.0);
+    w.Dock(ann);
+    w.Dock(bob);
+    REQUIRE(w.sim.Corporations().Create("bob", "Beta", "BB", 1.8e9).Ok());
+    bob.account.AddReputation(Fac::TradersGuild(), 50.0f);
+    w.sim.StepOwners();
+    const int id = w.Build("ann");
+    w.Board(ann, "post", w.Struct(id), w.Credits(100));
+    REQUIRE(w.OpenId() != 0);
+
+    const std::vector<Proto::DealView> board = w.sim.BoardFor(bob);
+    REQUIRE(board.size() == 1);
+    REQUIRE(board[0].giveAssets.size() == 1);
+    CHECK(w.Text(board[0].giveAssets, "For Beta [BB], holds:"));
+    CHECK(w.Text(board[0].giveAssets, "For Beta [BB], licence:"));
+    // Someone in no corporation is told of themselves only.
+    ClientSession& cy = w.Pilot("cy", 500000.0);
+    w.Dock(cy);
+    REQUIRE(w.sim.BoardFor(cy).size() == 1);
+    CHECK_FALSE(w.Text(w.sim.BoardFor(cy)[0].giveAssets, "For Beta"));
 }

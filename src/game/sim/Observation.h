@@ -78,6 +78,10 @@ std::string DescribeAssets(const std::vector<Proto::AssetView>& assets);
 // who has confirmed, the revision a confirm must carry and the fee. What the Trade window shows.
 // Empty when there is no trade, no invitation and no request of one's own.
 std::string DescribeTrade(const Proto::TradeView& trade);
+// A ship or a structure of a bundle, with every line the server says of it and what would stop
+// it (#473 slice 5); and what a pilot may offer here, listed for an agent.
+std::string DescribeOffer(const Proto::OfferView& o, const char* indent);
+std::string DescribeOffers(const std::vector<Proto::OfferView>& offers);
 // The exchange contracts a pilot may read (#473): what each gives for what, where, until when,
 // what taking it costs in the market's fee, and whether this pilot may take it now. `now` is the
 // world time the deadlines are measured from. What the Contracts window shows; empty for none.

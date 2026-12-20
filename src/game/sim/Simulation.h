@@ -82,6 +82,19 @@ struct ChartCopy
     std::string              from;
 };
 
+// A ship in an escrow, or on its way to a pilot who was away (#473 slice 5): what goes with a
+// ship when it changes hands -- its hull and the design it flies, its hold and where it is
+// parked. Its insurance does not (a hull cannot be insured, dumped for the payout, and traded
+// on). Saved with the contract that holds it.
+struct ShipCopy
+{
+    int         hull = 0;  // the hull's index in the catalogue
+    std::string design;    // the design it flies, by id
+    Inventory   hold;
+    std::string place;  // where it is parked (PlaceKeyOf)
+    std::string from;   // who gave it
+};
+
 struct Contract
 {
     int          id = 0;
@@ -104,7 +117,12 @@ struct Contract
     Inventory              giveGoods;  // the escrow
     long long              giveCredits = 0;
     std::vector<ChartCopy> giveCharts;
-    Exchange::Bundle       asking;  // goods and credits, never charts
+    // Slice 5: ships, held here -- out of the poster's account until it ends -- and structures,
+    // which stay where they stand and the poster's, locked against dismantling and handing over,
+    // by the key a save knows them by in `system`. Neither is ever in a courier contract.
+    std::vector<ShipCopy>    giveShips;
+    std::vector<std::string> giveStructures;
+    Exchange::Bundle         asking;  // goods and credits, never charts
     // A pilot's contract of either kind: what the market's code leaves alone.
     bool IsExchange() const { return kind == "exchange" || kind == "courier"; }
 
@@ -252,6 +270,24 @@ public:
     std::vector<Proto::DealView> BoardFor(const ClientSession& s) const;
     // The deadlines: an exchange contract past its time goes back to its issuer.
     void StepBoard();
+    // --- Ships and structures in bundles (#473 slice 5; Simulation_Assets.cpp) ---
+    // Every ship parked where `s` is docked, and every structure in the system that is theirs
+    // (or their corporation's, which they command), as a bundle line: described, with why it
+    // cannot be put in a deal as it stands. Sent once, after a deal action "list".
+    std::vector<Proto::OfferView> OffersFor(const ClientSession& s) const;
+    // Why ship `key` of `s` cannot be put in a deal here now; empty: it may.
+    std::string ShipSaleProblem(const ClientSession& s, int key) const;
+    // Why structure `t` of `st` cannot change hands to owner `to` (empty: to anyone) now: still
+    // being built, under siege or attack, or the new party would not be licensed (#431 slice 6).
+    std::string StructureSaleProblem(const SystemState& st, const Structure& t,
+                                     const std::string& to) const;
+    // Whether an open contract holds structure `id` of `system`: it may not be taken apart or
+    // handed over meanwhile.
+    bool StructureListed(const std::string& system, int id) const;
+    // A ship taken out of `s`'s account, whole; and put into another's under the first key of
+    // its hull that is free. The key it has there.
+    ShipCopy TakeShip(ClientSession& s, int key);
+    int      GiveShip(ClientSession& s, const ShipCopy& c);
     // A direct trade (Act::Deal): open, put, withdraw, confirm, cancel. Answers in the journal.
     void ApplyDeal(ClientSession& s, const Proto::Act::Deal& a);
     // The trade `s` is in as the server describes it to them, or who asks to trade with them.
@@ -2595,6 +2631,9 @@ private:
         // within what they had (#431 slice 6), and their licences, by system.
         double                                money = 0.0;
         std::map<std::string, Corps::Licence> licences;
+        // Ships that came to them while away -- a contract of theirs that ended with a ship in
+        // it (#473 slice 5) -- given at login.
+        std::vector<ShipCopy> ships;
     };
     std::map<std::string, OwnerBook> owners_;
     // Attacks under way on players' structures (#431 C2), saved with the world so one that
@@ -2923,6 +2962,35 @@ private:
     std::string DealProblem(const ClientSession& s, const Contract& c, bool forCorp) const;
     // Money to an account, on or off: the book of owners pays it when they are next on.
     void PayAccount(const std::string& account, double amount);
+    // Ships and structures (slice 5): what a ship copy and a structure are, described to
+    // `viewer`; `buyer` says they are the one to receive it. `to`: whose the structure would be.
+    ShipCopy         PeekShip(const ClientSession& s, int key) const;
+    Proto::OfferView DescribeShip(const ShipCopy& c, const ClientSession& viewer, bool buyer,
+                                  double lapsing, const SystemState* st) const;
+    Proto::OfferView DescribeStructure(const SystemState& st, const Structure& t,
+                                       const std::string& to, bool buyer) const;
+    double           ShipCopyValue(const ShipCopy& c, const SystemState& st) const;
+    // What a contract's ships and structures are worth at its station's market.
+    double AssetValue(const Contract& c, const SystemState& st) const;
+    double StructureValue(const SystemState& st, const Structure& t) const;
+    // The structure a bundle names in `st`, by its id, or null.
+    Structure*              StructureNamed(SystemState& st, int id) const;
+    static const Structure* StructureOfId(const SystemState& st, int id);
+    // A ship handed to someone away: waits in their book of owners, given at their next login.
+    void ReturnShip(const std::string& account, const ShipCopy& c, const std::string& why);
+    // What is said of a ship or a structure in a journal line.
+    std::string ShipLabel(const ShipCopy& c) const;
+    std::string StructureLabel(const SystemState& st, const Structure& t) const;
+    // The assets of an open contract, described; the first problem for taker `s`, or empty.
+    std::vector<Proto::OfferView> AssetOffers(const Contract& c, const ClientSession& viewer,
+                                              bool mine, const std::string& takeAs) const;
+    // Everything of `c`'s ships and structures re-checked for `taker` (an owner string), now.
+    std::string AssetProblem(const Contract& c, const std::string& taker) const;
+    // Contracts whose structure is gone or no longer the issuer's end, with what they held.
+    void StepAssetListings();
+    // Saved forms of a ship copy.
+    static nlohmann::json ShipCopyJson(const ShipCopy& c);
+    static bool           ShipCopyFrom(const nlohmann::json& j, ShipCopy& c);
     // Goods to an issuer, at a station: a pilot's hangar there, or a corporation's office.
     void GiveToIssuer(const Contract& c, const Inventory& goods, long long credits,
                       const std::string& place = std::string());

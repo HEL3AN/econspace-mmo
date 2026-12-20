@@ -32,8 +32,19 @@ struct Bundle
     std::vector<GoodLine>    goods;
     long long                credits = 0;
     std::vector<std::string> charts;  // systems, by id or name when asked for; ids when held
+    // A ship of the giver's, by its id (#356), parked where the deal is done: its fit, its hold
+    // and its design go with it, its insurance does not (slice 5).
+    std::vector<std::string> ships;
+    // A structure of the giver's in the system the deal is done in, by its id (#468): the
+    // structure's own transfer rules apply -- its licence is asked of the new party, a siege
+    // refuses it (slice 5).
+    std::vector<int> structures;
 
-    bool Empty() const { return goods.empty() && credits <= 0 && charts.empty(); }
+    bool Empty() const
+    {
+        return goods.empty() && credits <= 0 && charts.empty() && ships.empty() &&
+               structures.empty();
+    }
 };
 
 // The most lines one bundle may carry on the wire, and the most a direct trade holds.

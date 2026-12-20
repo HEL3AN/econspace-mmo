@@ -38,7 +38,11 @@ inline constexpr size_t ROUTE_WAYPOINTS_MAX = 32;
 // instead of an error, and the failure would surface much later as a ship that does not
 // move or an account that reads zero.
 inline constexpr int PROTO_VERSION =
-    97;  // 97: a field with a life carries, as the layout's `completesAt`, the moment it is born --
+    98;  // 98: ships and structures in a bundle (#473 slice 5): a bundle carries `ships` and
+         // `structs`, a trade side and a contract describe each (`as`, `gas`: title, lines and
+         // what would stop it), the deal action `list` asks for what a pilot may put in and the
+         // player view's `offers` answers, once;
+         // 97: a field with a life carries, as the layout's `completesAt`, the moment it is born --
          // an omen's arrival -- and a comet is in every snapshot like a satellite (#617 slice 4);
          // 96: the module bar (#619): the verb `module` (switch a slot or a weapon group, regroup a
          // slot) and a PlayerView's `mods`, each active module's on, group, cycle and why it idles;
@@ -788,6 +792,20 @@ struct AssetView
     bool             locked = false;
 };
 
+// A ship or a structure in a bundle, as the server describes it to the one reading (#473 slice
+// 5). Nothing here is typed by a player: `title` says what it is, each of `lines` one fact a
+// buyer needs (a ship's hull, fit, hold and that its insurance lapses; a structure's system,
+// tier, damage, licence, debts and what the sale does to who holds the system), and `problem`
+// is what would stop the deal as it stands -- told before anyone accepts.
+struct OfferView
+{
+    std::string              kind;  // "ship" or "structure"
+    std::string              ref;   // a ship's id (#356), or a structure's id in this system
+    std::string              title;
+    std::vector<std::string> lines;
+    std::string              problem;  // empty: nothing in the way
+};
+
 // One side of a direct trade, as the server describes it (#473). On the receiving side a chart
 // carries what is new to the reader instead of a system.
 struct TradeSideView
@@ -796,6 +814,7 @@ struct TradeSideView
     std::vector<Exchange::GoodLine>  goods;
     long long                        credits = 0;
     std::vector<Exchange::ChartLine> charts;
+    std::vector<OfferView>           assets;  // ships and structures (slice 5)
     bool                             confirmed = false;
 };
 // The direct trade the pilot is in, or the pilots asking to start one (#473). `rev` is what a
@@ -829,6 +848,7 @@ struct DealView
     std::vector<Exchange::GoodLine> give, ask;
     long long                       giveCredits = 0, askCredits = 0;
     std::vector<std::string>        giveCharts;
+    std::vector<OfferView>          giveAssets;  // ships and structures it gives (slice 5)
     double fee = 0.0;  // what taking it costs the taker in the market's fee
     // Courier (#473 slice 4). `giveCredits` is the reward, `give` the goods carried.
     std::string kind;  // "exchange" or "courier"
@@ -935,6 +955,10 @@ struct PlayerView
     // (#472 slice 9): `hasAssets` says this is that one.
     bool                   hasAssets = false;
     std::vector<AssetView> assets;
+    // The ships and structures this pilot may put in a trade or a contract here (#473 slice 5),
+    // each described; sent once, with the next snapshot, after a deal action "list".
+    bool                   hasOffers = false;
+    std::vector<OfferView> offers;
     // Player account (server-authoritative, M4f): the client shows it as a mirror.
     // reputation/bounty — per faction (index = FactionId in this process's registry; on the
     // wire, keyed by faction id), skillXp — Piloting/Mining/Trading.
