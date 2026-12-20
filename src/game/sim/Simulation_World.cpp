@@ -1463,7 +1463,7 @@ nlohmann::json Simulation::WorldJson() const
 
 std::string Simulation::WorldText(const nlohmann::json& doc)
 {
-    return doc.dump(2) + "\n";
+    return doc.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
 }
 
 bool Simulation::SaveWorld(const std::string& path) const

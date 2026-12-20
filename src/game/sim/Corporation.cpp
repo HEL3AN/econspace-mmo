@@ -1,6 +1,7 @@
 #include "sim/Corporation.h"
 
 #include "core/Faction.h"
+#include "sim/Chat.h"
 #include "sim/Names.h"
 #include "sim/SaveFile.h"
 #include "sim/WorldRules.h"
@@ -332,7 +333,7 @@ Outcome Registry::Apply(const std::string& account, const Act& act,
         return Refuse("an office is rented through the world, not the registry alone");
     if (verb == "deposit" || verb == "withdraw")  // ...and where a pilot's money is (#509)
         return Refuse("the treasury is paid into and out of through the world, not the registry");
-    return Refuse("there is no corporation verb '" + act.verb.substr(0, 16) + "'");
+    return Refuse("there is no corporation verb '" + Chat::Sanitize(act.verb, 16) + "'");
 }
 
 Outcome Registry::Create(const std::string& account, const std::string& name,
@@ -391,7 +392,7 @@ Outcome Registry::InviteTo(const std::string& by, const std::string& pilot,
     if (who == by)
         return Refuse("you are a member already");
     if (online.count(who) == 0)
-        return Refuse("nobody called " + pilot.substr(0, 32) + " is online");
+        return Refuse("nobody called " + Chat::Sanitize(pilot, 32) + " is online");
     if (const Corp* theirs = Of(who))
         return Refuse(who + " is in " + Tag(*theirs) +
                       (theirs == in ? "" : " and has to leave it"));
@@ -425,7 +426,7 @@ Outcome Registry::Join(const std::string& account, const std::string& ticker, do
         return Refuse("you are in " + Tag(*c) + " already; leave it first");
     const Corp* found = FindTicker(ticker);
     if (found == nullptr)
-        return Refuse("there is no corporation [" + Upper(ticker).substr(0, 8) + "]");
+        return Refuse("there is no corporation [" + Chat::Sanitize(Upper(ticker), 8) + "]");
     Corp&      c = *Mutable(found->id);
     const auto it = std::find_if(c.invites.begin(), c.invites.end(),
                                  [&](const Invite& i) { return i.account == account; });
@@ -456,7 +457,7 @@ Outcome Registry::Decline(const std::string& account, const std::string& ticker)
 {
     const Corp* found = FindTicker(ticker);
     if (found == nullptr)
-        return Refuse("there is no corporation [" + Upper(ticker).substr(0, 8) + "]");
+        return Refuse("there is no corporation [" + Chat::Sanitize(Upper(ticker), 8) + "]");
     Corp&      c = *Mutable(found->id);
     const auto it = std::find_if(c.invites.begin(), c.invites.end(),
                                  [&](const Invite& i) { return i.account == account; });
@@ -525,7 +526,7 @@ Outcome Registry::Kick(const std::string& by, const std::string& pilot)
     const Member*     me = in->Find(by);
     const Member*     them = in->Find(who);
     if (them == nullptr)
-        return Refuse(pilot.substr(0, 32) + " is not in " + Tag(*in));
+        return Refuse(Chat::Sanitize(pilot, 32) + " is not in " + Tag(*in));
     if (who == by)
         return Refuse("to go, leave");
     // The CEO removes anyone; a director, only members -- not another director, nor the CEO.
@@ -556,7 +557,7 @@ Outcome Registry::SetRole(const std::string& by, const std::string& pilot, Role 
         return Refuse("only the CEO gives roles");
     const std::string who = Lower(pilot);
     if (in->Find(who) == nullptr)
-        return Refuse(pilot.substr(0, 32) + " is not in " + Tag(*in));
+        return Refuse(Chat::Sanitize(pilot, 32) + " is not in " + Tag(*in));
     if (who == by)
         return Refuse(role == Role::Ceo ? "you are the CEO already"
                                         : "make another member CEO, and you are a director");
@@ -649,7 +650,7 @@ Outcome Registry::SetEnemy(const std::string& by, const std::string& target,
             label = Tag(*other);
         }
     if (key.empty())
-        return Refuse("no faction or corporation is called '" + target.substr(0, 24) + "'");
+        return Refuse("no faction or corporation is called '" + Chat::Sanitize(target, 24) + "'");
     const bool had = in->enemies.count(key) != 0;
     if (add && !had && in->enemies.size() >= ENEMIES_MAX)
         return Refuse("a corporation names at most " + std::to_string(ENEMIES_MAX) + " enemies");
@@ -1568,7 +1569,8 @@ void Registry::RenameCharts(const std::map<std::string, std::string>& ids, bool 
 
 bool Registry::Save(const std::string& path) const
 {
-    return Save::WriteFileAtomic(path, ToJson().dump(2) + "\n", 1);
+    return Save::WriteFileAtomic(
+        path, ToJson().dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n", 1);
 }
 
 Save::Result Registry::Load(const std::string& path)

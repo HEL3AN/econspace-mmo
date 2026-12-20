@@ -14,6 +14,7 @@
 // its corporation's membership and settings, which only the corporation registry knows.
 
 #include "sim/Simulation.h"
+#include "sim/Chat.h"
 #include "core/Archetype.h"
 #include "core/Faction.h"
 #include "core/Fitting.h"
@@ -449,7 +450,7 @@ Corps::Outcome Simulation::ApplyPatrolAct(const std::string& account, const Corp
         if (design.empty())
         {
             Corps::Outcome o;
-            o.error = o.told = "there is no design '" + act.design.substr(0, 32) +
+            o.error = o.told = "there is no design '" + Chat::Sanitize(act.design, 32) +
                                "' in your library, nor a stock one by that id";
             return o;
         }
@@ -462,7 +463,7 @@ Corps::Outcome Simulation::ApplyPatrolAct(const std::string& account, const Corp
         if (d == nullptr || !Ships::Derive(cat, *d, stats, why) || stats.damage <= 0.0f)
         {
             Corps::Outcome o;
-            o.error = o.told = "'" + act.design.substr(0, 32) + "' carries no guns";
+            o.error = o.told = "'" + Chat::Sanitize(act.design, 32) + "' carries no guns";
             return o;
         }
         designName = act.design;

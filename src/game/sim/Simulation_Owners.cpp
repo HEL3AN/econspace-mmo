@@ -14,6 +14,7 @@
 
 #include "sim/Simulation.h"
 #include "sim/ClientSession.h"
+#include "sim/Chat.h"
 
 #include "core/Blueprint.h"
 #include "core/Faction.h"
@@ -189,14 +190,14 @@ Corps::Outcome Simulation::TransferStructure(const std::string& account, const s
     {
         to = Lower(pilot);
         if (online.count(to) == 0)
-            return Refuse(pilot.substr(0, 32) + " is not online: a structure is handed to a "
-                                                "pilot who is there to take it");
+            return Refuse(Chat::Sanitize(pilot, 32) + " is not online: a structure is handed to a "
+                                                      "pilot who is there to take it");
     }
     else if (!ticker.empty())
     {
         const Corps::Corp* c = corps_.FindTicker(ticker);
         if (c == nullptr)
-            return Refuse("there is no corporation [" + ticker.substr(0, 8) + "]");
+            return Refuse("there is no corporation [" + Chat::Sanitize(ticker, 8) + "]");
         to = Corps::OwnerOf(c->id);
     }
     else

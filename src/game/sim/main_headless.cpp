@@ -1065,13 +1065,17 @@ static void JoinPlayer(Simulation& sim, HostClient& hc, const std::string& accou
     // Set after the load, not before: an account file with no secret in it
     // (one written before #106) would otherwise overwrite what was just
     // registered with nothing.
-    if (hc.isNewAccount)
+    // ...and only where the account has none: a secret that is already there is never
+    // replaced by whoever answered a challenge as new (the legacy case is the one exception).
+    if (hc.isNewAccount && (s.authStored.size() != 64 || s.authSalt.empty()))
     {
         s.authSalt = hc.challengeSalt;
         s.authStored = hc.authStored;
         if (acct == Save::Result::Ok)
             Log::Printf("%s: an account that had no secret now has one.\n", hc.account.c_str());
     }
+    else if (hc.isNewAccount)
+        Log::Printf("%s: the account already had a secret; kept.\n", hc.account.c_str());
     hc.wasDocked = s.IsDocked();
     SendUniverse(hc, sim, net);  // the index first: the layout names a system
     const std::string lay = LayoutFor(sim, s.systemId, s);
@@ -2354,391 +2358,443 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
             std::string msg;
             while (hc.conn->Poll(msg))
             {
-                const std::string type = Proto::MessageType(msg);
-                if (type == "hello")
+                // One client's message never takes the server down: whatever decoding or
+                // applying it throws ends that client's connection and nothing else.
+                std::string type;
+                try
                 {
-                    Proto::Hello h;
-                    int          version = 0;
-                    const bool   fresh = hc.sessionId == 0 && hc.pendingAccount.empty();
-                    const Login::HelloVerdict verdict = Login::ReadHello(msg, fresh, h, version);
-                    if (verdict == Login::HelloVerdict::WrongVersion)
+                    type = Proto::MessageType(msg);
+                    if (type == "hello")
                     {
-                        // Told, with both numbers (#341): dropped in silence, a client one
-                        // version behind looked exactly like a server that was down.
-                        Proto::Bye bye;
-                        bye.reason = Host::VersionRefusal(version);
-                        hc.conn->Send(Proto::EncodeBye(bye));
-                        Log::Printf("Rejected a hello from a client speaking protocol v%d (this "
-                                    "server: v%d).\n",
-                                    version, Proto::PROTO_VERSION);
-                        hc.conn.reset();
-                        break;
-                    }
-                    if (verdict != Login::HelloVerdict::Ok)
-                    {
-                        Log::Printf("Rejected a hello (not a name, or a second one "
-                                    "on the same connection).\n");
-                        // Dropping the socket is the whole answer: a client that cannot
-                        // say who it is has nothing to be told.
-                        hc.conn.reset();
-                        break;
-                    }
-                    // Another build, or other data (#400): told which, and which build to get.
-                    if (const std::string why =
-                            Compat::Refusal(Version::NUMBER, sharedData, h.build, h.data);
-                        !why.empty())
-                    {
-                        Proto::Bye bye;
-                        bye.reason = why;
-                        hc.conn->Send(Proto::EncodeBye(bye));
-                        Log::Printf("%s: refused -- %s.\n", h.account.c_str(), why.c_str());
-                        hc.conn.reset();
-                        break;
-                    }
-                    // Not on the list, or banned (#400): told why, before a challenge -- so a
-                    // name that may not come in cannot create its account either.
-                    if (const std::string why = access.Refusal(h.account); !why.empty())
-                    {
-                        Proto::Bye bye;
-                        bye.reason = why;
-                        hc.conn->Send(Proto::EncodeBye(bye));
-                        Log::Printf("%s: refused from %s -- %s.\n", h.account.c_str(),
-                                    hc.conn->PeerAddress().c_str(), why.c_str());
-                        hc.pendingAccount = h.account;
-                        hc.conn.reset();
-                        break;
-                    }
-                    // Failed logins slow the next one down (#341): a wrong answer already
-                    // costs a socket, and now a wait that doubles each time.
-                    const std::string& from = hc.conn->PeerAddress();
-                    if (const double wait = gate.LoginWait(from, h.account, uptime); wait > 0.0)
-                    {
-                        Proto::Bye bye;
-                        bye.reason = "Too many failed logins for that account; try again in " +
-                                     std::to_string((int)std::ceil(wait)) + " s";
-                        hc.conn->Send(Proto::EncodeBye(bye));
-                        Log::Printf("%s: refused -- %.0f s of backoff left for %s.\n",
-                                    h.account.c_str(), wait, from.c_str());
-                        hc.pendingAccount = h.account;
-                        hc.conn.reset();
-                        break;
-                    }
-                    // A name is a claim, not a login (#106). Nothing is created here and
-                    // nobody is disturbed: the challenge goes out, and everything that
-                    // costs anyone anything waits for the proof.
-                    hc.pendingAccount = h.account;
-                    hc.nonce = Auth::MakeNonce();
-
-                    Proto::Challenge chal;
-                    chal.nonce = hc.nonce;
-                    const std::string  path = AccountPath(accountsDir, h.account);
-                    const Save::Result file = Host::ReadAccountAuth(path, chal.salt, hc.fileStored);
-                    // No file, or one written before secrets existed (#106): the next login
-                    // sets it, a migration hole that closes itself as accounts are used.
-                    hc.isNewAccount = chal.salt.empty() || hc.fileStored.empty();
-                    // A name that is playing is an account, file or not (#201). A new
-                    // account has no file until its first save, and a second login in that
-                    // window used to register a secret of its own and displace the owner.
-                    // The live session holds what the account is, so the newcomer has to
-                    // answer against that.
-                    if (hc.isNewAccount)
-                        for (const HostClient& other : clients)
+                        Proto::Hello h;
+                        int          version = 0;
+                        const bool   fresh = hc.sessionId == 0 && hc.pendingAccount.empty();
+                        const Login::HelloVerdict verdict =
+                            Login::ReadHello(msg, fresh, h, version);
+                        if (verdict == Login::HelloVerdict::WrongVersion)
                         {
-                            const ClientSession* os =
-                                other.sessionId != 0 && other.account == h.account
-                                    ? sim.Session(other.sessionId)
-                                    : nullptr;
-                            if (os != nullptr && os->authStored.size() == 64)
-                            {
-                                chal.salt = os->authSalt;
-                                hc.fileStored = os->authStored;
-                                hc.isNewAccount = false;
-                                break;
-                            }
-                            // ...and so is one still choosing where to start (#342 S2): it
-                            // has proved a secret and has no session to hold it yet.
-                            if (other.awaitingStart && other.account == h.account &&
-                                other.isNewAccount && other.authStored.size() == 64)
-                            {
-                                chal.salt = other.challengeSalt;
-                                hc.fileStored = other.authStored;
-                                hc.isNewAccount = false;
-                                break;
-                            }
-                        }
-                    if (hc.isNewAccount && file == Save::Result::Corrupt)
-                    {
-                        // A damaged file is an account that exists (#341). Read as a free
-                        // name, it went to whoever logged in under it first; the owner has
-                        // to have it restored from its backup instead.
-                        Proto::Bye bye;
-                        bye.reason = "That account's file is damaged; ask the server's "
-                                     "operator to restore it";
-                        hc.conn->Send(Proto::EncodeBye(bye));
-                        Log::Printf("%s: refused -- %s is damaged (the previous save is %s).\n",
-                                    h.account.c_str(), path.c_str(),
-                                    Save::BackupPath(path, 1).c_str());
-                        hc.conn.reset();
-                        break;
-                    }
-                    if (hc.isNewAccount && !gate.MayRegister(from, uptime))
-                    {
-                        // Accounts are free; a script that makes them by the thousand is
-                        // what makes them cost something (#341).
-                        Proto::Bye bye;
-                        bye.reason = "Too many new accounts from your address; try again later";
-                        hc.conn->Send(Proto::EncodeBye(bye));
-                        Log::Printf("%s: refused -- %s has made its new accounts for the hour.\n",
-                                    h.account.c_str(), from.c_str());
-                        hc.conn.reset();
-                        break;
-                    }
-                    if (hc.isNewAccount)
-                        chal.salt = Auth::MakeSalt();  // this login will set the secret
-                    chal.isNew = hc.isNewAccount;
-                    hc.challengeSalt = chal.salt;
-                    hc.conn->Send(Proto::EncodeChallenge(chal));
-                    continue;
-                }
-                if (type == "auth")
-                {
-                    Proto::Auth a;
-                    if (hc.sessionId != 0 || hc.pendingAccount.empty() ||
-                        !Proto::DecodeAuth(msg, a))
-                    {
-                        hc.conn.reset();
-                        break;
-                    }
-                    // A new account is taken at its word once -- there is nothing to check
-                    // it against yet -- but the proof still has to match the value being
-                    // registered, so a client that gets this wrong is caught rather than
-                    // creating an account nobody can log into afterwards.
-                    if (!Login::AnswerAccepted(hc.isNewAccount, hc.fileStored, a, hc.nonce))
-                    {
-                        // One guess per connection: a wrong answer ends it, so guessing
-                        // costs a fresh socket every time.
-                        Proto::Bye bye;
-                        bye.reason = hc.isNewAccount ? "Could not create that account"
-                                                     : "Wrong secret for that account";
-                        hc.conn->Send(Proto::EncodeBye(bye));
-                        Log::Printf("%s: refused (%s).\n", hc.pendingAccount.c_str(),
-                                    hc.isNewAccount ? "bad registration" : "wrong secret");
-                        gate.LoginFailed(hc.conn->PeerAddress(), hc.pendingAccount, uptime);
-                        hc.conn.reset();
-                        break;
-                    }
-                    Proto::Hello h;
-                    h.account = hc.pendingAccount;
-                    gate.LoginSucceeded(hc.conn->PeerAddress(), h.account);
-                    if (hc.isNewAccount)
-                        gate.Registered(hc.conn->PeerAddress(), uptime);
-
-                    // One account, one session (#105). Two connections claiming the same
-                    // name used to get a ship each and the whole balance each, and
-                    // whichever left last wrote its copy over the other's.
-                    //
-                    // The newcomer wins, and only once it has proved itself: displacing on
-                    // the claim alone would have handed anyone a way to kick anyone (#106).
-                    // Between refusing and displacing, this is the one that always lets the
-                    // real owner back in after a crash instead of locking them out of their
-                    // own account until a dead socket times out.
-                    for (HostClient& other : clients)
-                    {
-                        if (&other == &hc || other.account != h.account ||
-                            (other.sessionId == 0 && !other.awaitingStart))
-                            continue;
-                        other.awaitingStart = false;
-                        if (ClientSession* os = sim.Session(other.sessionId))
-                        {
-                            // Saved before it is taken away: what they earned up to this
-                            // moment is theirs, and the new session loads that file next.
-                            if (!other.accountReadOnly)
-                                sim.SaveAccount(*os, AccountPath(accountsDir, other.account));
-                            sim.DestroySession(other.sessionId);
-                        }
-                        // Say why before going. Send pumps synchronously, so on any socket
-                        // that is not already backed up this reaches them; if it does not,
-                        // they see a plain disconnect -- which is all they used to see.
-                        Proto::Bye bye;
-                        bye.reason = "Signed in from somewhere else";
-                        if (other.conn)
-                            other.conn->Send(Proto::EncodeBye(bye));
-                        other.sessionId = 0;
-                        other.evicted = true;
-                        if (other.lingering)
-                            Log::Printf("%s is back; the ship left in space is flown again.\n",
-                                        h.account.c_str());
-                        else
+                            // Told, with both numbers (#341): dropped in silence, a client one
+                            // version behind looked exactly like a server that was down.
+                            Proto::Bye bye;
+                            bye.reason = Host::VersionRefusal(version);
+                            hc.conn->Send(Proto::EncodeBye(bye));
                             Log::Printf(
-                                "%s signed in again; the earlier connection was displaced.\n",
-                                h.account.c_str());
-                    }
-
-                    // Where they begin (#342 S2): where they left off, if this galaxy still
-                    // has it; otherwise a start -- theirs to choose unless the server deals.
-                    hc.account = h.account;
-                    hc.authStored = a.stored;
-                    if (!Host::NeedsStart(sim, AccountPath(accountsDir, h.account)))
-                        JoinPlayer(sim, hc, accountsDir, std::string(), net);
-                    else if (randomStarts)
-                        JoinPlayer(sim, hc, accountsDir,
-                                   Host::PickStart(sim, std::string(), true, roll()), net);
-                    else
-                    {
-                        hc.conn->Send(Proto::EncodeStarts(Host::StartsMessage(sim, randomStarts)));
-                        hc.awaitingStart = true;
-                        hc.silentFor = 0.0;
-                        Log::Printf("%s: choosing where to start.\n", h.account.c_str());
-                    }
-                    continue;
-                }
-                if (type == "start")
-                {
-                    // The answer to the starts (#342 S2), once, and only when asked for.
-                    Proto::ChooseStart choice;
-                    if (!hc.awaitingStart || !Proto::DecodeChooseStart(msg, choice))
-                        continue;
-                    hc.awaitingStart = false;
-                    JoinPlayer(sim, hc, accountsDir,
-                               Host::PickStart(sim, choice.system, randomStarts, roll()), net);
-                    continue;
-                }
-                // Anything else before the hello is from a client that has not said who it
-                // is; there is no player to apply it to.
-                ClientSession* s = sim.Session(hc.sessionId);
-                // An acknowledgement is not a tick of anything, so it is not on the budget.
-                if (type == "ack")
-                {
-                    Proto::Ack a;
-                    if (s != nullptr && Proto::DecodeAck(msg, a))
-                        hc.snapOut.Acknowledge(a.snapshot);
-                    continue;
-                }
-                // A frame-time report (#363): logged for the operator, at most one a minute from
-                // a pilot, and nothing else is done with it.
-                if (type == "perf")
-                {
-                    Proto::PerfReport r;
-                    if (s != nullptr && hc.perfQuiet >= 60.0 && Proto::DecodePerfReport(msg, r))
-                    {
-                        hc.perfQuiet = 0.0;
-                        Log::Printf("%s\n", Proto::PerfLogLine(hc.account, r).c_str());
-                    }
-                    continue;
-                }
-                // Nor is a line of chat (#347): the hub has a limit of its own for talking.
-                if (type == "say")
-                {
-                    Proto::ChatSay say;
-                    if (s == nullptr || !Proto::DecodeChatSay(msg, say))
-                        continue;
-                    const std::vector<Chat::Pilot> online = ChatPilots(clients, sim);
-                    Chat::Pilot                    from(hc.sessionId, hc.account, s->systemId);
-                    for (const Chat::Pilot& p : online)
-                        if (p.id == hc.sessionId)
-                            from = p;  // with their corporation, for the corp channel (#347)
-                    const std::vector<Chat::Delivery> out =
-                        chat.Say(from, say, online, ChatClock());
-                    // In the log for the operator to moderate by: what was said in a system,
-                    // and that a private line was sent -- not what it said.
-                    if (!out.empty() && out[0].line.channel == Chat::LOCAL)
-                        Log::Printf("chat [%s] %s: %s\n", s->systemId.c_str(), hc.account.c_str(),
-                                    out[0].line.text.c_str());
-                    else if (!out.empty() && out[0].line.channel == Chat::PRIVATE)
-                        Log::Printf("chat: %s -> %s (private)\n", hc.account.c_str(),
-                                    out[0].line.to.c_str());
-                    SendChat(clients, out, net);
-                    continue;
-                }
-                // Nor is a corporation's verb (#347). Answered with a notice in chat; the views
-                // it changed go out below, and the file is written at once.
-                if (type == "corp")
-                {
-                    Proto::CorpAct act;
-                    if (s == nullptr || !Proto::DecodeCorpAct(msg, act))
-                        continue;
-                    const std::vector<Chat::Pilot> online = ChatPilots(clients, sim);
-                    std::set<std::string>          names;
-                    for (const Chat::Pilot& p : online)
-                        names.insert(p.name);
-                    const double         now = ChatClock();
-                    const Corps::Outcome o = sim.ApplyCorpAct(
-                        hc.account,
-                        { act.verb, act.name, act.ticker, act.pilot, act.role, act.value,
-                          act.system, act.design, act.engage, act.threshold, act.allow, act.right },
-                        names, now);
-                    std::vector<Chat::Delivery> out;
-                    Chat::Delivery              told;
-                    told.to = hc.sessionId;
-                    told.line.channel = Chat::NOTICE;
-                    told.line.text = o.Ok() ? o.told : "Corporation: " + o.told;
-                    told.line.at = (long long)now;
-                    out.push_back(told);
-                    // A pilot who founds or joins a corporation brings their charts (#431).
-                    if (o.Ok())
-                        sim.ShareCharts(*s);
-                    if (o.Ok())
-                    {
-                        Log::Printf("corp: %s %s -> %s\n", hc.account.c_str(), act.verb.c_str(),
-                                    o.told.c_str());
-                        const Corps::Corp* c = sim.Corporations().Find(o.corp);
-                        if (c != nullptr && !o.announce.empty())
-                            for (Chat::Delivery& d :
-                                 chat.ToCorp(c->id, c->ticker, o.announce, online, now))
-                                if (d.to != hc.sessionId)
-                                    out.push_back(std::move(d));
-                        for (const Chat::Pilot& p : online)
-                            if (!o.subject.empty() && p.name == o.subject)
-                            {
-                                Chat::Delivery inv;
-                                inv.to = p.id;
-                                inv.line.channel = Chat::NOTICE;
-                                inv.line.text = o.subjectText;
-                                inv.line.at = (long long)now;
-                                out.push_back(inv);
-                            }
-                    }
-                    SendChat(clients, out, net);
-                    continue;
-                }
-                if (type == "act" && s != nullptr)
-                {
-                    if (hc.actionBudget < 1.0)
-                    {
-                        // An action is not replayed like a command: the pilot is told, so the
-                        // verb that did not happen does not look as if it did.
-                        s->RecordEvent(Ev::Kind::Notice, "Too many requests at once; ignored");
-                        if (!hc.actionThrottleReported)
+                                "Rejected a hello from a client speaking protocol v%d (this "
+                                "server: v%d).\n",
+                                version, Proto::PROTO_VERSION);
+                            hc.conn.reset();
+                            break;
+                        }
+                        if (verdict != Login::HelloVerdict::Ok)
                         {
-                            hc.actionThrottleReported = true;
-                            Log::Printf("%s is sending actions faster than the simulation "
-                                        "runs; the extra ones are ignored.\n",
+                            Log::Printf("Rejected a hello (not a name, or a second one "
+                                        "on the same connection).\n");
+                            // Dropping the socket is the whole answer: a client that cannot
+                            // say who it is has nothing to be told.
+                            hc.conn.reset();
+                            break;
+                        }
+                        // Another build, or other data (#400): told which, and which build to get.
+                        if (const std::string why =
+                                Compat::Refusal(Version::NUMBER, sharedData, h.build, h.data);
+                            !why.empty())
+                        {
+                            Proto::Bye bye;
+                            bye.reason = why;
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            Log::Printf("%s: refused -- %s.\n", h.account.c_str(), why.c_str());
+                            hc.conn.reset();
+                            break;
+                        }
+                        // Not on the list, or banned (#400): told why, before a challenge -- so a
+                        // name that may not come in cannot create its account either.
+                        if (const std::string why = access.Refusal(h.account); !why.empty())
+                        {
+                            Proto::Bye bye;
+                            bye.reason = why;
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            Log::Printf("%s: refused from %s -- %s.\n", h.account.c_str(),
+                                        hc.conn->PeerAddress().c_str(), why.c_str());
+                            hc.pendingAccount = h.account;
+                            hc.conn.reset();
+                            break;
+                        }
+                        // Failed logins slow the next one down (#341): a wrong answer already
+                        // costs a socket, and now a wait that doubles each time.
+                        const std::string& from = hc.conn->PeerAddress();
+                        if (const double wait = gate.LoginWait(from, h.account, uptime); wait > 0.0)
+                        {
+                            Proto::Bye bye;
+                            bye.reason = "Too many failed logins for that account; try again in " +
+                                         std::to_string((int)std::ceil(wait)) + " s";
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            Log::Printf("%s: refused -- %.0f s of backoff left for %s.\n",
+                                        h.account.c_str(), wait, from.c_str());
+                            hc.pendingAccount = h.account;
+                            hc.conn.reset();
+                            break;
+                        }
+                        // A name is a claim, not a login (#106). Nothing is created here and
+                        // nobody is disturbed: the challenge goes out, and everything that
+                        // costs anyone anything waits for the proof.
+                        hc.pendingAccount = h.account;
+                        hc.nonce = Auth::MakeNonce();
+
+                        Proto::Challenge chal;
+                        chal.nonce = hc.nonce;
+                        const std::string  path = AccountPath(accountsDir, h.account);
+                        const Save::Result file =
+                            Host::ReadAccountAuth(path, chal.salt, hc.fileStored);
+                        // No file, or one written before secrets existed (#106): the next login
+                        // sets it, a migration hole that closes itself as accounts are used.
+                        hc.isNewAccount = chal.salt.empty() || hc.fileStored.empty();
+                        // A name that is playing is an account, file or not (#201). A new
+                        // account has no file until its first save, and a second login in that
+                        // window used to register a secret of its own and displace the owner.
+                        // The live session holds what the account is, so the newcomer has to
+                        // answer against that.
+                        if (hc.isNewAccount)
+                            for (const HostClient& other : clients)
+                            {
+                                const ClientSession* os =
+                                    other.sessionId != 0 && other.account == h.account
+                                        ? sim.Session(other.sessionId)
+                                        : nullptr;
+                                if (os != nullptr && os->authStored.size() == 64)
+                                {
+                                    chal.salt = os->authSalt;
+                                    hc.fileStored = os->authStored;
+                                    hc.isNewAccount = false;
+                                    break;
+                                }
+                                // ...and so is one still choosing where to start (#342 S2): it
+                                // has proved a secret and has no session to hold it yet.
+                                if (other.awaitingStart && other.account == h.account &&
+                                    other.isNewAccount && other.authStored.size() == 64)
+                                {
+                                    chal.salt = other.challengeSalt;
+                                    hc.fileStored = other.authStored;
+                                    hc.isNewAccount = false;
+                                    break;
+                                }
+                            }
+                        if (hc.isNewAccount && file == Save::Result::Corrupt)
+                        {
+                            // A damaged file is an account that exists (#341). Read as a free
+                            // name, it went to whoever logged in under it first; the owner has
+                            // to have it restored from its backup instead.
+                            Proto::Bye bye;
+                            bye.reason = "That account's file is damaged; ask the server's "
+                                         "operator to restore it";
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            Log::Printf("%s: refused -- %s is damaged (the previous save is %s).\n",
+                                        h.account.c_str(), path.c_str(),
+                                        Save::BackupPath(path, 1).c_str());
+                            hc.conn.reset();
+                            break;
+                        }
+                        if (hc.isNewAccount && !gate.MayRegister(from, uptime))
+                        {
+                            // Accounts are free; a script that makes them by the thousand is
+                            // what makes them cost something (#341).
+                            Proto::Bye bye;
+                            bye.reason = "Too many new accounts from your address; try again later";
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            Log::Printf(
+                                "%s: refused -- %s has made its new accounts for the hour.\n",
+                                h.account.c_str(), from.c_str());
+                            hc.conn.reset();
+                            break;
+                        }
+                        if (hc.isNewAccount)
+                            chal.salt = Auth::MakeSalt();  // this login will set the secret
+                        chal.isNew = hc.isNewAccount;
+                        hc.challengeSalt = chal.salt;
+                        hc.conn->Send(Proto::EncodeChallenge(chal));
+                        continue;
+                    }
+                    if (type == "auth")
+                    {
+                        Proto::Auth a;
+                        if (hc.sessionId != 0 || hc.pendingAccount.empty() ||
+                            !Proto::DecodeAuth(msg, a))
+                        {
+                            hc.conn.reset();
+                            break;
+                        }
+                        // A new account is taken at its word once -- there is nothing to check
+                        // it against yet -- but the proof still has to match the value being
+                        // registered, so a client that gets this wrong is caught rather than
+                        // creating an account nobody can log into afterwards.
+                        // The name was free at the hello, which may be half a minute ago: asked
+                        // again now, or a registration made in between could be taken over.
+                        bool nameTaken = false;
+                        if (hc.isNewAccount)
+                        {
+                            bool heldLive = false;
+                            for (const HostClient& other : clients)
+                            {
+                                if (&other == &hc || other.account != hc.pendingAccount)
+                                    continue;
+                                const ClientSession* os =
+                                    other.sessionId != 0 ? sim.Session(other.sessionId) : nullptr;
+                                if ((os != nullptr && os->authStored.size() == 64) ||
+                                    (other.awaitingStart && other.authStored.size() == 64))
+                                    heldLive = true;
+                            }
+                            nameTaken = !Host::NameFreeToRegister(
+                                AccountPath(accountsDir, hc.pendingAccount), heldLive);
+                        }
+                        if (nameTaken ||
+                            !Login::AnswerAccepted(hc.isNewAccount, hc.fileStored, a, hc.nonce))
+                        {
+                            // One guess per connection: a wrong answer ends it, so guessing
+                            // costs a fresh socket every time.
+                            Proto::Bye bye;
+                            bye.reason = hc.isNewAccount ? "Could not create that account"
+                                                         : "Wrong secret for that account";
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            Log::Printf("%s: refused (%s).\n", hc.pendingAccount.c_str(),
+                                        hc.isNewAccount ? "bad registration" : "wrong secret");
+                            gate.LoginFailed(hc.conn->PeerAddress(), hc.pendingAccount, uptime);
+                            hc.conn.reset();
+                            break;
+                        }
+                        Proto::Hello h;
+                        h.account = hc.pendingAccount;
+                        gate.LoginSucceeded(hc.conn->PeerAddress(), h.account);
+                        if (hc.isNewAccount)
+                            gate.Registered(hc.conn->PeerAddress(), uptime);
+
+                        // One account, one session (#105). Two connections claiming the same
+                        // name used to get a ship each and the whole balance each, and
+                        // whichever left last wrote its copy over the other's.
+                        //
+                        // The newcomer wins, and only once it has proved itself: displacing on
+                        // the claim alone would have handed anyone a way to kick anyone (#106).
+                        // Between refusing and displacing, this is the one that always lets the
+                        // real owner back in after a crash instead of locking them out of their
+                        // own account until a dead socket times out.
+                        for (HostClient& other : clients)
+                        {
+                            if (&other == &hc || other.account != h.account ||
+                                (other.sessionId == 0 && !other.awaitingStart))
+                                continue;
+                            other.awaitingStart = false;
+                            if (ClientSession* os = sim.Session(other.sessionId))
+                            {
+                                // Saved before it is taken away: what they earned up to this
+                                // moment is theirs, and the new session loads that file next.
+                                if (!other.accountReadOnly)
+                                    sim.SaveAccount(*os, AccountPath(accountsDir, other.account));
+                                sim.DestroySession(other.sessionId);
+                            }
+                            // Say why before going. Send pumps synchronously, so on any socket
+                            // that is not already backed up this reaches them; if it does not,
+                            // they see a plain disconnect -- which is all they used to see.
+                            Proto::Bye bye;
+                            bye.reason = "Signed in from somewhere else";
+                            if (other.conn)
+                                other.conn->Send(Proto::EncodeBye(bye));
+                            other.sessionId = 0;
+                            other.evicted = true;
+                            if (other.lingering)
+                                Log::Printf("%s is back; the ship left in space is flown again.\n",
+                                            h.account.c_str());
+                            else
+                                Log::Printf(
+                                    "%s signed in again; the earlier connection was displaced.\n",
+                                    h.account.c_str());
+                        }
+
+                        // Where they begin (#342 S2): where they left off, if this galaxy still
+                        // has it; otherwise a start -- theirs to choose unless the server deals.
+                        hc.account = h.account;
+                        hc.authStored = a.stored;
+                        if (!Host::NeedsStart(sim, AccountPath(accountsDir, h.account)))
+                            JoinPlayer(sim, hc, accountsDir, std::string(), net);
+                        else if (randomStarts)
+                            JoinPlayer(sim, hc, accountsDir,
+                                       Host::PickStart(sim, std::string(), true, roll()), net);
+                        else
+                        {
+                            hc.conn->Send(
+                                Proto::EncodeStarts(Host::StartsMessage(sim, randomStarts)));
+                            hc.awaitingStart = true;
+                            hc.silentFor = 0.0;
+                            Log::Printf("%s: choosing where to start.\n", h.account.c_str());
+                        }
+                        continue;
+                    }
+                    if (type == "start")
+                    {
+                        // The answer to the starts (#342 S2), once, and only when asked for.
+                        Proto::ChooseStart choice;
+                        if (!hc.awaitingStart || !Proto::DecodeChooseStart(msg, choice))
+                            continue;
+                        hc.awaitingStart = false;
+                        JoinPlayer(sim, hc, accountsDir,
+                                   Host::PickStart(sim, choice.system, randomStarts, roll()), net);
+                        continue;
+                    }
+                    // Anything else before the hello is from a client that has not said who it
+                    // is; there is no player to apply it to.
+                    ClientSession* s = sim.Session(hc.sessionId);
+                    // An acknowledgement is not a tick of anything, so it is not on the budget.
+                    if (type == "ack")
+                    {
+                        Proto::Ack a;
+                        if (s != nullptr && Proto::DecodeAck(msg, a))
+                            hc.snapOut.Acknowledge(a.snapshot);
+                        continue;
+                    }
+                    // A frame-time report (#363): logged for the operator, at most one a minute
+                    // from a pilot, and nothing else is done with it.
+                    if (type == "perf")
+                    {
+                        Proto::PerfReport r;
+                        if (s != nullptr && hc.perfQuiet >= 60.0 && Proto::DecodePerfReport(msg, r))
+                        {
+                            hc.perfQuiet = 0.0;
+                            Log::Printf("%s\n", Proto::PerfLogLine(hc.account, r).c_str());
+                        }
+                        continue;
+                    }
+                    // Nor is a line of chat (#347): the hub has a limit of its own for talking.
+                    if (type == "say")
+                    {
+                        Proto::ChatSay say;
+                        if (s == nullptr || !Proto::DecodeChatSay(msg, say))
+                            continue;
+                        const std::vector<Chat::Pilot> online = ChatPilots(clients, sim);
+                        Chat::Pilot                    from(hc.sessionId, hc.account, s->systemId);
+                        for (const Chat::Pilot& p : online)
+                            if (p.id == hc.sessionId)
+                                from = p;  // with their corporation, for the corp channel (#347)
+                        const std::vector<Chat::Delivery> out =
+                            chat.Say(from, say, online, ChatClock());
+                        // In the log for the operator to moderate by: what was said in a system,
+                        // and that a private line was sent -- not what it said.
+                        if (!out.empty() && out[0].line.channel == Chat::LOCAL)
+                            Log::Printf("chat [%s] %s: %s\n", s->systemId.c_str(),
+                                        hc.account.c_str(), out[0].line.text.c_str());
+                        else if (!out.empty() && out[0].line.channel == Chat::PRIVATE)
+                            Log::Printf("chat: %s -> %s (private)\n", hc.account.c_str(),
+                                        out[0].line.to.c_str());
+                        SendChat(clients, out, net);
+                        continue;
+                    }
+                    // Nor is a corporation's verb (#347). Answered with a notice in chat; the views
+                    // it changed go out below, and the file is written at once.
+                    if (type == "corp")
+                    {
+                        Proto::CorpAct act;
+                        if (s == nullptr || !Proto::DecodeCorpAct(msg, act))
+                            continue;
+                        const std::vector<Chat::Pilot> online = ChatPilots(clients, sim);
+                        std::set<std::string>          names;
+                        for (const Chat::Pilot& p : online)
+                            names.insert(p.name);
+                        const double         now = ChatClock();
+                        const Corps::Outcome o =
+                            sim.ApplyCorpAct(hc.account,
+                                             { act.verb, act.name, act.ticker, act.pilot, act.role,
+                                               act.value, act.system, act.design, act.engage,
+                                               act.threshold, act.allow, act.right },
+                                             names, now);
+                        std::vector<Chat::Delivery> out;
+                        Chat::Delivery              told;
+                        told.to = hc.sessionId;
+                        told.line.channel = Chat::NOTICE;
+                        told.line.text = o.Ok() ? o.told : "Corporation: " + o.told;
+                        told.line.at = (long long)now;
+                        out.push_back(told);
+                        // A pilot who founds or joins a corporation brings their charts (#431).
+                        if (o.Ok())
+                            sim.ShareCharts(*s);
+                        if (o.Ok())
+                        {
+                            Log::Printf("corp: %s %s -> %s\n", hc.account.c_str(), act.verb.c_str(),
+                                        o.told.c_str());
+                            const Corps::Corp* c = sim.Corporations().Find(o.corp);
+                            if (c != nullptr && !o.announce.empty())
+                                for (Chat::Delivery& d :
+                                     chat.ToCorp(c->id, c->ticker, o.announce, online, now))
+                                    if (d.to != hc.sessionId)
+                                        out.push_back(std::move(d));
+                            for (const Chat::Pilot& p : online)
+                                if (!o.subject.empty() && p.name == o.subject)
+                                {
+                                    Chat::Delivery inv;
+                                    inv.to = p.id;
+                                    inv.line.channel = Chat::NOTICE;
+                                    inv.line.text = o.subjectText;
+                                    inv.line.at = (long long)now;
+                                    out.push_back(inv);
+                                }
+                        }
+                        SendChat(clients, out, net);
+                        continue;
+                    }
+                    if (type == "act" && s != nullptr)
+                    {
+                        if (hc.actionBudget < 1.0)
+                        {
+                            // An action is not replayed like a command: the pilot is told, so the
+                            // verb that did not happen does not look as if it did.
+                            s->RecordEvent(Ev::Kind::Notice, "Too many requests at once; ignored");
+                            if (!hc.actionThrottleReported)
+                            {
+                                hc.actionThrottleReported = true;
+                                Log::Printf("%s is sending actions faster than the simulation "
+                                            "runs; the extra ones are ignored.\n",
+                                            hc.account.c_str());
+                            }
+                            continue;
+                        }
+                        hc.actionBudget -= 1.0;
+                        if (HostApplyAction(msg, sim, *s, acks[hc.sessionId]))
+                            layoutDirty[hc.sessionId] = true;
+                        continue;
+                    }
+                    if (type != "cmd" || s == nullptr)
+                        continue;
+                    if (hc.tickBudget < 1.0)
+                    {
+                        // Not acknowledged either: the client replays what the server has not
+                        // confirmed, so the input comes back rather than being lost.
+                        if (!hc.throttleReported)
+                        {
+                            hc.throttleReported = true;
+                            Log::Printf("%s is sending commands faster than the simulation runs; "
+                                        "the extra ones are ignored.\n",
                                         hc.account.c_str());
                         }
                         continue;
                     }
-                    hc.actionBudget -= 1.0;
-                    if (HostApplyAction(msg, sim, *s, acks[hc.sessionId]))
-                        layoutDirty[hc.sessionId] = true;
-                    continue;
+                    hc.tickBudget -= 1.0;
+                    HostApplyCommand(msg, sim, *s, dt, hc.lastSeq, fires);
                 }
-                if (type != "cmd" || s == nullptr)
-                    continue;
-                if (hc.tickBudget < 1.0)
+                catch (const std::exception& e)
                 {
-                    // Not acknowledged either: the client replays what the server has not
-                    // confirmed, so the input comes back rather than being lost.
-                    if (!hc.throttleReported)
+                    Log::Printf("%s: a '%s' message failed (%s); the client is dropped.\n",
+                                (hc.account.empty() ? hc.pendingAccount : hc.account).c_str(),
+                                type.c_str(), e.what());
+                    if (hc.conn)
                     {
-                        hc.throttleReported = true;
-                        Log::Printf("%s is sending commands faster than the simulation runs; "
-                                    "the extra ones are ignored.\n",
-                                    hc.account.c_str());
+                        try
+                        {
+                            Proto::Bye bye;
+                            bye.reason = "The server could not handle a message from you";
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                        }
+                        catch (const std::exception&)
+                        {
+                        }
+                        hc.conn.reset();
                     }
-                    continue;
+                    break;
                 }
-                hc.tickBudget -= 1.0;
-                HostApplyCommand(msg, sim, *s, dt, hc.lastSeq, fires);
             }
 
             // Account checkpoint on a dock-state change: on docking -- commit what was
@@ -3272,7 +3328,8 @@ static int RegenerateCommand(int slot, const std::string& worldDir)
                 ++it;
         }
     }
-    if (!Save::WriteFileAtomic(worldPath, j.dump(2) + "\n", 3))
+    if (!Save::WriteFileAtomic(
+            worldPath, j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n", 3))
     {
         fprintf(stderr,
                 "regenerate: %s could not be written; the region file is new, so put "

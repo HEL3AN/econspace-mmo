@@ -8,6 +8,7 @@
 #include "entities/Ship.h"
 #include "entities/ShipType.h"
 #include "entities/Station.h"
+#include "sim/Chat.h"
 #include "sim/ClientSession.h"
 #include "sim/InventoryList.h"
 #include "sim/Protocol.h"
@@ -269,4 +270,16 @@ TEST_CASE(
 
     CHECK(d.sim.SetLivery(*d.s, "default"));
     CHECK(d.s->livery.empty());
+}
+
+TEST_CASE("Livery: a long non-ASCII id is cut by code point, so the notice is valid UTF-8")
+{
+    Docked      d;
+    std::string id;
+    for (int i = 0; i < 60; i++)
+        id += "\xE2\x82\xAC";  // three bytes each: a byte cut at 48 would split one
+    const int seq = d.s->LastEventSeq();
+    CHECK_FALSE(d.sim.SetLivery(*d.s, id));
+    for (const Ev::Event& e : d.s->EventsSince(seq))
+        CHECK(Chat::Sanitize(e.text, 1000) == e.text);
 }

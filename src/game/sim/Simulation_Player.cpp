@@ -8,6 +8,7 @@
 #include "core/Paint.h"
 #include "sim/Simulation.h"
 #include "sim/ClientSession.h"
+#include "sim/Chat.h"
 #include "sim/PlayerStep.h"
 #include "sim/SaveFile.h"
 #include "sim/WorldRules.h"
@@ -1543,7 +1544,7 @@ bool Simulation::SetLivery(ClientSession& s, const std::string& id)
     std::string canonical, palette;
     if (!CanonicalLivery(id, canonical, palette))
     {
-        s.RecordEvent(Ev::Kind::Notice, "Unknown livery '" + id.substr(0, 48) + "'");
+        s.RecordEvent(Ev::Kind::Notice, "Unknown livery '" + Chat::Sanitize(id, 48) + "'");
         return false;
     }
     s.livery = canonical;
@@ -2393,7 +2394,9 @@ bool Simulation::SaveAccount(const ClientSession& s, const std::string& path)
 
     // Atomically, with an older copy kept (#341): a truncated account file used to read as a
     // name nobody had taken, and the first person to log in under it claimed it.
-    return Save::WriteFileAtomic(path, j.dump(2) + "\n", ACCOUNT_BACKUPS);
+    return Save::WriteFileAtomic(
+        path, j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n",
+        ACCOUNT_BACKUPS);
 }
 
 Save::Result Simulation::AppendPendingJournal(const std::string&            path,
@@ -2417,8 +2420,11 @@ Save::Result Simulation::AppendPendingJournal(const std::string&            path
     while (journal.size() > MAX_PENDING_JOURNAL)
         journal.erase(journal.begin());
     j["journal"] = journal;
-    return Save::WriteFileAtomic(path, j.dump(2) + "\n", ACCOUNT_BACKUPS) ? Save::Result::Ok
-                                                                          : Save::Result::Corrupt;
+    return Save::WriteFileAtomic(
+               path, j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n",
+               ACCOUNT_BACKUPS)
+               ? Save::Result::Ok
+               : Save::Result::Corrupt;
 }
 
 Save::Result Simulation::LoadAccount(ClientSession& s, const std::string& path)
