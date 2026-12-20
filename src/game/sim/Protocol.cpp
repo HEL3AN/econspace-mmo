@@ -1095,6 +1095,11 @@ struct ActionWriter
         Verb("lock");
         j["id"] = a.id;
     }
+    void operator()(const Act::SetSafety& a) const
+    {
+        Verb("safety");
+        j["level"] = a.level;
+    }
     void operator()(const Act::Unlock& a) const
     {
         Verb("unlock");
@@ -1584,6 +1589,12 @@ bool ReadAction(const json& j, Proto::Action& out)
         ok = ReadInt(j, "id", 0, 0, ID_MAX, a.id);
         out = std::move(a);
     }
+    else if (verb == "safety")
+    {
+        Proto::Act::SetSafety a;
+        ok = ReadInt(j, "level", 0, 0, 2, a.level);
+        out = std::move(a);
+    }
     else if (verb == "unlock")
     {
         Proto::Act::Unlock a;
@@ -1849,6 +1860,8 @@ json PlayerJson(const Proto::PlayerView& p)
         j["secSt"] = Round2(p.securityStatus);
     if (p.criminalLeft > 0.0)
         j["crimLeft"] = std::ceil(p.criminalLeft);  // whole seconds
+    if (p.safety != 0)
+        j["safety"] = p.safety;  // green is the default and is not sent (#651)
     // Only when there is one; as a field of the player it goes again only when it changes.
     if (!p.library.empty())
     {
@@ -2049,6 +2062,7 @@ void ReadPlayer(const json& pj, Proto::PlayerView& p)
     p.skillXp = Val(pj, "skillXp", std::vector<float>{});
     p.securityStatus = Val(pj, "secSt", 0.0f);
     p.criminalLeft = Val(pj, "crimLeft", 0.0);
+    p.safety = Val(pj, "safety", 0);
     p.orderKind = Val(pj, "ordKind", 0);
     p.orderStatus = Val(pj, "ordStatus", 0);
     p.orderId = Val(pj, "ordId", 0);

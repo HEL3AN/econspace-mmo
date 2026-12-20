@@ -54,6 +54,22 @@ public:
     void   SetCriminalLeft(double seconds) { criminalLeft_ = std::max(0.0, seconds); }
     bool   IsCriminal() const { return criminalLeft_ > 0.0; }
 
+    // The pilot's safety level (#651), as EVE's: green refuses a criminal act, yellow asks
+    // first, red allows it. The server decides what is criminal; this is only how the pilot
+    // wants to be treated when it would be.
+    enum class Safety : int
+    {
+        Green = 0,
+        Yellow = 1,
+        Red = 2
+    };
+    Safety        GetSafety() const { return safety_; }
+    void          SetSafety(Safety s) { safety_ = s; }
+    static Safety SafetyOf(int level)
+    {
+        return level == 1 ? Safety::Yellow : level == 2 ? Safety::Red : Safety::Green;
+    }
+
 private:
     double             money_;
     Skills             skills_;
@@ -61,4 +77,5 @@ private:
     PerFaction<double> bounty_;
     float              status_ = 0.0f;
     double             criminalLeft_ = 0.0;
+    Safety             safety_ = Safety::Green;
 };

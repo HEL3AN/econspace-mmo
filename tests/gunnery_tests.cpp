@@ -185,6 +185,8 @@ struct Duelists
         b = &sim.CreateSession(a->systemId, Vector2{ 200.0f, 0.0f }, GetShipCatalog()[0].stats);
         a->accountName = "alpha";
         b->accountName = "bravo";
+        a->account.SetSafety(Player::Safety::Red);  // two pilots in a lawful system: a crime
+        b->account.SetSafety(Player::Safety::Red);
         sim.SetAllHot(true);
     }
     SystemState& World() { return *sim.SystemOf(*a); }

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "core/Archetype.h"
@@ -47,6 +49,57 @@ bool Simulation::LockAimOf(ClientSession& s, SystemState& st, int id, LockAim& o
     return false;
 }
 
+std::string Simulation::CrimeRefusal(ClientSession& s, SystemState& st, int id)
+{
+    if (s.account.GetSafety() == Player::Safety::Red)
+        return {};
+    const Entity* victim = nullptr;
+    for (const auto& e : st.entities)
+        if (e->GetId() == id)
+            victim = e.get();
+    if (victim == nullptr)
+        if (const ClientSession* p = PilotTarget(s, st, id))
+            victim = p->ship.get();
+    FactionId law = Factions::Unaffiliated();
+    if (victim == nullptr || !IsCrime(st, s, *victim, law))
+        return {};
+
+    std::string what;
+    if (victim->GetKind() == EntityKind::Npc)
+    {
+        const NpcShip& n = static_cast<const NpcShip&>(*victim);
+        what = (n.GetRole() == NpcRole::Guard ? std::string("a corporation's guard")
+                                              : FactionName(law) + " " + NpcRoleId(n.GetRole()));
+    }
+    else if (victim->GetKind() == EntityKind::Structure)
+        what = victim->GetName().empty() ? std::string("a structure") : victim->GetName();
+    else
+        what = "another pilot's ship";
+    char sec[16];
+    std::snprintf(sec, sizeof sec, "%.1f", st.agg.security);
+    if (victim->GetKind() == EntityKind::Npc && !what.empty() && what.rfind("a corp", 0) != 0)
+        what = std::string(std::strchr("AEIOUaeiou", what[0]) != nullptr ? "an " : "a ") + what;
+    const std::string base = "attacking " + what + " in a " + sec + " system is a crime under " +
+                             FactionName(law) + " law";
+
+    if (s.account.GetSafety() == Player::Safety::Yellow)
+    {
+        if (s.crimeAskId == id && time_ <= s.crimeAskUntil)
+        {
+            return {};  // asked, and answered by asking again; used up when the lock forms
+        }
+        s.crimeAskId = id;
+        s.crimeAskUntil = time_ + CRIME_ASK_SECONDS;
+        const std::string text = "Confirm: " + base + " (safety: yellow). Do it again within " +
+                                 std::to_string((int)CRIME_ASK_SECONDS) + " s to go ahead";
+        s.RecordEvent(Ev::Kind::Notice, text);
+        return text;
+    }
+    const std::string text = "Refused: " + base + " (safety: green)";
+    s.RecordEvent(Ev::Kind::Notice, text);
+    return text;
+}
+
 bool Simulation::LockTarget(ClientSession& s, int id, bool quiet)
 {
     auto refuse = [&](const std::string& why)
@@ -65,6 +118,13 @@ bool Simulation::LockTarget(ClientSession& s, int id, bool quiet)
     LockAim      aim;
     if (st == nullptr || !LockAimOf(s, *st, id, aim))
         return refuse("nothing there to lock");
+    {
+        // The law before the lock (#651): a lock is the one commitment, so it is where a
+        // pilot who does not want to be a criminal is stopped.
+        const std::string law = CrimeRefusal(s, *st, id);
+        if (!law.empty())
+            return false;
+    }
     const ShipStats& stats = s.ship->GetStats();
     if (Dist(aim.pos, s.ship->GetPosition()) - (aim.structure ? aim.size : 0.0f) > stats.lockRange)
         return refuse("out of lock range");
@@ -74,6 +134,8 @@ bool Simulation::LockTarget(ClientSession& s, int id, bool quiet)
     Ships::Lock         lock;
     lock.Begin(id, Ships::LockTime(rules, aim.size, stats.scanRes));
     s.locks.push_back(lock);
+    if (s.crimeAskId == id)
+        s.crimeAskId = 0;  // a yellow answer is spent on the lock it was given for (#651)
     if (s.activeLock == 0 || s.FindLock(s.activeLock) == nullptr)
         s.activeLock = id;
     return true;

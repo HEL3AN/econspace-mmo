@@ -734,6 +734,30 @@ std::string Refused(const char* tool, int seq, const std::string& fallback)
     return std::string(tool) + ": " + (said.empty() ? fallback : "refused -- " + said);
 }
 
+// The `safety` parameter of attack and lock (#651): sets the pilot's safety level (it stays) before
+// the act, so a bot can say how it wants a crime treated. Absent -- the level is left as it is.
+void ApplySafetyArg(const Rpc::Json& args)
+{
+    if (!args.contains("safety"))
+        return;
+    const std::string v = args["safety"].is_string() ? args["safety"].get<std::string>() : "";
+    const int         level = v == "green" ? 0 : v == "yellow" ? 1 : v == "red" ? 2 : -1;
+    if (level < 0)
+        throw Rpc::Error{ Rpc::INVALID_PARAMS, "safety is 'green', 'yellow' or 'red'" };
+    if (g_session.Snapshot().player.safety == level)
+        return;
+    Proto::Act::SetSafety c;
+    c.level = level;
+    std::string why;
+    if (!Confirm(c, why))
+        throw Rpc::Error{ Rpc::INTERNAL_ERROR, "safety: " + why };
+}
+
+const char* const SAFETY_DESC =
+    "your safety level for this and later acts: 'green' (default) refuses a criminal act and "
+    "names the law, 'yellow' asks -- the first try is refused with the question and the same "
+    "call again within 30 s goes ahead -- 'red' allows it. Left out, the level stays as it is.";
+
 // The structure an upgrade (#433) is built onto, from `onto`, with `at` set to where it is; 0
 // for a blueprint that is not an upgrade. Whose it is and whether it may grow is the server's
 // to say, in its own words.
@@ -3002,11 +3026,15 @@ std::vector<Tool> BuildTools()
           "docks refuse you) and a fall in your security status (observe's LAW line). At a low "
           "status police in high security engage on sight; it recovers with time and pirate "
           "kills. Pirates and pilots marked CRIMINAL in observe are free targets. Your own "
-          "structures are dismantled, not attacked.",
-          Obj({ { "target_id", Num("ship or structure id from observe") } }, { "target_id" }),
+          "structures are dismantled, not attacked. Your safety level (default green) refuses "
+          "such an attack with a 'Refused: ... (safety: green)' naming the law; see 'safety'.",
+          Obj({ { "target_id", Num("ship or structure id from observe") },
+                { "safety", Str(SAFETY_DESC) } },
+              { "target_id" }),
           [](const Rpc::Json& args)
           {
               RequireLive();
+              ApplySafetyArg(args);
               const int  id = (int)NumberOr(args, "target_id", 0);
               const auto it = g_session.Layout().find(id);
               if (it != g_session.Layout().end() &&
@@ -3027,15 +3055,20 @@ std::vector<Tool> BuildTools()
           "what the guns fire at, and nothing else is. The first lock is the active one; "
           "'active' true makes this one the active lock of those you hold. A lock is lost if "
           "the target leaves, hides or stays out of range for a few seconds. Locking is never a "
-          "crime; the first shot is. Refused, with the reason, if there is no such target, it "
+          "crime; the first shot is -- but a lock on what the law protects is where your safety "
+          "level steps in: green (default) refuses it, naming the law ('Refused: attacking ... "
+          "is a crime ... (safety: green)'), yellow asks and goes ahead on the second try, red "
+          "allows it. Refused, with the reason, if there is no such target, it "
           "is out of range, hidden or every slot is in use. observe shows lock progress.",
           Obj({ { "target_id", Num("ship or structure id from observe") },
                 { "active", Bool("make it the lock the guns address (default: only if you "
-                                 "hold none)") } },
+                                 "hold none)") },
+                { "safety", Str(SAFETY_DESC) } },
               { "target_id" }),
           [](const Rpc::Json& args)
           {
               RequireLive();
+              ApplySafetyArg(args);
               const int id = (int)NumberOr(args, "target_id", 0);
               if (g_session.Snapshot().player.docked)
                   throw Rpc::Error{ Rpc::INVALID_PARAMS, "docked; undock first" };

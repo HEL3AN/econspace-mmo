@@ -716,6 +716,8 @@ TEST_CASE("an attack order closes in and fires until the target is gone (#39)")
     const int     id = sim.Deploy(s, "beacon", at, "");
     REQUIRE(id != 0);
     ann.ship->Teleport({ at.x + 1500.0f, at.y });
+    ann.account.SetSafety(
+        Player::Safety::Red);  // a lawful faction's beacon: shooting it is a crime
 
     Orders::Order o;
     o.kind = Orders::Kind::Attack;

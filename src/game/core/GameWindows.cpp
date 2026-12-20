@@ -878,6 +878,26 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                     }
                     else
                     {
+                        // How a crime is treated before it is done (#651); the pilot's, kept by
+                        // the server with the account, so it follows them to any machine.
+                        L.FormRow("Safety",
+                                  [&]
+                                  {
+                                      static const char* names[] = { "Green", "Yellow", "Red" };
+                                      for (int i = 0; i < 3; i++)
+                                          if (L.Button("safety" + std::to_string(i), names[i],
+                                                       snapshot_.player.safety == i))
+                                              SendAction(Proto::Act::SetSafety{ i });
+                                  });
+                        hint(snapshot_.player.safety == 0
+                                 ? "Green: a criminal act -- locking a lawful ship in a system "
+                                   "under law -- is refused, naming the law."
+                             : snapshot_.player.safety == 1
+                                 ? "Yellow: a criminal act is asked about first; lock again to go "
+                                   "ahead."
+                                 : "Red: criminal acts go ahead. The law, the police and the "
+                                   "flag are yours to answer.",
+                             snapshot_.player.safety == 2 ? t.colors.warn : t.colors.dim);
                         // Every theme in data/ui_themes/; the one in use lit.
                         // One under another: five names in a line are wider than the window.
                         L.FormRow("Theme",

@@ -1928,6 +1928,12 @@ public:
     // the ship's lock range, with a slot free. The first lock is the active one. False, with the
     // reason as a Notice unless `quiet`, where it is refused.
     bool LockTarget(ClientSession& s, int id, bool quiet = false);
+    // The pilot's safety level against a lock on `id` (#651): empty when it is no crime or the
+    // level lets it through; otherwise the refusal, which names the law. At yellow the first
+    // lock is asked about and a second on the same target within CRIME_ASK_SECONDS is the answer.
+    // Records the refusal in the journal itself, quiet or not.
+    std::string             CrimeRefusal(ClientSession& s, SystemState& st, int id);
+    static constexpr double CRIME_ASK_SECONDS = 30.0;
     // Free the slot of `id` (0 -- every one), and make another held lock active if it was.
     void Unlock(ClientSession& s, int id);
     // Point the guns at one of the pilot's own locks.

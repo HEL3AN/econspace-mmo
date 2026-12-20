@@ -1763,6 +1763,11 @@ std::string Describe(const View& view, Detail detail)
     }
     else if (p.securityStatus != 0.0f)
         out += Fmt("LAW    security status %+.1f\n", p.securityStatus);
+    // How a crime is treated before it is done (#651): the safety level, set by the safety
+    // parameter of lock and attack.
+    out += p.safety == 0   ? "SAFETY green: a criminal act is refused\n"
+           : p.safety == 1 ? "SAFETY yellow: a criminal act is asked about, then allowed\n"
+                           : "SAFETY red: a criminal act is allowed\n";
     // What to do next (#364, #649): the line the client draws under the location plate, worked
     // out by the same rules from the same lists, so an agent is told what a newcomer is.
     {
@@ -1925,12 +1930,13 @@ std::string Describe(const View& view, Detail detail)
     }
 
     // --- What just happened -------------------------------------------------
-    if (!snap.events.empty())
+    const std::vector<Ev::Event>& told = view.events != nullptr ? *view.events : snap.events;
+    if (!told.empty())
     {
         out += "EVENTS\n";
         // The kind is printed next to the prose deliberately: an agent should branch on the
         // kind, never parse the sentence. Showing both makes that obvious instead of implied.
-        for (const Ev::Event& e : snap.events)
+        for (const Ev::Event& e : told)
             out += Fmt("  [%d] %-14s %s\n", e.seq, Ev::KindName(e.kind), e.text.c_str());
     }
 

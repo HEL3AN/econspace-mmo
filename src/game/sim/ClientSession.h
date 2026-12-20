@@ -178,7 +178,11 @@ struct ClientSession
     // one the guns address. Not saved: a login starts with no locks, as a ship does after a jump.
     std::vector<Ships::Lock> locks;
     int                      activeLock = 0;  // a target id; 0 -- none
-    const Ships::Lock*       FindLock(int id) const
+    // A yellow safety level asks once (#651): the target a criminal lock was asked about, and
+    // until when a second lock on it counts as the answer. Not saved.
+    int                crimeAskId = 0;
+    double             crimeAskUntil = 0.0;
+    const Ships::Lock* FindLock(int id) const
     {
         for (const Ships::Lock& l : locks)
             if (l.target == id && id != 0)
