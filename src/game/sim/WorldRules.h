@@ -560,11 +560,17 @@ struct Security
     double pirateSeedBelow = 0.7;
     double pirateSeedPerStep = 8.0;
     double pirateLurkBelow = 0.95;
+    // Compare at the precision the system stores: 0.95f is just below 0.95 as a double.
+    bool CanLurk(float security) const { return security < (float)pirateLurkBelow; }
+    bool LurkBand(float security) const
+    {
+        return security >= (float)pirateSeedBelow && CanLurk(security);
+    }
     // The pirates a system of base `security` starts with.
     int PiratesSeeded(double security) const
     {
         int n = (int)(pirateSeedPerStep * (pirateSeedBelow - security) + 0.5);
-        if (n < 1 && security < pirateLurkBelow)
+        if (n < 1 && CanLurk((float)security))
             n = 1;
         return n < 0 ? 0 : n;
     }

@@ -16,6 +16,7 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 
 ### Fixed
 
+- The lone pirate just outside a start flies a Prowler with only the built-in gun. A free Scout can beat it by closing to 100–200 units. Raider gangs farther out still carry railguns (#677).
 - Windows: the client, the editor and the server start from a folder whose path has letters outside ASCII (a Cyrillic folder name, say) instead of dying with "Cannot convert character sequence: Illegal byte sequence".
 
 ## [0.2.0] - 2026-12-20 "Beacon"

@@ -345,16 +345,32 @@ TEST_CASE("pirates buy at a market that deals with them, and nowhere the law is 
     st->agg.controller = pirates;
     st->agg.claimed = true;
     st->agg.pirates = 3.0f;
+    st->agg.presence[pirates] = 0.0f;
     REQUIRE(sim->BuyingMarket(st->id, true) == st);
     const float bought = sim->BuyShips(*st, pirates, 1.0f);
     CHECK(bought > 0.0f);
     CHECK(sim->MindOf(pirates).treasury < 1e9);
     const auto fleet = st->agg.fleets.find(Simulation::FleetKey(pirates, NpcRole::Pirate));
     REQUIRE(fleet != st->agg.fleets.end());
-    float sum = 0.0f;
+    float sum = 0.0f, bare = 0.0f;
     for (const auto& kv : fleet->second)
+    {
         sum += kv.second;
+        const auto* v = Archetypes::ShipCatalogue().FindVariant(kv.first);
+        if (v != nullptr && v->base == "prowler")
+            bare += kv.second;
+    }
     CHECK(sum == doctest::Approx(3.0f + bought));
+    CHECK(bare == doctest::Approx(bought / 2));  // the style keeps both designs' shares
+    // The ships it would lend a siege keep the hull line even from a base-gun fit.
+    const auto& war = st->agg.fleets.at(Simulation::FleetKey(pirates, NpcRole::Warship));
+    for (const auto& [id, count] : war)
+    {
+        const auto* v = Archetypes::ShipCatalogue().FindVariant(id);
+        REQUIRE(v != nullptr);
+        CHECK_FALSE(v->line.empty());
+        CHECK(count > 0.0f);
+    }
 }
 
 TEST_CASE("a gang does not breed where it holds: with no market it grows only by what it takes")

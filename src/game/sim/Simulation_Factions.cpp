@@ -95,7 +95,7 @@ float Unrest(const SystemAggregate& a)
     // exactly one at this security, so the seed is not sent away at the first pass as
     // something the system does not keep.
     const WorldRules::Security& sr = WorldRules::SecurityRules();
-    if (a.security < sr.pirateLurkBelow)
+    if (sr.CanLurk(a.security))
         floor = std::max(floor, (float)(1.0 / sr.PiratesFly(a.security)));
     return floor;
 }

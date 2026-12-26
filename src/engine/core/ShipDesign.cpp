@@ -690,6 +690,12 @@ std::string Catalogue::VariantOf(const std::string& base, const std::string& fam
 {
     const Design* d = FindIn(designs, base);
     const Family* own = d != nullptr ? FamilyOf(*d) : nullptr;
+    if (family.empty() && !line.empty())
+    {
+        // Change just the hull. A warship keeps its guns, a bare pirate keeps none fitted.
+        const std::string id = base + "~" + (own ? own->id : "") + "~" + line;
+        return FindVariant(id) != nullptr ? id : std::string();
+    }
     if (own == nullptr || FindFamily(family) == nullptr ||
         (!line.empty() && FindLine(line) == nullptr))
         return std::string();
@@ -697,6 +703,8 @@ std::string Catalogue::VariantOf(const std::string& base, const std::string& fam
         return base;
     return base + "~" + family + (line.empty() ? std::string() : "~" + line);
 }
+
+static bool FitHull(const Catalogue& c, Design& v, const Line* line, std::string& error);
 
 bool MakeVariant(const Catalogue& c, const Design& base, const Family& family, const Line* line,
                  Design& out, std::string& error)
@@ -719,6 +727,14 @@ bool MakeVariant(const Catalogue& c, const Design& base, const Family& family, c
                 l.module = family.modules.front();
                 l.scale = 0.0f;
             }
+    if (!FitHull(c, v, line, error))
+        return false;
+    out = std::move(v);
+    return true;
+}
+
+static bool FitHull(const Catalogue& c, Design& v, const Line* line, std::string& error)
+{
     // The hull, position by position: the first of the line's sections that keeps the ship a
     // ship. Every mid is the same section, so a line that has one turns them all.
     if (line != nullptr)
@@ -761,7 +777,6 @@ bool MakeVariant(const Catalogue& c, const Design& base, const Family& family, c
         error = "variant " + error;
         return false;
     }
-    out = std::move(v);
     return true;
 }
 
@@ -1264,6 +1279,28 @@ bool Derive(const Catalogue& c, const Design& d, Stats& out, std::string& error)
     return true;
 }
 
+// Only a gang's base-gun design needs hull variants without a weapon family (#677).
+// Several doctrines can name the same design.
+static bool AddBareVariants(Catalogue& c, const Design& d, std::string& error)
+{
+    for (const Line& line : c.lines)
+    {
+        const std::string id = d.id + "~~" + line.id;
+        if (c.FindVariant(id) != nullptr)
+            continue;
+        Variant v;
+        v.base = d.id;
+        v.line = line.id;
+        v.design = d;
+        v.design.id = id;
+        v.design.name += " (" + line.name + ")";
+        if (!FitHull(c, v.design, &line, error))
+            return false;
+        c.variants.push_back(std::move(v));
+    }
+    return true;
+}
+
 // What each faction flies (#279 step 4): { faction id or "default": { role: [design, ...] } }.
 // The default names a design for every role, so an NPC never goes without one; an armed role
 // is flown only by designs that carry guns.
@@ -1302,7 +1339,7 @@ bool ReadDoctrines(const json& j, Catalogue& c, std::string& error)
                 error = where + r.key() + ": not a list of designs";
                 return false;
             }
-            std::vector<std::string> designs;
+            std::vector<std::string> designs, armedFrames, bare;
             for (const json& id : r.value())
             {
                 const Design* design =
@@ -1315,12 +1352,35 @@ bool ReadDoctrines(const json& j, Catalogue& c, std::string& error)
                 }
                 Stats       st;
                 std::string why;
-                if (ArmedRole(r.key()) && (!Derive(c, *design, st, why) || st.damage <= 0.0f))
+                if (ArmedRole(r.key()))
                 {
-                    error = where + r.key() + ": '" + design->id + "' carries no guns";
-                    return false;
+                    if (!Derive(c, *design, st, why) || st.volley <= 0.0f ||
+                        (st.damage <= 0.0f && r.key() != "pirate"))
+                    {
+                        error = where + r.key() + ": '" + design->id + "' carries no guns";
+                        return false;
+                    }
+                    if (st.damage > 0.0f)
+                        armedFrames.push_back(design->frame);
+                    else
+                        bare.push_back(design->id);
                 }
                 designs.push_back(design->id);
+            }
+            // A poor gang can fly its own hull with just the base gun (#677). This doesn't
+            // make a freighter a combat design: the same doctrine must also arm that frame.
+            for (const std::string& id : bare)
+            {
+                const Design&      hull = *c.FindDesign(id);
+                const std::string& frame = hull.frame;
+                if (std::find(armedFrames.begin(), armedFrames.end(), frame) == armedFrames.end())
+                {
+                    error =
+                        where + r.key() + ": no design with fitted guns on frame '" + frame + "'";
+                    return false;
+                }
+                if (c.FindVariant(id) == nullptr && !AddBareVariants(c, hull, error))
+                    return false;
             }
             d.roles.emplace_back(r.key(), std::move(designs));
         }
@@ -2084,7 +2144,7 @@ std::string FitWords(const Catalogue& c, const std::string& design)
     const Line*   l = v->line.empty() ? nullptr : c.FindLine(v->line);
     std::string   out = f != nullptr ? f->name : v->family;
     if (l != nullptr)
-        out += ", " + l->name;
+        out += (out.empty() ? "" : ", ") + l->name;
     return out;
 }
 

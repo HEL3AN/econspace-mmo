@@ -34,6 +34,33 @@ constexpr float FLEET_EPSILON = 1e-4f;
 
 using Fleet = std::map<std::string, float>;
 
+// The lone gang just outside a start (#677) can field only its weakest design. Use the
+// security it was seeded at: police arriving must not upgrade it by lifting security.
+const Archetype* Lurker(const Simulation& sim, const SystemState& st, FactionId f, NpcRole role)
+{
+    if (role != NpcRole::Pirate || f != Factions::Pirates() || st.agg.controller == f)
+        return nullptr;
+    if (!WorldRules::SecurityRules().LurkBand(st.agg.baseSecurity))
+        return nullptr;
+    const auto& adjacent = sim.Neighbors(st.id);
+    if (std::none_of(adjacent.begin(), adjacent.end(), [&](const std::string& id)
+                     { return sim.IsStart(id) || id == sim.Universe().startId; }))
+        return nullptr;
+
+    // The catalogue already derived each design's sustained fire for its archetype.
+    const auto* designs = Archetypes::ShipCatalogue().DesignsFor(Factions::Id(f), NpcRoleId(role));
+    const Archetype* weakest = nullptr;
+    if (designs != nullptr)
+        for (const std::string& id : *designs)
+        {
+            const Archetype* a = Archetypes::ForDesign(id);
+            if (a != nullptr &&
+                (weakest == nullptr || Ships::Dps(a->ship) < Ships::Dps(weakest->ship)))
+                weakest = a;
+        }
+    return weakest;
+}
+
 // The doctrine's designs for `role` in equal shares of `total`: what Pick spreads them as.
 void SeedFromDoctrine(Fleet& fleet, FactionId f, NpcRole role, float total)
 {
@@ -72,6 +99,19 @@ std::vector<Fit> StyleFits(const Ships::Catalogue& cat, const std::vector<std::s
 {
     std::vector<Fit> fits;
     for (const std::string& d : base)
+    {
+        const Ships::Design* design = cat.FindDesign(d);
+        if (design != nullptr && cat.FamilyOf(*design) == nullptr)
+        {
+            // A ship with only its base gun shares the region's hull lines, once per line.
+            for (const auto& [line, ls] : style.lines)
+            {
+                const std::string v = cat.VariantOf(d, {}, line);
+                if (!v.empty())
+                    fits.push_back({ v, {}, line, ls / (float)base.size() });
+            }
+            continue;
+        }
         for (const auto& [family, fs] : style.families)
             for (const auto& [line, ls] : style.lines)
             {
@@ -79,6 +119,7 @@ std::vector<Fit> StyleFits(const Ships::Catalogue& cat, const std::vector<std::s
                 if (!v.empty())
                     fits.push_back({ v, family, line, fs * ls / (float)base.size() });
             }
+    }
     std::stable_sort(fits.begin(), fits.end(),
                      [](const Fit& a, const Fit& b) { return a.share > b.share; });
     float shares = 0.0f;
@@ -115,6 +156,11 @@ std::string Simulation::FleetKey(FactionId f, NpcRole role)
 
 Ships::Fighter Simulation::FighterIn(const SystemState& st, FactionId f, NpcRole role) const
 {
+    if (const Archetype* ship = Lurker(*this, st, f, role))
+    {
+        const Ships::Stats& s = ship->ship;
+        return { Ships::Dps(s), s.combatHull, s.armour, s.mix, s.resist };
+    }
     const auto it = st.agg.fleets.find(KeyFor(f, role));
     if (it == st.agg.fleets.end())
         return FighterOf(f, role);
@@ -161,6 +207,8 @@ Ships::Fighter Simulation::FighterIn(const SystemState& st, FactionId f, NpcRole
 std::string Simulation::FleetDesign(const SystemState& st, FactionId f, NpcRole role,
                                     unsigned key) const
 {
+    if (const Archetype* ship = Lurker(*this, st, f, role))
+        return ship->design;
     const auto it = st.agg.fleets.find(KeyFor(f, role));
     float      total = 0.0f;
     if (it != st.agg.fleets.end())
@@ -219,6 +267,14 @@ void Simulation::ReconcileFleets(SystemState& st, bool verify) const
             continue;
         Fleet& fleet = a.fleets[KeyFor(w.f, w.role)];
         kept.push_back(&fleet);
+        if (const Archetype* ship = Lurker(*this, st, w.f, w.role))
+        {
+            // The same mix even on a load from before this gang flew its cheaper hull.
+            if (fleet.size() != 1 || fleet.begin()->first != ship->design)
+                fleet.clear();
+            fleet[ship->design] = w.n;
+            continue;
+        }
         // A design this catalogue does not have (a variant rule changed) is the role's stock
         // design now: counted, never dropped.
         float sum = 0.0f;
@@ -777,8 +833,7 @@ float Simulation::BuyShips(SystemState& st, FactionId f, float want)
         carry = target - got.n;
         if (got.n <= 0.0f)
             continue;
-        const std::string war =
-            x.family.empty() ? warship : cat.VariantOf(warship, x.family, x.line);
+        const std::string war = cat.VariantOf(warship, x.family, x.line);
         const std::string flown = war.empty() ? warship : war;
         if (got.jumps <= 0)
         {
@@ -907,8 +962,8 @@ float Simulation::RefitFleets(SystemState& st, FactionId f, double rate)
                 treasury -= pay * n;
                 for (const auto& [good, units] : guns)
                     shop->market.SetStock(good, shop->market.Stock(good) - (double)units * n);
-                // The guns taken out are dismantled to the market: a refit loses nothing.
-                if (!guns.empty())
+                // Stripping a fit down to its base gun returns the old guns too.
+                if (fb != cat.FamilyOf(*a))
                     for (const auto& [good, units] : GunCost(from))
                         shop->market.SetStock(good, shop->market.Stock(good) + (double)units * n);
                 done.emplace_back(from, to, n);
@@ -965,13 +1020,19 @@ float Simulation::Capture(SystemState& st, float destroyed)
     for (const auto& [family, n] : families)
     {
         const float share = taken * n / armed;
-        for (const std::string& base : *raiders)
-        {
-            const std::string v =
-                family.empty() ? base : cat.VariantOf(base, family, std::string());
-            Join(flying, gangId, NpcRole::Pirate, before, v.empty() ? base : v,
-                 share / (float)raiders->size());
-        }
+        // A captured gun goes to a design that can mount it. A base gun has no socket
+        // to replace, so splitting the take over every hull would lose some of the guns.
+        std::vector<std::string> fitted;
+        if (!family.empty())
+            for (const std::string& base : *raiders)
+            {
+                const std::string v = cat.VariantOf(base, family, {});
+                if (!v.empty())
+                    fitted.push_back(v);
+            }
+        const auto& designs = fitted.empty() ? *raiders : fitted;
+        for (const std::string& design : designs)
+            Join(flying, gangId, NpcRole::Pirate, before, design, share / (float)designs.size());
         if (!warship.empty())
         {
             const std::string v =
