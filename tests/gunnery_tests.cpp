@@ -283,6 +283,35 @@ TEST_CASE("an NPC's shots meet the same rule: a design's guns, from where both a
     CHECK(shots.back().quality > 0.0f);
 }
 
+TEST_CASE("a second NPC saves its volley when the first kills their target this tick (#685)")
+{
+    Duelists f;
+    Ship&    target = *f.a->ship;
+    target.TakeDamage(target.GetShields() + target.GetArmour());
+    target.SetHull(1.0f);
+    // Both have a lock and lasers ready. The presence list outlives the first shot.
+    std::vector<NpcShip*> pirates;
+    for (int i = 0; i < 2; ++i)
+    {
+        auto npc = std::make_unique<NpcShip>(Vector2{ 100.0f, 0.0f }, Fac::Pirates(),
+                                             NpcRole::Pirate, std::vector<Vector2>{}, "cutter");
+        npc->SetId(5000 + i);
+        npc->TargetLock().Begin(target.GetId(), 0.0f);
+        REQUIRE(npc->ReadyToFire());
+        pirates.push_back(npc.get());
+        f.World().entities.push_back(std::move(npc));
+    }
+    std::vector<FireEvent> shots;
+    f.sim.StepNpcCombat(f.World(), { { f.a, &target } }, &shots, DT);
+    REQUIRE_FALSE(target.IsAlive());
+    REQUIRE(shots.size() == 1);
+    CHECK(shots.front().targetSessionId == f.a->id);
+    CHECK_FALSE(pirates[0]->ReadyToFire());
+    CHECK(pirates[0]->Modules().Energy() < pirates[0]->Modules().Capacity());
+    CHECK(pirates[1]->ReadyToFire());
+    CHECK(pirates[1]->Modules().Energy() == pirates[1]->Modules().Capacity());
+}
+
 TEST_CASE("quality and velocity cross the wire, and a whole shot costs no field")
 {
     Proto::Snapshot snap;

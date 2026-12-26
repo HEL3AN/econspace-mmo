@@ -11,6 +11,7 @@
 
 #include "core/Faction.h"
 #include "entities/Entity.h"
+#include "entities/Ship.h"
 
 #include <string>
 #include <type_traits>
@@ -295,9 +296,9 @@ bool Simulation::ApplyAction(ClientSession& s, const Proto::Action& a,
 // and the ship "jerks"). Applies movement/combat/mining for command c.
 void Simulation::ApplyCommand(ClientSession& s, const Proto::Command& c, float dt, FireMap& fires)
 {
-    // While docked we do not step the player's physics (the ship is carried by the station,
-    // #298), and it neither moves nor fires.
-    if (s.IsDocked())
+    // Ships at dock are carried by the station (#298). Another pilot's command may also
+    // have destroyed this ship since the last world tick, before respawn (#685).
+    if (s.IsDocked() || !s.ship || !s.ship->IsAlive())
         return;
 
     // Manual control takes the ship back. This is the same rule the autopilot follows,

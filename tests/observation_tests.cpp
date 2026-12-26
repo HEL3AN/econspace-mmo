@@ -101,6 +101,31 @@ TEST_CASE("hostiles are called out separately from ordinary traffic")
     CHECK(Has(out, "hull 60%"));
 }
 
+TEST_CASE("a tight orbit shows a glancing hit and explains the loss of tracking (#685)")
+{
+    REQUIRE(Archetypes::Load(std::string(TEST_DATA_DIR) + "archetypes.json"));
+    Proto::Snapshot s = BaseSnapshot();
+    s.player.ownedShips = { 0 };
+    s.player.shipIndex = 0;
+    s.player.shipDesigns = { "scout" };
+    s.player.vel = { 0.0f, 40.0f };
+    auto pirate = Ent(57, Proto::EntityKind::Npc, { 50.0f, 0.0f }, "Raider");
+    pirate.role = 3;
+    pirate.size = 10.0f;
+    s.entities.push_back(pirate);
+    Obs::View v;
+    v.snapshot = &s;
+    CHECK(Has(Obs::Describe(v, Obs::Detail::Brief), "hit <1% (tracking)"));
+    s.player.vel = { 0.0f, 0.0f };
+    CHECK(Has(Obs::Describe(v, Obs::Detail::Brief), "hit 100%"));
+
+    // Out of reach even at rest. Slowing down would not help.
+    const auto& guns = GetShipCatalog().front().stats.guns;
+    const auto  far = Obs::EstimateVolley(guns, 100000.0f, 0.8f, pirate.size);
+    CHECK(far.percent == "0%");
+    CHECK_FALSE(far.trackingLimited);
+}
+
 TEST_CASE("a bounty makes that faction's ships read as hostile")
 {
     Proto::Snapshot       s = BaseSnapshot();

@@ -607,7 +607,7 @@ void Simulation::StepPlayerModules(ClientSession& s, float dt)
 bool Simulation::StepPlayerFire(ClientSession& s, SystemState& st, int targetId, float dt,
                                 PlayerCombatEvents* ev, bool advance)
 {
-    if (!s.ship)
+    if (!s.ship || !s.ship->IsAlive())
         return false;
     if (advance)
         StepPlayerModules(s, dt);

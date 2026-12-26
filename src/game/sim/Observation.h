@@ -54,6 +54,17 @@ struct View
 // should get a partial answer, not a failure.
 std::string Describe(const View& view, Detail detail);
 
+// How much of a full volley would land, from the pilot's view (#619, #685).
+// The target card and the agent describe the same estimate. Only the server deals damage.
+struct VolleyEstimate
+{
+    float       quality = 0.0f;
+    std::string percent;
+    bool        trackingLimited = false;
+};
+VolleyEstimate EstimateVolley(const std::vector<Ships::Gun>& guns, float distance, float omega,
+                              float signature);
+
 // The station's job board and the missions under way (#109), in full: what each asks, what
 // it pays, where it is handed in and whether it can be right now. Numbered as the snapshot
 // numbers them, because those numbers are what accept_mission and complete_mission take.

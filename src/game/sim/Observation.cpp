@@ -248,9 +248,12 @@ std::string Line(const Seen& s, const Proto::PlayerView& p,
                                                    e.vel.x - p.vel.x, e.vel.y - p.vel.y);
         extra += Fmt("  omega %.2f", omega);
         if (!mine.guns.empty())
-            extra += Fmt("  hit %d%%",
-                         (int)std::lround(Ships::Gunnery(mine.guns, s.dist, omega, e.size).quality *
-                                          100.0f));
+        {
+            const auto aim = Obs::EstimateVolley(mine.guns, s.dist, omega, e.size);
+            extra += "  hit " + aim.percent;
+            if (aim.trackingLimited)
+                extra += " (tracking)";
+        }
     }
     // The lock between this ship and the pilot (#619), whichever way it points.
     std::string lockTag;
@@ -419,6 +422,24 @@ std::string MissionLine(const Obs::View& view, size_t index, const Proto::Missio
 
 namespace Obs
 {
+VolleyEstimate EstimateVolley(const std::vector<Ships::Gun>& guns, float distance, float omega,
+                              float signature)
+{
+    VolleyEstimate aim;
+    aim.quality = Ships::Gunnery(guns, distance, omega, signature).quality;
+    aim.percent = aim.quality > 0.0f && aim.quality < 0.01f
+                      ? "<1%"
+                      : Fmt("%d%%", (int)std::lround(aim.quality * 100.0f));
+    // At low quality, compare with the same shot without angular motion. A gun beyond
+    // reach stays at zero in both cases, even on a fast crossing.
+    if (aim.quality <= 0.33f && omega > 0.0f)
+    {
+        const float still = Ships::Gunnery(guns, distance, 0.0f, signature).quality;
+        aim.trackingLimited = aim.quality < 0.5f * still;
+    }
+    return aim;
+}
+
 std::string ModuleName(const std::string& id)
 {
     if (id == "base.gun")

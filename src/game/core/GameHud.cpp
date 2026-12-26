@@ -758,12 +758,21 @@ void Game::DrawTargetContent(const Ui::Frame& f)
             // velocity is the figure that says whether tracking is the problem.
             if (e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::PlayerShip)
             {
-                const Ships::Shot est = EstimateShot(*e);
-                L.Field("Hit (est.)", TextFormat("%.0f%%", est.quality * 100.0f),
-                        est.quality > 0.66f   ? t.colors.good
-                        : est.quality > 0.33f ? t.colors.warn
+                const float omega = AngularVelocityOf(*e);
+                const auto  aim = Obs::EstimateVolley(playerShip_->GetGuns(), dist, omega, e->size);
+                std::string volley = aim.percent;
+                if (aim.trackingLimited)
+                {
+                    const bool orbit = heldHere && playerShip_->GetHoldMode() == HoldMode::Orbit;
+                    volley += orbit ? "  Tracking limit, try Hold" : "  Tracking limit";
+                }
+                else if (aim.quality <= 0.33f && !playerShip_->GetGuns().empty())
+                    volley += aim.quality == 0.0f ? "  Out of reach" : "  Move closer";
+                L.Field("Volley (est.)", volley,
+                        aim.quality > 0.66f   ? t.colors.good
+                        : aim.quality > 0.33f ? t.colors.warn
                                               : t.colors.bad);
-                L.Field("Angular", TextFormat("%.2f rad/s", AngularVelocityOf(*e)), t.colors.dim);
+                L.Field("Angular", TextFormat("%.2f rad/s", omega), t.colors.dim);
             }
             // A pilot's ship has shields over all of it (#619); an NPC's design has none.
             if (e->kind == Proto::EntityKind::PlayerShip)

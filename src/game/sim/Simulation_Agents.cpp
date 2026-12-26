@@ -324,7 +324,7 @@ void Simulation::StepNpcCombat(SystemState& st, const std::vector<PlayerPresence
         for (int pi : sight.Players(npos, acquire))
         {
             const PlayerPresence& p = players[(size_t)pi];
-            if (p.ship != nullptr && p.session != nullptr && !p.hidden &&
+            if (p.ship != nullptr && p.ship->IsAlive() && p.session != nullptr && !p.hidden &&
                 NpcHunts(st, *p.session, *npc))
                 consider(p.ship, p.session, nullptr, p.session->ship->GetId(),
                          p.session->ship->GetSize());

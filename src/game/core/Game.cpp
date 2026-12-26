@@ -755,15 +755,6 @@ float Game::AngularVelocityOf(const Proto::EntitySnapshot& e) const
                                   e.vel.y - own.y);
 }
 
-Ships::Shot Game::EstimateShot(const Proto::EntitySnapshot& e) const
-{
-    if (!playerShip_ || playerShip_->GetGuns().empty())
-        return Ships::Shot{ 0.0f, {}, 1.0f };
-    const float dx = e.pos.x - snapshot_.player.pos.x, dy = e.pos.y - snapshot_.player.pos.y;
-    return Ships::Gunnery(playerShip_->GetGuns(), std::sqrt(dx * dx + dy * dy),
-                          AngularVelocityOf(e), e.size);
-}
-
 void Game::LockSelected()
 {
     if (selected_ == nullptr)
