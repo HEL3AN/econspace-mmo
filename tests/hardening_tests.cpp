@@ -19,8 +19,10 @@
 #include "entities/NpcShip.h"
 #include "entities/Ship.h"
 #include "entities/ShipType.h"
+#include "net/Transport.h"
 #include "sim/ClientSession.h"
 #include "sim/HostRules.h"
+#include "sim/PlayerStep.h"
 #include "sim/SaveFile.h"
 #include "sim/Simulation.h"
 #include "temp_dir.h"
@@ -377,6 +379,74 @@ TEST_CASE("a nebula hides a player from other players, not only from NPCs (#341)
     CHECK(sees(seeker));
 }
 
+TEST_CASE("one connection's input queue gets one turn, even before login (#675)")
+{
+    LocalTransport link;
+    for (int i = 0; i <= Host::InputBudget::MESSAGES_PER_PASS; ++i)
+        link.Client().Send(std::to_string(i));
+
+    Host::InputBudget input;
+    input.BeginPass(0.0);
+    std::string msg;
+    for (int i = 0; i < Host::InputBudget::MESSAGES_PER_PASS; ++i)
+    {
+        REQUIRE(input.Poll(link.Server(), msg));
+        CHECK(msg == std::to_string(i));
+    }
+    CHECK_FALSE(input.Poll(link.Server(), msg));
+    input.BeginPass(0.0);
+    REQUIRE(input.Poll(link.Server(), msg));
+    CHECK(msg == std::to_string(Host::InputBudget::MESSAGES_PER_PASS));
+    CHECK_FALSE(input.Poll(link.Server(), msg));
+}
+
+TEST_CASE("all verbs share one allowance per connection, independent of flight (#675)")
+{
+    Host::InputBudget a, b;
+    b.BeginPass(Sim::SIM_DT);
+    for (const char* verb : { "act", "say", "corp", "perf", "ack" })
+    {
+        CAPTURE(verb);
+        a.BeginPass(Sim::SIM_DT);
+        REQUIRE(a.Spend(verb));
+        CHECK_FALSE(a.Spend("act"));
+        CHECK(a.Spend("cmd"));
+        CHECK_FALSE(a.Spend("cmd"));
+        a.BeginPass(0.0);  // another turn cannot refill a budget without time passing
+        CHECK_FALSE(a.Spend(verb));
+    }
+    CHECK(b.Spend("corp"));
+    CHECK_FALSE(b.Spend("say"));
+    a.BeginPass(Sim::SIM_DT * 0.5);
+    CHECK_FALSE(a.Spend("ack"));
+    a.BeginPass(Sim::SIM_DT * 0.5);
+    CHECK(a.Spend("ack"));
+}
+
+TEST_CASE("a pilot can fly at 60 Hz, acknowledge at 20 Hz and still act (#675)")
+{
+    Host::InputBudget input;
+    for (int tick = 0; tick < 600; ++tick)
+    {
+        input.BeginPass(Sim::SIM_DT);
+        REQUIRE(input.Spend("cmd"));
+        REQUIRE(input.Spend(tick % 3 == 0 ? "ack" : "act"));
+    }
+    // Even a long pause banks at most one second of flight and four of actions.
+    input.BeginPass(60.0);
+    int flight = 0, actions = 0;
+    for (int i = 0; i < 300; ++i)
+    {
+        flight += input.Spend("cmd");
+        actions += input.Spend("act");
+    }
+    // The limit in seconds can fall a fraction short of a whole tick (SIM_DT is a float).
+    CHECK(flight >= 59);
+    CHECK(flight <= 60);
+    CHECK(actions >= 239);
+    CHECK(actions <= 240);
+}
+
 TEST_CASE("connections are limited in all and per address (#341)")
 {
     Host::Gate::Limits l;
@@ -598,4 +668,25 @@ TEST_CASE("a background save is the world's own text, one write at a time (#350)
         CHECK(Slurp(path) == good);
         CHECK_FALSE(std::filesystem::exists(tmp.Path("throws.json")));
     }
+}
+
+TEST_CASE("dock and corporation checkpoints keep the last change through a burst (#675)")
+{
+    Host::Checkpoint account, corps;
+    CHECK_FALSE(account.Take(0.0));
+    account.Request();
+    CHECK(account.Take(0.0));
+    for (int i = 1; i < 180; ++i)
+    {
+        account.Request();
+        CHECK_FALSE(account.Take(i / 60.0));
+    }
+    corps.Request();
+    CHECK(corps.Take(2.5));    // a different file has its own interval
+    CHECK(account.Take(3.0));  // no new input needed to flush the burst
+    CHECK_FALSE(account.Take(6.0));
+    corps.Request();  // retry after a failed write
+    CHECK_FALSE(corps.Take(5.4));
+    CHECK(corps.Take(5.5));
+    CHECK_FALSE(corps.Take(9.0));
 }

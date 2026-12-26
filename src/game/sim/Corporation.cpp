@@ -49,6 +49,16 @@ std::string Tag(const Corp& c)
 {
     return c.name + " [" + c.ticker + "]";
 }
+
+// Names also reach inventories and journals, outside chat. Apply the same rule to old saves
+// and count the cleaned text so a multibyte character takes one place (#675).
+std::string CleanDivisionLabel(const std::string& raw)
+{
+    std::string label = Chat::Sanitize(raw);
+    if (Chat::CountChars(label) > 24)
+        return {};
+    return label;
+}
 }  // namespace
 
 const char* RoleName(Role r)
@@ -686,14 +696,14 @@ Outcome Registry::SetDivision(const std::string& by, const std::string& id,
     const std::string div = Lower(id);
     if (!ValidDivisionId(div))
         return Refuse("a division is shared, stock or command");
-    Division d = in->DivisionOf(div);
-    if (label.size() > 24)
-        return Refuse("a division's name is at most 24 characters");
-    for (char ch : label)
-        if ((unsigned char)ch < 32)
-            return Refuse("a division's name has no control characters");
+    const Division before = in->DivisionOf(div);
+    Division       d = before;
     if (!label.empty())
-        d.label = label;
+    {
+        d.label = CleanDivisionLabel(label);
+        if (d.label.empty())
+            return Refuse("a division's name must be 1 to 24 characters");
+    }
     const std::string r = Lower(right);
     if (!r.empty())
     {
@@ -707,16 +717,18 @@ Outcome Registry::SetDivision(const std::string& by, const std::string& id,
     }
     else if (label.empty())
         return Refuse("name a new label, or a right and the lowest role that holds it");
+    Outcome o;
+    o.corp = in->id;
+    o.told = "Storage division " + d.label + ": view " + RoleLabel(d.view) + ", put " +
+             RoleLabel(d.put) + ", take " + RoleLabel(d.take);
+    if (d == before)
+        return o;
     Corp& c = *Mutable(in->id);
     if (d == DefaultDivision(div))
         c.divisions.erase(div);
     else
         c.divisions[div] = d;
     rev_++;
-    Outcome o;
-    o.corp = c.id;
-    o.told = "Storage division " + d.label + ": view " + RoleLabel(d.view) + ", put " +
-             RoleLabel(d.put) + ", take " + RoleLabel(d.take);
     o.announce = by + ": " + o.told;
     return o;
 }
@@ -1380,11 +1392,11 @@ bool Registry::FromJson(const json& j, std::string& why)
                 {
                     if (!ValidDivisionId(d.key()) || !d.value().is_object())
                         continue;
-                    Division    v = DefaultDivision(d.key());
-                    const json& dj = d.value();
-                    if (dj.contains("label") && dj["label"].is_string() &&
-                        dj["label"].get<std::string>().size() <= 24)
-                        v.label = dj["label"].get<std::string>();
+                    Division          v = DefaultDivision(d.key());
+                    const json&       dj = d.value();
+                    const std::string label = CleanDivisionLabel(text(dj, "label"));
+                    if (!label.empty())
+                        v.label = label;
                     auto role = [&](const char* k, Role& out)
                     {
                         Role r;

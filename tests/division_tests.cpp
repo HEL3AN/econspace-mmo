@@ -183,6 +183,54 @@ TEST_CASE("the CEO or a director renames a division and moves its rights (#472)"
     CHECK(again.MayDivision("anna", "anna", "command", "view"));
 }
 
+TEST_CASE("a division keeps and announces only its cleaned name (#675)")
+{
+    World            w;
+    Corps::Registry& r = w.sim.Corporations();
+    const auto changed = r.SetDivision("anna", "stock", "  War\t \nc\xe2\x80\x8bhest\xe2\x80\xae ",
+                                       "take", "member");
+    REQUIRE(changed.Ok());
+    CHECK(r.DivisionLabel("boris", "stock") == "War chest");
+    CHECK(changed.told.find("War chest:") != std::string::npos);
+    CHECK(changed.announce == "anna: " + changed.told);
+
+    const int  rev = r.Rev();
+    const auto same = r.SetDivision("dina", "stock", "War  chest", "take", "member");
+    REQUIRE(same.Ok());
+    CHECK(same.announce.empty());
+    CHECK(r.Rev() == rev);
+
+    // An omitted label changes just the right. A supplied but invisible one changes neither.
+    CHECK_FALSE(r.SetDivision("anna", "stock", " \xe2\x80\x8b ", "take", "ceo").Ok());
+    CHECK(r.MayDivision("anna", "boris", "stock", "take"));
+    CHECK(r.Rev() == rev);
+    REQUIRE(r.SetDivision("anna", "stock", "", "take", "ceo").Ok());
+    CHECK(r.Rev() > rev);
+    CHECK(r.DivisionLabel("boris", "stock") == "War chest");
+    CHECK_FALSE(r.MayDivision("anna", "boris", "stock", "take"));
+}
+
+TEST_CASE("division labels count cleaned characters and older saves keep their rights (#675)")
+{
+    World             w;
+    Corps::Registry&  r = w.sim.Corporations();
+    const std::string limit = std::string(23, 'x') + "\xe2\x82\xac";
+    REQUIRE(r.SetDivision("anna", "shared", " " + limit + " ", "", "").Ok());
+    CHECK_FALSE(r.SetDivision("anna", "shared", limit + "x", "", "").Ok());
+
+    nlohmann::json save = r.ToJson();
+    auto&          divisions = save["corps"][0]["divisions"];
+    divisions["stock"] = { { "label", "  War\xe2\x80\xae  chest " } };
+    divisions["command"] = { { "label", "\xe2\x80\x8b" }, { "view", "ceo" } };
+    Corps::Registry again;
+    std::string     why;
+    REQUIRE(again.FromJson(save, why));
+    CHECK(again.DivisionLabel("anna", "shared") == limit);
+    CHECK(again.DivisionLabel("anna", "stock") == "War chest");
+    CHECK(again.DivisionLabel("anna", "command") == "Command");
+    CHECK_FALSE(again.MayDivision("anna", "dina", "command", "view"));
+}
+
 TEST_CASE("a member has a hangar of their own at a corporation's structure (#472)")
 {
     World          w;
