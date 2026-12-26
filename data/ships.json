@@ -300,6 +300,17 @@
             ]
         },
         {
+            "id": "prowler", "name": "Prowler", "frame": "raider",
+            "bow": "bow.fang", "mid": ["mid.slim"], "stern": "stern.single",
+            "fit": [
+                { "module": "hull.armour", "in": "bow", "on": "edge", "count": 2 },
+                { "module": "hull.cockpit", "in": "mid", "on": "top", "count": 1 },
+                { "module": "hull.rcs", "in": "mid", "on": "edge", "count": 4 },
+                { "module": "hull.engine", "in": "stern", "on": "stern", "count": 1, "scale": 0.17 },
+                { "module": "hull.thruster", "in": "stern", "on": "side", "count": 2 }
+            ]
+        },
+        {
             "id": "cruiser", "name": "Cruiser", "frame": "cruiser",
             "bow": "bow.wedge", "mid": ["mid.belt"], "stern": "stern.row",
             "fit": [
@@ -323,7 +334,7 @@
             "trader": ["hauler"],
             "miner": ["miner"],
             "patrol": ["cutter"],
-            "pirate": ["raider"],
+            "pirate": ["raider", "prowler"],
             "warship": ["cruiser"],
             "guard": ["cutter"]
         },

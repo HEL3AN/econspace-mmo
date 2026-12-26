@@ -312,7 +312,7 @@ struct Line
     LayerTable                resist = NeutralTable();  // a modest shift on the layers' tables
 };
 
-// A design derived from a stock one (#464): its guns those of `family`, its hull built to
+// A design derived from a stock one (#464): guns of `family` (empty for a base gun), hull of
 // `line` (empty: its own). Made when the catalogue loads, on every side of the wire, so a
 // client draws a variant an NPC flies without being sent it. The variant of a design's own
 // family and own hull is the stock design itself, and is not one of these.
@@ -340,7 +340,7 @@ struct Catalogue
     LayerTable               layers = NeutralTable();
     float                    minEffect = 0.6f;
     // Every variant of every stock design that carries a family's guns, in design, family,
-    // line order (its own hull first).
+    // line order (its own hull first), then the hull lines of base-gun pirates (#677).
     std::vector<Variant> variants;
 
     const ModulePart* FindModule(const std::string& id) const;
@@ -356,8 +356,8 @@ struct Catalogue
     // The family a module is a gun of; null for a module that is in none.
     const Family* FamilyOfModule(const std::string& module) const;
     // The design `base` flies as with `family`'s guns on a hull of `line` (empty: its own):
-    // the variant's id, `base` itself where that is the stock design, and empty where there
-    // is no such variant -- an unarmed design, an unknown family or line.
+    // the variant's id, `base` itself for the stock fit, empty if there is no such variant.
+    // With just a line, keep the design's guns (including a pirate's base gun alone).
     std::string VariantOf(const std::string& base, const std::string& family,
                           const std::string& line) const;
 

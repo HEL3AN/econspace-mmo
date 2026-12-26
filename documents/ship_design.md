@@ -242,37 +242,41 @@ frame's structure went from 40 to 44 for it -- no NPC flies one.
 ```json
 "doctrines": {
     "default":   { "trader": ["hauler"], "miner": ["miner"], "patrol": ["cutter"],
-                   "pirate": ["raider"], "warship": ["cruiser"] },
+                   "pirate": ["raider", "prowler"], "warship": ["cruiser"], "guard": ["cutter"] },
     "Syndicate": { "patrol": ["cruiser", "cutter"] }
 }
 ```
 
-A doctrine is a faction's (by its id in `factions.json`) or the `default`, and maps an NPC role
-(`trader`, `miner`, `patrol`, `pirate`, `warship` -- the game's `NpcRole`) to the designs it
-flies. A faction's own doctrine wins where it names a role; the default names one for every
-role, so no NPC goes without a ship. The server picks one of a role's designs once, when the
-ship is made, so a role with several flies all of them and a ship keeps its design for life.
+A doctrine maps each NPC role (`trader`, `miner`, `patrol`, `pirate`, `warship`, `guard`)
+to the designs it flies. The server looks up a role under the faction's id from
+`factions.json` first, then under `default` for any role the faction leaves out.
+It picks a design when it creates a ship. The ship keeps that design for life.
 A system warming from its aggregate (#295) picks **by the ship's place in its role** -- the
 n-th patrol flies the n-th pick -- so the same system looks the same every time it warms,
 whatever warmed before it; a ship sent in later picks by its id. The pick travels in the
 snapshot (`design`, `PROTO_VERSION` 18), so the client draws the ship the server simulates
 instead of guessing it from the role.
 
-An NPC takes from its design what it can do -- its speed is the design's top speed times
-`rules.cruise` (a ship on its rounds is not racing), its hull is the design's `hull`, a volley
-of its guns takes off the design's `damage` (a player is hit a sixth harder, as before) -- and
-it is drawn as the archetype that names the design, at that archetype's size. A design a
-client does not know falls back to its doctrine's first pick for the role, never to a shape
-that stands for nothing.
+An NPC cruises at the design's top speed times `rules.cruise`. Its combat hull and volley
+include `baseHull` and `baseGun` just as a pilot's do. The client draws the archetype
+that names the design, at that archetype's size. For an unknown design the client
+falls back to the doctrine's first pick for the role.
 
-Load errors: a faction that does not exist, a role that is not one, a design that is not in
-the catalogue, a default that leaves a role out, an armed role (`patrol`, `pirate`,
-`warship`) flown by a design with no guns -- a patrol that cannot shoot is a trader in a
-uniform -- and a doctrine design that no `Npc` archetype draws.
+The loader rejects unknown factions, roles and designs, a default that leaves a role
+out, combat designs that cannot fire and designs with no `Npc` archetype. Patrols,
+guards and warships need fitted guns. Pirates can fly a frame with just its base gun
+if the same doctrine also fields that frame with fitted guns (#677).
+
+**The first fight (#677).** One gate from a start, in the security band from
+`pirateSeedBelow` (inclusive) to `pirateLurkBelow` (exclusive), a gang that does not
+hold the system flies its doctrine's lowest sustained DPS design. The band uses base
+security so the arrival of police cannot upgrade the gang. The director and the cold
+pass use the same choice, including before the first fleet pass. The Prowler is the
+Raider without the railgun. A Scout can close to 100–200 units and win with its base gun.
 
 **Before and after.** Every NPC used to have a hull of 60, a volley of 6 (7 against a
-player) and a speed rolled between 120 and 180. A test holds every design a doctrine flies
-within 15% of that:
+player) and a speed rolled between 120 and 180. A test holds the original designs' parts
+within 15% of that.
 
 | Role | Design (class) | Speed | Hull | Volley |
 |------|------|------|------|------|
@@ -282,13 +286,14 @@ within 15% of that:
 | patrol | cutter (frigate) | 161 | 108 | 22 |
 | patrol, Syndicate | cruiser (cruiser) / cutter | 151 / 161 | 114 / 108 | 22 |
 | pirate | raider (raider) | 158 | 108 | 22 |
+| pirate | prowler (raider) | 173 | 108 | 16 |
 | warship | cruiser (cruiser) | 151 | 114 | 22 |
 
 Hull and volley are the design's in a fight (`combatHull`, `volley`), the same as a player's
 ship of it. Until #186 an NPC had only its parts' hull and guns (60 and 6 a volley) and fired
 every 0.9 s from 230 -- about 7 a second against 44 from the same design under a player; it
-now fires at the player's cooldown and range, so every armed design above takes 44 a second
-off its target.
+now fires at the player's cooldown, so at optimal range the Raider deals 44 a second
+and the Prowler 32.
 
 ## Families, lines and variants (#464)
 
@@ -318,6 +323,10 @@ name the design's with the family's and the line's ("Cutter (railguns, heavy)");
 a design's own family on its own hull is the design itself. `FindDesign` finds a variant like
 a stock design, and it is drawn as its stock design's archetype wearing its own shape, so an
 NPC flying one needs no `design` message.
+
+A pirate with only the base gun takes the region's hull line alone, for example
+`prowler~~heavy`. The empty family keeps the base gun and its aim. Each line gets its
+share once, and captured guns go to the designs that can fit them.
 
 Load errors: a family module that is not a gun or is in two families, a good that is not one,
 a line section that does not stand at the position it is listed under, an id with `~`, any

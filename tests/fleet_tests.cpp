@@ -11,8 +11,10 @@
 #include "core/ShipDesign.h"
 #include "entities/NpcShip.h"
 #include "entities/ShipType.h"
+#include "gen/Galaxy.h"
 #include "sim/ClientSession.h"
 #include "sim/Simulation.h"
+#include "sim/WorldRules.h"
 #include "factions_named.h"
 #include "temp_dir.h"
 #include <nlohmann/json.hpp>
@@ -99,6 +101,59 @@ TEST_CASE("fleets are seeded from the doctrines and kept to the numbers they des
             }
     }
     CHECK(fleets > 0);
+}
+
+TEST_CASE("only a start's neighbours in the lurk band field the weakest pirate fit (#677)")
+{
+    REQUIRE(Factions::Load(DATA + "factions.json"));
+    REQUIRE(Archetypes::Load(DATA + "archetypes.json"));
+    REQUIRE(Blueprints::Load(DATA + "blueprints.json"));
+    REQUIRE(WorldRules::Load(DATA + "world_rules.json"));
+    Simulation       sim;
+    Gen::WorldParams p;
+    p.seed = 3;
+    p.centres = 3;
+    p.owners = Factions::MajorIds();
+    REQUIRE(sim.OpenGalaxy(p, DATA));
+    sim.InitGalaxy();
+    const FactionId   gang = Fac::Pirates();
+    const NpcRole     role = NpcRole::Pirate;
+    const std::string key = Simulation::FleetKey(gang, role);
+    const auto        weak = Ships::DesignFighter(Archetypes::ShipCatalogue(), "prowler");
+    const auto        doctrine = sim.FighterOf(gang, role);
+    REQUIRE(weak.dps < doctrine.dps);
+    REQUIRE(sim.Starts().size() == 3);
+    for (const auto& start : sim.Starts())
+    {
+        CAPTURE(start.systemId);
+        const auto& neighbours = sim.Neighbors(start.systemId);
+        REQUIRE_FALSE(neighbours.empty());
+        SystemState& st = *sim.SystemById(neighbours.front());
+        auto&        a = st.agg;
+        a.pirates = 1.0f;
+        a.security = 1.0f;  // the current police balance doesn't change the seeded band
+        for (float base : { 0.7f, 0.9f })
+        {
+            a.baseSecurity = base;
+            a.fleets[key] = { { "raider", 1.0f } };  // an old save
+            CHECK(sim.FighterIn(st, gang, role).dps == doctest::Approx(weak.dps));
+            CHECK(sim.FleetDesign(st, gang, role, 0) == "prowler");
+            sim.ReconcileFleets(st);
+            REQUIRE(a.fleets.at(key).size() == 1);
+            CHECK(a.fleets.at(key).at("prowler") == doctest::Approx(a.pirates));
+        }
+        for (float base : { 0.69f, 0.95f })
+        {
+            a.baseSecurity = base;
+            a.fleets.clear();
+            sim.ReconcileFleets(st);
+            CHECK(sim.FighterIn(st, gang, role).dps == doctest::Approx(doctrine.dps));
+        }
+        // The same security at the start itself is not one jump away.
+        SystemState& core = *sim.SystemById(start.systemId);
+        core.agg.baseSecurity = 0.9f;
+        CHECK(sim.FleetDesign(core, gang, role, 0) == "raider");
+    }
 }
 
 TEST_CASE("a fleet's mix is what its side fights with and what the director sends (#464)")

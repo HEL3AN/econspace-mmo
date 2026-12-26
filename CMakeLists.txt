@@ -625,6 +625,7 @@ add_executable(tests
     tests/energy_tests.cpp         # energy and ammunition: the capacitor, a railgun from the hold, the shield's wait (#619)
     tests/module_tests.cpp         # modules: the runtime, groups, cycles that complete, NPCs by the same step (#619)
     tests/gunnery_tests.cpp        # range and tracking: the one hit rule, per gun in data (#619)
+    tests/pirate_duel_tests.cpp    # a starter Scout against the lone pirate near a core (#677)
     tests/command_tests.cpp        # the server's verb table: Simulation::ApplyCommand (#354)
     tests/buying_tests.cpp         # holdings buy their ships, and money limits how many (#464)
     tests/damage_tests.cpp         # damage types and layers: no gun is pointless (#464)

@@ -710,7 +710,7 @@ TEST_CASE("every faction flies a design in every role, and an armed role's desig
                 CHECK(s.hull > 0.0f);
                 CHECK(s.cruise > 0.0f);
                 if (Ships::ArmedRole(role))
-                    CHECK(s.damage > 0.0f);
+                    CHECK(s.volley > 0.0f);
             }
         }
 
@@ -720,10 +720,11 @@ TEST_CASE("every faction flies a design in every role, and an armed role's desig
     CHECK(c.Pick("Syndicate", "patrol", 0) == "cruiser");
     CHECK(c.Pick("Syndicate", "patrol", 1) == "cutter");
     CHECK(c.Pick("Independent", "patrol", 1) == "cutter");
-    CHECK(c.Pick("Pirates", "pirate", 3) == "raider");
+    CHECK(c.Pick("Pirates", "pirate", 0) == "raider");
+    CHECK(c.Pick("Pirates", "pirate", 3) == "prowler");
 }
 
-TEST_CASE("NPCs fly within 15% of what every NPC flew before designs (#279 step 4)")
+TEST_CASE("the original NPC fits stay within 15% of what they flew before designs (#279 step 4)")
 {
     // Before step 4 every NPC was the same: a hull of 60, a volley of 6 against a ship, and a
     // speed rolled between 120 and 180. The switch kept every role's parts close to that. Since
@@ -739,8 +740,15 @@ TEST_CASE("NPCs fly within 15% of what every NPC flew before designs (#279 step 
                 std::string  error;
                 REQUIRE(Ships::Derive(c, *c.FindDesign(id), s, error));
                 INFO(d.faction << " " << id);
-                CHECK(Within(s.cruise, 150.0f, 0.15f));
                 CHECK(Within(s.hull + s.armour, 60.0f, 0.15f));  // armour is part of what it has
+                if (id == "prowler")  // without the railgun it is at the fast end of the range
+                {
+                    CHECK(s.cruise >= 120.0f);
+                    CHECK(s.cruise <= 180.0f);
+                    CHECK(s.damage == 0.0f);
+                    continue;
+                }
+                CHECK(Within(s.cruise, 150.0f, 0.15f));
                 if (Ships::ArmedRole(role))
                     CHECK(Within(s.damage, 6.0f, 0.15f));
                 else
@@ -761,6 +769,11 @@ TEST_CASE("a doctrine that cannot be flown is a load error")
     // A patrol that cannot shoot is a trader in a uniform.
     CHECK(ErrorAfter([](nlohmann::json& j) { j["doctrines"]["Pirates"]["pirate"] = { "hauler" }; })
               .find("guns") != std::string::npos);
+    CHECK(ErrorAfter([](nlohmann::json& j)
+                     { j["doctrines"]["Pirates"]["pirate"] = { "raider", "hauler" }; })
+              .find("guns") != std::string::npos);
+    CHECK(ErrorAfter([](nlohmann::json& j) { j["rules"]["baseGun"] = 0; }).find("guns") !=
+          std::string::npos);
     // The default names a design for every role, so no NPC goes without one.
     CHECK(ErrorAfter([](nlohmann::json& j) { j["doctrines"]["default"].erase("miner"); })
               .find("miner") != std::string::npos);
@@ -848,10 +861,37 @@ TEST_CASE("every armed stock design has a variant per family and line, and each 
             }
     }
     CHECK(armed >= 3);  // the cutter, the raider and the cruiser
-    CHECK(c.variants.size() == (size_t)armed * (c.families.size() * (c.lines.size() + 1) - 1));
+    CHECK(c.variants.size() == (size_t)armed * (c.families.size() * (c.lines.size() + 1) - 1) +
+                                   c.lines.size());  // the Prowler takes only the hull line
     // A stock design keeps its id, and no player's design is taken for a variant.
     CHECK(c.FindVariant("cutter") == nullptr);
     CHECK(c.FindVariant("u:0000abcd") == nullptr);
+}
+
+TEST_CASE("the Prowler is a Raider without the railgun, even on a regional hull (#677)")
+{
+    REQUIRE(Archetypes::Load(DataFile("archetypes.json")));
+    const Ships::Catalogue& c = Archetypes::ShipCatalogue();
+    const auto*             raider = c.FindDesign("raider");
+    const auto*             prowler = c.FindDesign("prowler");
+    REQUIRE(raider != nullptr);
+    REQUIRE(prowler != nullptr);
+    Ships::Design cheap = *raider;
+    cheap.fit.erase(std::remove_if(cheap.fit.begin(), cheap.fit.end(), [](const Ships::FitLine& l)
+                                   { return l.module == "weapons.railgun"; }),
+                    cheap.fit.end());
+    CHECK(Ships::ContentId(cheap) == Ships::ContentId(*prowler));
+    for (const Ships::Line& line : c.lines)
+    {
+        CAPTURE(line.id);
+        const std::string id = c.VariantOf(prowler->id, {}, line.id);
+        const auto*       look = Archetypes::ForDesign(id);
+        REQUIRE(look != nullptr);
+        CHECK(look->design == id);
+        CHECK(look->ship.guns.size() == 1);
+        CHECK(look->ship.volley == c.rules.baseGun);
+        CHECK(Ships::FitWords(c, id) == line.name);
+    }
 }
 
 TEST_CASE("a variant's guns are its family's, as many as before; its line changes its hull")

@@ -1984,6 +1984,20 @@
             "components": {}
         },
         {
+            "id": "ship.prowler",
+            "style": "directional",
+            "name": "Prowler",
+            "kind": "Npc",
+            "glyph": "v",
+            "sprite": "ship",
+            "color": [200, 200, 200, 255],
+            "layer": 5,
+            "size": 10,
+            "material": "plating",
+            "design": "prowler",
+            "components": {}
+        },
+        {
             "id": "ship.cruiser",
             "style": "directional",
             "name": "Cruiser",

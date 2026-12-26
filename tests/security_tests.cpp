@@ -391,9 +391,10 @@ TEST_CASE("bought security is the same in a cold system as in a hot one (#431 sl
 TEST_CASE("a start's core seeds no pirates and the systems just outside it seed one (#651)")
 {
     const WorldRules::Security& s = WorldRules::SecurityRules();
-    CHECK(s.PiratesSeeded(1.0) == 0);   // a centre, where a pilot starts
-    CHECK(s.PiratesSeeded(0.95) == 0);  // the edge of the lurk band
-    CHECK(s.PiratesSeeded(0.9) >= 1);   // one jump out of a start
+    CHECK(s.PiratesSeeded(1.0) == 0);    // a centre, where a pilot starts
+    CHECK(s.PiratesSeeded(0.95) == 0);   // the edge of the lurk band
+    CHECK(s.PiratesSeeded(0.95f) == 0);  // as the system stores it
+    CHECK(s.PiratesSeeded(0.9) >= 1);    // one jump out of a start
     CHECK(s.PiratesSeeded(0.85) >= 1);
     CHECK(s.PiratesSeeded(0.7) >= 1);
     // Darker systems keep what the per-step rule gave them, and it only grows as it darkens.
