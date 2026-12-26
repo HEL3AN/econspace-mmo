@@ -14,6 +14,10 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 ### Added
 - **Invite codes for allowlisted names.** A line of `allowlist.txt` may be `name code`: the first login under that name (the one that creates the account and sets its secret) must bring the code, so a name that became known cannot be claimed by someone else before the person it was meant for logs in. `allow <name>` on the console or `econserver admin` now makes a code (ten characters, no look-alikes) and prints it; `allow <name> CODE` sets one, `allow <name> -` adds the name alone, and `invites` lists the codes nobody has used yet. `install-server.sh --allow NAME` makes codes too and prints them at the end. Players give theirs once: `econspace connect <host> <port> <name> <secret> --invite CODE` (and `econagent connect ... --invite CODE`). A name with no code on its line works as before, an existing account is never asked, and a wrong code counts like a wrong secret against the retry back-off. The protocol is now version 104 (the Hello gains `invite`).
 
+### Changed
+
+- The server limits how many messages it handles from one connection in a single pass. Chat, corporation commands, performance reports and acknowledgements now share the action allowance. Bursts of dock changes and corporation edits share disk writes (#675).
+
 ### Fixed
 
 - The target card shows how much of a volley would land. When a tight orbit outruns the guns, it shows `<1%` for a glancing hit and suggests **Hold**. A destroyed pilot can no longer fire back before respawning, and NPCs stop firing at a pilot as soon as the ship goes down (#685).

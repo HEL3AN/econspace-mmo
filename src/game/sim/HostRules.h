@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+struct ITransport;
+
 // The server's rules about who may come in and whether the world may start (#341), out of
 // the host loop so a test can hold them to account. Each of these was a way to lose or steal
 // something: a name that was two accounts on one file, a damaged account that anyone could
@@ -110,6 +112,26 @@ std::string RegionsDir(const std::string& worldPath);
 // or one from before the log, would be remade differently, and is refused.
 std::string WorldRulesRefusal(const Simulation::WorldHeader& header, const std::string& sealDir);
 
+// One connection's share of the host loop (#675). Even before login, a long queue of
+// small messages must leave time for the next client and the world tick.
+class InputBudget
+{
+public:
+    static constexpr int MESSAGES_PER_PASS = 64;
+
+    void BeginPass(double elapsed);
+    // Stop before polling past this pass's limit, leaving the next message in order.
+    bool Poll(ITransport& conn, std::string& msg);
+    // After login, movement spends simulation ticks. Everything else shares the action
+    // budget, including acknowledgements and reports.
+    bool Spend(const std::string& type);
+
+private:
+    int    remaining_ = 0;
+    double ticks_ = 0.0;
+    double actions_ = 0.0;
+};
+
 // Who may connect, register and try a secret, and how often (#341). A server reachable
 // from the internet is reachable by anyone with a loop: without limits one address could
 // take every connection, create accounts by the thousand, or guess at a secret as fast as
@@ -167,5 +189,26 @@ private:
 // What a client that speaks another protocol is told before it is let go, naming both
 // versions: dropping it in silence looked like a server that was down.
 std::string VersionRefusal(int clientVersion);
+
+// Coalesce repeated changes to one file (#675). The first change writes immediately,
+// later ones share the next write even if the client goes quiet. Departure, operator
+// saves and shutdown still save directly.
+class Checkpoint
+{
+public:
+    void Request() { pending_ = true; }
+    bool Take(double now)
+    {
+        if (!pending_ || now < next_)
+            return false;
+        pending_ = false;
+        next_ = now + 3.0;
+        return true;
+    }
+
+private:
+    bool   pending_ = false;
+    double next_ = 0.0;
+};
 
 }  // namespace Host

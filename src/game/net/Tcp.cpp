@@ -201,15 +201,24 @@ void TcpConnection::Pump()
         int n = (int)recv(s, buf, sizeof(buf), 0);
         if (n > 0)
         {
-            inBuf_.append(buf, (size_t)n);
             // A frame that never completes is still a frame being buffered. Without this
             // a peer can stream bytes under one oversized header until memory runs out.
-            if (inBuf_.size() > maxFrame_ + 4)
+            const size_t unread = inBuf_.size() - inPos_;
+            if (unread + (size_t)n > maxFrame_ + 4)
             {
                 Fail("incoming frame over the cap");
                 inBuf_.clear();
+                inPos_ = 0;
                 break;
             }
+            // Reclaim a spent prefix only when at least half the buffer is spent or
+            // keeping it would put the next read over the cap (#675).
+            if (inPos_ != 0 && (inPos_ >= unread || inBuf_.size() + (size_t)n > maxFrame_ + 4))
+            {
+                inBuf_.erase(0, inPos_);
+                inPos_ = 0;
+            }
+            inBuf_.append(buf, (size_t)n);
         }
         else if (n == 0)
         {
@@ -236,11 +245,20 @@ void TcpConnection::Fail(const std::string& why)
 
 bool TcpConnection::Poll(std::string& out)
 {
+    // Drain a burst without a socket call per frame, unless a pending send needs a turn.
+    if (outBuf_.empty() && TakeFrame(out))
+        return true;
     Pump();
-    if (inBuf_.size() < 4)
+    return TakeFrame(out);
+}
+
+bool TcpConnection::TakeFrame(std::string& out)
+{
+    const size_t unread = inBuf_.size() - inPos_;
+    if (unread < 4)
         return false;
     uint32_t len;
-    std::memcpy(&len, inBuf_.data(), 4);
+    std::memcpy(&len, inBuf_.data() + inPos_, 4);
     len = ntohl(len);
     // The length is four bytes the peer chose. Refusing an absurd one is the difference
     // between a dropped connection and a dead server (#14).
@@ -248,12 +266,18 @@ bool TcpConnection::Poll(std::string& out)
     {
         Fail("frame header over the cap (" + std::to_string(len) + " bytes)");
         inBuf_.clear();
+        inPos_ = 0;
         return false;
     }
-    if (inBuf_.size() < 4 + (size_t)len)
+    if (unread - 4 < (size_t)len)
         return false;  // frame hasn't fully arrived yet
-    out.assign(inBuf_.data() + 4, (size_t)len);
-    inBuf_.erase(0, 4 + (size_t)len);
+    out.assign(inBuf_.data() + inPos_ + 4, (size_t)len);
+    inPos_ += 4 + (size_t)len;
+    if (inPos_ == inBuf_.size())
+    {
+        inBuf_.clear();
+        inPos_ = 0;
+    }
     return true;
 }
 

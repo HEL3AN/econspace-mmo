@@ -1,6 +1,8 @@
 #include "sim/HostRules.h"
 
 #include "core/PathUtil.h"
+#include "net/Transport.h"
+#include "sim/PlayerStep.h"
 #include "sim/Protocol.h"
 #include "sim/SaveFile.h"
 #include "gen/Galaxy.h"
@@ -439,6 +441,35 @@ std::string WorldRulesRefusal(const Simulation::WorldHeader& header, const std::
                                  : "") +
            ". Move it aside to start a new one; it has NOT been modified. Accounts are kept: a "
            "player whose system is gone chooses a start again.";
+}
+
+void InputBudget::BeginPass(double elapsed)
+{
+    // One command moves the ship by one tick (#14). Bank a second for an honest client's
+    // startup burst (#115), and four for actions (#354). Both refill at the tick rate:
+    // even acknowledging every 20 Hz snapshot leaves room for 40 actions a second.
+    constexpr double rate = 1.0 / (double)Sim::SIM_DT;
+    const double     earned = elapsed * rate;
+    ticks_ = std::min(ticks_ + earned, rate);
+    actions_ = std::min(actions_ + earned, 4.0 * rate);
+    remaining_ = MESSAGES_PER_PASS;
+}
+
+bool InputBudget::Poll(ITransport& conn, std::string& msg)
+{
+    if (remaining_ == 0 || !conn.Poll(msg))
+        return false;
+    --remaining_;
+    return true;
+}
+
+bool InputBudget::Spend(const std::string& type)
+{
+    double& budget = type == "cmd" ? ticks_ : actions_;
+    if (budget < 1.0)
+        return false;
+    budget -= 1.0;
+    return true;
 }
 
 namespace

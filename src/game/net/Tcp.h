@@ -73,11 +73,13 @@ public:
 
 private:
     void Pump();  // non-blocking send from outBuf_ and receive into inBuf_
+    bool TakeFrame(std::string& out);
     void Fail(const std::string& why);
 
     unsigned long long sock_;
-    std::string        inBuf_;   // received bytes (accumulating frames)
-    std::string        outBuf_;  // bytes to send (if the socket is busy)
+    std::string        inBuf_;      // received bytes (accumulating frames)
+    size_t             inPos_ = 0;  // first unread byte
+    std::string        outBuf_;     // bytes to send (if the socket is busy)
     bool               alive_ = true;
     std::string        closeReason_;
     std::string        peer_;

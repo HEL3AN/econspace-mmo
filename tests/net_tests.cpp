@@ -13,6 +13,13 @@
 #include <memory>
 #include <string>
 
+// Big-endian on the wire, written out here so this file needs no winsock of its own.
+static std::string FrameHeader(uint32_t n)
+{
+    return { (char)((n >> 24) & 0xFF), (char)((n >> 16) & 0xFF), (char)((n >> 8) & 0xFF),
+             (char)(n & 0xFF) };
+}
+
 TEST_CASE("TCP transport round-trips command and snapshot over loopback")
 {
     REQUIRE(Net::Startup());
@@ -68,6 +75,65 @@ TEST_CASE("TCP transport round-trips command and snapshot over loopback")
     Net::Shutdown();
 }
 
+TEST_CASE("a burst of small frames leaves a partial frame intact at the read offset (#675)")
+{
+    REQUIRE(Net::Startup());
+    Net::TcpListener listener;
+    REQUIRE(listener.Listen(0));
+    const unsigned long long raw = RawSocket::Connect(listener.Port());
+    REQUIRE(raw != 0);
+    std::unique_ptr<Net::TcpConnection> server;
+    for (int i = 0; i < 100000 && !server; ++i)
+        server = listener.Accept();
+    REQUIRE(server);
+    constexpr uint32_t cap = 8192;
+    server->SetLimits(cap, Net::TcpConnection::SERVER_MAX_SEND_BACKLOG);
+
+    std::string burst;
+    for (int i = 0; i < 1024; ++i)
+    {
+        const std::string msg = std::to_string(i);
+        burst += FrameHeader((uint32_t)msg.size()) + msg;
+    }
+    burst += FrameHeader(0);
+    burst += FrameHeader(cap).substr(0, 2);
+    REQUIRE(RawSocket::Send(raw, burst));
+
+    std::string out;
+    auto        next = [&](const std::string& expected)
+    {
+        bool got = false;
+        for (int i = 0; i < 100000 && !got; ++i)
+            got = server->Poll(out);
+        REQUIRE(got);
+        REQUIRE(out == expected);
+    };
+    for (int i = 0; i < 1024; ++i)
+        next(std::to_string(i));
+    next("");
+    CHECK_FALSE(server->Poll(out));
+
+    SUBCASE("only unread bytes count against the cap")
+    {
+        const std::string body(cap, 'x');
+        REQUIRE(RawSocket::Send(raw, FrameHeader(cap).substr(2) + body.substr(0, cap / 2)));
+        CHECK_FALSE(server->Poll(out));
+        REQUIRE(RawSocket::Send(raw, body.substr(cap / 2)));
+        next(body);
+        CHECK_FALSE(server->Poll(out));
+        CHECK(server->Alive());
+    }
+    SUBCASE("the next header is still checked before its payload arrives")
+    {
+        REQUIRE(RawSocket::Send(raw, FrameHeader(cap + 1).substr(2)));
+        for (int i = 0; i < 100000 && server->Alive(); ++i)
+            REQUIRE_FALSE(server->Poll(out));
+        CHECK_FALSE(server->Alive());
+        CHECK_FALSE(server->Poll(out));
+    }
+    RawSocket::Close(raw);
+}
+
 TEST_CASE("a frame header the peer made up does not become memory the server allocates")
 {
     // The four length bytes are chosen by whoever is on the other end, and the port is
@@ -88,13 +154,9 @@ TEST_CASE("a frame header the peer made up does not become memory the server all
         server = listener.Accept();
     REQUIRE(server);
 
-    // A frame one byte past the cap: announced, and then never delivered. The length is
-    // big-endian on the wire, written out here rather than with htonl so this file needs
-    // no winsock of its own.
-    const uint32_t    n = (uint32_t)(Net::TcpConnection::MAX_FRAME_BYTES + 1);
-    const std::string header = { (char)((n >> 24) & 0xFF), (char)((n >> 16) & 0xFF),
-                                 (char)((n >> 8) & 0xFF), (char)(n & 0xFF) };
-    REQUIRE(RawSocket::Send(raw, header + "whatever"));
+    // A frame one byte past the cap: announced, and then never delivered.
+    const uint32_t n = (uint32_t)(Net::TcpConnection::MAX_FRAME_BYTES + 1);
+    REQUIRE(RawSocket::Send(raw, FrameHeader(n) + "whatever"));
 
     std::string out;
     for (int i = 0; i < 100000 && server->Alive(); i++)
@@ -176,10 +238,8 @@ TEST_CASE("the server's side of a connection is held to its own, tighter limits 
     // 64 KB and one byte: under the default cap, over the server's.
     server->SetLimits(Net::TcpConnection::SERVER_MAX_FRAME_BYTES,
                       Net::TcpConnection::SERVER_MAX_SEND_BACKLOG);
-    const uint32_t    n = (uint32_t)(Net::TcpConnection::SERVER_MAX_FRAME_BYTES + 1);
-    const std::string header = { (char)((n >> 24) & 0xFF), (char)((n >> 16) & 0xFF),
-                                 (char)((n >> 8) & 0xFF), (char)(n & 0xFF) };
-    REQUIRE(RawSocket::Send(raw, header + "whatever"));
+    const uint32_t n = (uint32_t)(Net::TcpConnection::SERVER_MAX_FRAME_BYTES + 1);
+    REQUIRE(RawSocket::Send(raw, FrameHeader(n) + "whatever"));
     std::string out;
     for (int i = 0; i < 100000 && server->Alive(); i++)
         server->Poll(out);

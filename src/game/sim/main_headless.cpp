@@ -472,6 +472,7 @@ struct HostClient
     int                                 lastSeq = 0;       // last input acked back
     int                                 lastEventSeq = 0;  // last journal entry delivered
     bool                                wasDocked = false;
+    Host::Checkpoint                    dockSave;
     bool                                accountReadOnly = false;  // their file is newer (#20)
     bool                                evicted = false;  // displaced by a later login (#105)
     // The connection is gone and the ship is still in space, for Simulation::LINGER_SECONDS
@@ -499,17 +500,11 @@ struct HostClient
     // this; the connection is gone and the session saved and ended.
     std::string removedFor;
 
-    // How many player ticks this client may still be granted. One received command is one
-    // tick of movement, so without a budget a client that sends faster than the simulation
-    // runs simply moves faster than everyone else -- a speed hack, not merely a flood
-    // (#14). An honest client sends exactly one per SIM_DT, so it never runs out.
-    double tickBudget = 0.0;
-    // The same for actions (#354): they are not ticks, so a flood of them is no speed hack, but
-    // each is a verb the server does -- a sale, a refit, a scan -- and a peer chooses how many.
-    double actionBudget = 0.0;
-    bool   actionThrottleReported = false;
-    bool   throttleReported = false;
-    double connectedAt = 0.0;  // the server's uptime when it connected, for `who` (#400)
+    Host::InputBudget input;
+    double            nextActionNotice = 0.0;
+    bool              actionThrottleReported = false;
+    bool              throttleReported = false;
+    double            connectedAt = 0.0;  // the server's uptime when it connected, for `who` (#400)
     // A galaxy map changed since this client was last sent one (#411).
     bool galaxyOwed = false;
     // What this pilot's map was last built from, and the galaxy statistics last queued for
@@ -526,24 +521,6 @@ static bool BackedUp(const HostClient& hc)
 {
     return hc.conn && hc.conn->Queued() > Net::TcpConnection::SERVER_MAX_SEND_BACKLOG / 4;
 }
-
-// The rate a client may spend ticks at, and how many it may bank. Beyond the burst the
-// sender is outrunning the simulation and the extra inputs are refused rather than queued
-// -- the client already replays unacknowledged inputs, so refusing is a correction, not a
-// loss.
-//
-// The two numbers bound different things, and only the rate is a cheat gate. Sustained
-// speed is what a speed hack needs; a burst is what an honest client produces while its
-// window is still opening, and measuring one startup showed the old allowance of eight
-// being spent before the first frame was drawn (#115).
-//
-// So the burst is a whole second of ticks. Someone who saves it up and spends it at once
-// gains one second of movement, once, and is then held to real time forever -- which is
-// not an exploit worth throttling every real player to prevent.
-static const double TICKS_PER_SECOND = 1.0 / (double)Sim::SIM_DT;
-static const double MAX_TICK_BURST = TICKS_PER_SECOND;
-// Actions (#354) are metered at the tick rate too, with room for a screen's worth at once.
-static const double MAX_ACTION_BURST = 4.0 * TICKS_PER_SECOND;
 
 // How long a socket may stay connected without saying who it is. A client that opens a
 // connection and never introduces itself is not a player; without a limit, sockets like
@@ -2292,17 +2269,18 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
     const float                             dt = 1.0f / 60.0f;
     auto                                    prev = clock::now();
     double                                  acc = 0.0;
-    double        galaxyAcc = 0.0;  // galaxy-snapshot broadcast timer (map statistics)
-    long long     knowledgeSeen = sim.KnowledgeStamp();  // what pilots' maps were built from
-    long long     corpChartsSaved = sim.Corporations().ChartsSerial();  // in corps.json (#431)
-    double        metricsAcc = 0.0;
-    double        accessCheckAcc = 0.0;  // allowlist.txt and bans.txt looked at (#400)
-    double        adminAcc = 0.0;        // the admin channel looked at (#400)
-    int           corpRev = sim.Corporations().Rev();         // what corps.json holds (#347)
-    std::string   corpOnline;                                 // who was online when views were sent
-    int           corpMoney = sim.Corporations().MoneyRev();  // treasuries as last sent
-    int           corpSavedMoney = sim.Corporations().MoneyRev();  // ...and as last written
-    Log::Metrics& metrics = run.metrics;                           // the once-a-minute line (#400)
+    double           galaxyAcc = 0.0;  // galaxy-snapshot broadcast timer (map statistics)
+    long long        knowledgeSeen = sim.KnowledgeStamp();  // what pilots' maps were built from
+    long long        corpChartsSeen = sim.Corporations().ChartsSerial();
+    Host::Checkpoint corpSave;
+    double           metricsAcc = 0.0;
+    double           accessCheckAcc = 0.0;  // allowlist.txt and bans.txt looked at (#400)
+    double           adminAcc = 0.0;        // the admin channel looked at (#400)
+    int              corpRev = sim.Corporations().Rev();  // last sent to pilots (#347)
+    std::string      corpOnline;                          // who was online when views were sent
+    int              corpMoney = sim.Corporations().MoneyRev();       // treasuries as last sent
+    int              corpSavedMoney = sim.Corporations().MoneyRev();  // ...and as last written
+    Log::Metrics&    metrics = run.metrics;  // the once-a-minute line (#400)
 
     while (!Host::StopRequested())
     {
@@ -2376,14 +2354,9 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
             if (hc.sessionId == 0)
                 hc.silentFor += frame;
             hc.perfQuiet += frame;
-            hc.tickBudget += frame * TICKS_PER_SECOND;
-            if (hc.tickBudget > MAX_TICK_BURST)
-                hc.tickBudget = MAX_TICK_BURST;
-            hc.actionBudget += frame * TICKS_PER_SECOND;
-            if (hc.actionBudget > MAX_ACTION_BURST)
-                hc.actionBudget = MAX_ACTION_BURST;
+            hc.input.BeginPass(frame);
             std::string msg;
-            while (hc.conn->Poll(msg))
+            while (hc.input.Poll(*hc.conn, msg))
             {
                 // One client's message never takes the server down: whatever decoding or
                 // applying it throws ends that client's connection and nothing else.
@@ -2696,11 +2669,35 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                     // Anything else before the hello is from a client that has not said who it
                     // is; there is no player to apply it to.
                     ClientSession* s = sim.Session(hc.sessionId);
-                    // An acknowledgement is not a tick of anything, so it is not on the budget.
+                    if (s == nullptr)
+                        continue;
+                    // Charge before decoding a verb or building its recipients (#675).
+                    if (!hc.input.Spend(type))
+                    {
+                        // The client replays unconfirmed movement. For a missed action,
+                        // tell the pilot, at most once a second even in a burst.
+                        if ((type == "act" || type == "corp" || type == "say") &&
+                            uptime >= hc.nextActionNotice)
+                        {
+                            hc.nextActionNotice = uptime + 1.0;
+                            s->RecordEvent(Ev::Kind::Notice,
+                                           "Too many requests. Try again shortly.");
+                        }
+                        const bool command = type == "cmd";
+                        bool& reported = command ? hc.throttleReported : hc.actionThrottleReported;
+                        if (!reported)
+                        {
+                            reported = true;
+                            Log::Printf("%s is sending %s faster than the simulation runs; the "
+                                        "extra ones are ignored.\n",
+                                        hc.account.c_str(), command ? "commands" : "actions");
+                        }
+                        continue;
+                    }
                     if (type == "ack")
                     {
                         Proto::Ack a;
-                        if (s != nullptr && Proto::DecodeAck(msg, a))
+                        if (Proto::DecodeAck(msg, a))
                             hc.snapOut.Acknowledge(a.snapshot);
                         continue;
                     }
@@ -2709,18 +2706,18 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                     if (type == "perf")
                     {
                         Proto::PerfReport r;
-                        if (s != nullptr && hc.perfQuiet >= 60.0 && Proto::DecodePerfReport(msg, r))
+                        if (hc.perfQuiet >= 60.0 && Proto::DecodePerfReport(msg, r))
                         {
                             hc.perfQuiet = 0.0;
                             Log::Printf("%s\n", Proto::PerfLogLine(hc.account, r).c_str());
                         }
                         continue;
                     }
-                    // Nor is a line of chat (#347): the hub has a limit of its own for talking.
+                    // The hub also limits how often a pilot may speak (#347).
                     if (type == "say")
                     {
                         Proto::ChatSay say;
-                        if (s == nullptr || !Proto::DecodeChatSay(msg, say))
+                        if (!Proto::DecodeChatSay(msg, say))
                             continue;
                         const std::vector<Chat::Pilot> online = ChatPilots(clients, sim);
                         Chat::Pilot                    from(hc.sessionId, hc.account, s->systemId);
@@ -2740,12 +2737,12 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                         SendChat(clients, out, net);
                         continue;
                     }
-                    // Nor is a corporation's verb (#347). Answered with a notice in chat; the views
-                    // it changed go out below, and the file is written at once.
+                    // A corporation's verb (#347) is answered with a notice in chat.
+                    // The views it changed go out below.
                     if (type == "corp")
                     {
                         Proto::CorpAct act;
-                        if (s == nullptr || !Proto::DecodeCorpAct(msg, act))
+                        if (!Proto::DecodeCorpAct(msg, act))
                             continue;
                         const std::vector<Chat::Pilot> online = ChatPilots(clients, sim);
                         std::set<std::string>          names;
@@ -2792,44 +2789,13 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                         SendChat(clients, out, net);
                         continue;
                     }
-                    if (type == "act" && s != nullptr)
+                    if (type == "act")
                     {
-                        if (hc.actionBudget < 1.0)
-                        {
-                            // An action is not replayed like a command: the pilot is told, so the
-                            // verb that did not happen does not look as if it did.
-                            s->RecordEvent(Ev::Kind::Notice, "Too many requests at once; ignored");
-                            if (!hc.actionThrottleReported)
-                            {
-                                hc.actionThrottleReported = true;
-                                Log::Printf("%s is sending actions faster than the simulation "
-                                            "runs; the extra ones are ignored.\n",
-                                            hc.account.c_str());
-                            }
-                            continue;
-                        }
-                        hc.actionBudget -= 1.0;
                         if (HostApplyAction(msg, sim, *s, acks[hc.sessionId]))
                             layoutDirty[hc.sessionId] = true;
-                        continue;
                     }
-                    if (type != "cmd" || s == nullptr)
-                        continue;
-                    if (hc.tickBudget < 1.0)
-                    {
-                        // Not acknowledged either: the client replays what the server has not
-                        // confirmed, so the input comes back rather than being lost.
-                        if (!hc.throttleReported)
-                        {
-                            hc.throttleReported = true;
-                            Log::Printf("%s is sending commands faster than the simulation runs; "
-                                        "the extra ones are ignored.\n",
-                                        hc.account.c_str());
-                        }
-                        continue;
-                    }
-                    hc.tickBudget -= 1.0;
-                    HostApplyCommand(msg, sim, *s, dt, hc.lastSeq, fires);
+                    else if (type == "cmd")
+                        HostApplyCommand(msg, sim, *s, dt, hc.lastSeq, fires);
                 }
                 catch (const std::exception& e)
                 {
@@ -2853,15 +2819,19 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                 }
             }
 
-            // Account checkpoint on a dock-state change: on docking -- commit what was
-            // earned in flight (loot/bounty), on undocking -- trade and mission hand-ins.
+            // Docking checkpoints loot and bounties, undocking checkpoints trades and
+            // hand-ins. Keep the latest change pending through a burst of transitions.
             if (ClientSession* s = sim.Session(hc.sessionId))
+            {
                 if (s->IsDocked() != hc.wasDocked)
                 {
                     hc.wasDocked = s->IsDocked();
-                    if (!hc.accountReadOnly)
-                        sim.SaveAccount(*s, AccountPath(accountsDir, hc.account));
+                    hc.dockSave.Request();
                 }
+                if (!hc.accountReadOnly && hc.dockSave.Take(uptime) &&
+                    !sim.SaveAccount(*s, AccountPath(accountsDir, hc.account)))
+                    hc.dockSave.Request();  // retry on the next interval
+            }
         }
 
         // World (NPCs): on the server timer, independent of inputs and of whether anyone
@@ -3041,23 +3011,19 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                     Log::Printf("%s: could not keep %d journal entries for them.\n",
                                 kv.first.c_str(), (int)kv.second.size());
         }
-        // Corporations (#347): a change is written at once -- it is a few pilots' word, and
-        // rare -- and the allow-lists are told again, cut for each viewer as the corporations
-        // now say, with the next deltas. Each pilot's view goes out when the corporations or
-        // who is online changed, and then only if theirs is not what they were last sent.
+        // Corporation permissions and views change immediately (#347), even when several
+        // changes share a single write to corps.json (#675).
         {
             std::string online;
             for (const HostClient& hc : clients)
                 if (hc.sessionId != 0 && hc.conn && !hc.evicted)
                     online += hc.account + " ";
-            const int  rev = sim.Corporations().Rev();
-            const bool changed = rev != corpRev;
-            // ...and its charts (#431), written when they grow; nobody is retold anything.
+            const int       rev = sim.Corporations().Rev();
+            const bool      changed = rev != corpRev;
             const long long charts = sim.Corporations().ChartsSerial();
-            if ((changed || charts != corpChartsSaved) && !worldPath.empty() &&
-                !sim.Corporations().Save(CorpsPath(worldPath)))
-                Log::Errorf("Could not write %s.\n", CorpsPath(worldPath).c_str());
-            corpChartsSaved = charts;
+            if (changed || charts != corpChartsSeen)
+                corpSave.Request();
+            corpChartsSeen = charts;
             if (changed)
             {
                 corpRev = rev;
@@ -3131,15 +3097,20 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
             worldSaveAcc = 0.0;
             QueueWorldSave(sim, run);
             sim.SaveDesigns(DesignsPath(worldPath));
-            // Treasuries move with every fee and are written here, with the world they were
-            // earned in (#431 slice 5); corps.json is written at once only for a verb.
+            // Treasury fees alone request a write only at the world checkpoint (#431).
             if (sim.Corporations().MoneyRev() != corpSavedMoney)
-            {
-                corpSavedMoney = sim.Corporations().MoneyRev();
-                if (!sim.Corporations().Save(CorpsPath(worldPath)))
-                    Log::Errorf("Could not write %s.\n", CorpsPath(worldPath).c_str());
-            }
+                corpSave.Request();
             run.savedAt = uptime;
+        }
+        if (!worldPath.empty() && corpSave.Take(uptime))
+        {
+            if (sim.Corporations().Save(CorpsPath(worldPath)))
+                corpSavedMoney = sim.Corporations().MoneyRev();
+            else
+            {
+                Log::Errorf("Could not write %s.\n", CorpsPath(worldPath).c_str());
+                corpSave.Request();
+            }
         }
 
         // A disconnect ends one session, not the server and not anyone else's game -- after

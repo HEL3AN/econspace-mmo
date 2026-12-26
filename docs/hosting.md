@@ -248,6 +248,21 @@ network for it.
 `shutdown` exits cleanly, so systemd does not restart the server; `sudo systemctl start
 econserver` brings it back.
 
+### Input and saves
+
+The host processes up to 64 messages per connection on each pass. Messages beyond that
+limit stay queued in order for the next pass. After login, movement and actions have
+separate allowances. Each refills at the simulation rate of 60 per second. A client can
+bank one second of movement and four seconds of actions. Acknowledgements, performance
+reports, chat and corporation commands share the action allowance. The host drops excess
+actions and sends a notice for player requests at most once a second.
+
+Docking and undocking request an account save. Corporation edits and new charts request
+a save of `corps.json`. The first change writes immediately. Further changes to the same
+file within three seconds share the next write, even if the player sends no more commands.
+The new permissions and views take effect immediately. The last few seconds of changes may
+be lost in a crash. Operator saves, backups and clean shutdowns still write all files.
+
 ## 7. Logs
 
 ```sh
