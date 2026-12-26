@@ -327,17 +327,13 @@ private:
     void                       CycleTarget(int dir);  // select the next ship, hostile first
     const Proto::LockView*     MyLock(int id) const;
     const Proto::LockedByView* LockingMe(int id) const;
-    // What the pilot's guns would do to a ship now, by the one hit rule (#619 slice 2), from the
-    // client's own view: the interpolated proxy of the target and the predicted own ship. An
-    // estimate, labelled one -- the server's FireEvent carries the real quality, from its own
-    // state. Zero damage for a ship out of every gun's reach.
-    float       AngularVelocityOf(const Proto::EntitySnapshot& e) const;
-    Ships::Shot EstimateShot(const Proto::EntitySnapshot& e) const;
-    void        ApplyResolution(int w, int h);          // changes the window size
-    void        DrawSettingsContent(const Ui::Frame&);  // display, interface and keys, as tabs
-    void OpenContextMenu(Entity* target);  // right-click action menu on an object, at the cursor
-    void OpenContextMenu(Entity* target, Vector2 at);
-    void OpenContextMenuAt(Vector2 worldPoint);  // right-click menu on empty space
+    // Estimated from the interpolated target and the pilot's own predicted ship (#619).
+    float AngularVelocityOf(const Proto::EntitySnapshot& e) const;
+    void  ApplyResolution(int w, int h);          // changes the window size
+    void  DrawSettingsContent(const Ui::Frame&);  // display, interface and keys, as tabs
+    void  OpenContextMenu(Entity* target);  // right-click action menu on an object, at the cursor
+    void  OpenContextMenu(Entity* target, Vector2 at);
+    void  OpenContextMenuAt(Vector2 worldPoint);  // right-click menu on empty space
     // What the client knows about a thing, for Actions::For; and doing one of its actions.
     // The target is looked up by id when the action runs: a menu outlives a frame, and the
     // proxy it was opened on may not.

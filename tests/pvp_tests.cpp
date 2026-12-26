@@ -161,6 +161,54 @@ TEST_CASE("shooting a pilot where law holds is a crime: flagged, status down, po
     CHECK(s.shooter->account.CriminalLeft() == doctest::Approx(r.flagSeconds));
 }
 
+TEST_CASE("a pilot killed by the preceding command cannot fire back before respawn (#685)")
+{
+    Scene           s = PvpScene(0.0f, 0);
+    constexpr float dt = 1.0f / 60.0f;
+    ShipStats       raider;
+    REQUIRE(StatsOfDesign("raider", raider));
+    const ResourceType ammo = Good::Named("Ammunition");
+    for (ClientSession* p : { s.shooter, s.victim })
+    {
+        p->ship->Refit(raider);
+        REQUIRE(p->ship->AddCargo(ammo, 1));
+        p->ArmWeapons(true);
+        p->ship->TakeDamage(p->ship->GetShields() + p->ship->GetArmour());
+        p->ship->SetHull(1.0f);
+        const int other = (p == s.shooter ? s.victim : s.shooter)->ship->GetId();
+        REQUIRE(s.sim->LockTarget(*p, other));
+        s.sim->StepPlayerLocks(*p, s.St(), 60.0f);
+        REQUIRE(p->HeldTarget() == other);
+    }
+
+    // Both pilots can kill in one volley. The host drains inputs before the next world tick.
+    const int rounds = s.victim->AmmoLeft(1);
+    REQUIRE(rounds > 0);
+    Simulation::FireMap fires;
+    s.sim->ApplyCommand(*s.shooter, {}, dt, fires);
+    REQUIRE_FALSE(s.victim->ship->IsAlive());
+    REQUIRE(s.shooter->AmmoLeft(1) == rounds - 1);
+    REQUIRE(fires.at(s.sys).size() == 1);
+
+    SUBCASE("the next input cannot move or shoot")
+    {
+        Proto::Command c;
+        c.thrust = true;
+        s.sim->ApplyCommand(*s.victim, c, dt, fires);
+        CHECK(s.victim->ship->GetSpeed() == 0.0f);
+        CHECK(fires.at(s.sys).size() == 1);
+    }
+    SUBCASE("the fire step itself refuses the shot")
+    {
+        Simulation::PlayerCombatEvents ev;
+        CHECK_FALSE(s.sim->StepPlayerFire(*s.victim, s.St(), s.shooter->ship->GetId(), dt, &ev));
+        CHECK_FALSE(ev.killedPilot);
+    }
+    CHECK(s.shooter->ship->GetHull() == 1.0f);
+    CHECK(s.victim->AmmoLeft(1) == rounds);
+    CHECK(s.victim->Mods().Ready(1));
+}
+
 TEST_CASE("a flagged criminal is free to shoot, and lawless space charges nothing")
 {
     SUBCASE("the criminal")

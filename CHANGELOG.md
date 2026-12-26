@@ -16,6 +16,7 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 
 ### Fixed
 
+- The target card shows how much of a volley would land. When a tight orbit outruns the guns, it shows `<1%` for a glancing hit and suggests **Hold**. A destroyed pilot can no longer fire back before respawning, and NPCs stop firing at a pilot as soon as the ship goes down (#685).
 - The lone pirate just outside a start flies a Prowler with only the built-in gun. A free Scout can beat it by closing to 100–200 units. Raider gangs farther out still carry railguns (#677).
 - Windows: the client, the editor and the server start from a folder whose path has letters outside ASCII (a Cyrillic folder name, say) instead of dying with "Cannot convert character sequence: Illegal byte sequence".
 
