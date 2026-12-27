@@ -2,6 +2,7 @@
 
 #include "core/Faction.h"
 #include "core/Game.h"
+#include "core/GraphicsSettings.h"
 #include "render/BuiltLook.h"
 #include "render/Perf.h"
 #include "ui/Theme.h"
@@ -51,6 +52,7 @@ void Game::StartBench(const std::string& scene, int warm, int frames, int builtL
     bench_->builtLook = builtLook;
     // The machine's own settings are not what is measured: the defaults are. (Nothing here is
     // saved.)
+    Ui::SetLowGraphicsSetting(false);
     Ui::SetBuiltLookSetting(builtLook);
     Ui::SetPaintBudgetSetting(0.0f);
     Ui::SetBuiltBudgetSetting(0.0f);
@@ -181,10 +183,11 @@ bool Game::BenchAfterFrame()
                      { "vendor", gpu.vendor },
                      { "version", gpu.version } };
         j["resolution"] = { screenWidth_, screenHeight_ };
+        const GraphicsSettings graphics = CurrentGraphics(treatment_.Config());
         j["settings"] = {
-            { "builtLook", BuiltLookWanted() },
-            { "builtLookName", Render::BuiltLook::Name(BuiltLookWanted()) },
-            { "treatment", treatment_.Config().enabled && treatment_.Available() },
+            { "builtLook", graphics.builtLook },
+            { "builtLookName", Render::BuiltLook::Name(graphics.builtLook) },
+            { "treatment", graphics.treatment && treatment_.Available() },
             { "theme",
               Ui::ThemeSetting().empty() ? std::string(Ui::DEFAULT_THEME) : Ui::ThemeSetting() },
         };
@@ -336,8 +339,9 @@ void Game::TelemetryAfterFrame()
         r.version = gpu.version;
         r.width = screenWidth_;
         r.height = screenHeight_;
-        r.builtLook = BuiltLookWanted();
-        r.treatment = treatment_.Config().enabled && treatment_.Available();
+        const GraphicsSettings graphics = CurrentGraphics(treatment_.Config());
+        r.builtLook = graphics.builtLook;
+        r.treatment = graphics.treatment && treatment_.Available();
         r.theme = Ui::ThemeSetting();
         if (r.frames >= WINDOW / 2)
             clientLink_->Send(Proto::EncodePerfReport(r));

@@ -12,15 +12,20 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 ## [Unreleased]
 
 ### Added
+- **Low graphics** in Settings → Display uses 2D built objects, caps paint budgets and turns off screen effects and blur. Turn it off to restore your previous settings (#363).
 - **Invite codes for allowlisted names.** A line of `allowlist.txt` may be `name code`: the first login under that name (the one that creates the account and sets its secret) must bring the code, so a name that became known cannot be claimed by someone else before the person it was meant for logs in. `allow <name>` on the console or `econserver admin` now makes a code (ten characters, no look-alikes) and prints it; `allow <name> CODE` sets one, `allow <name> -` adds the name alone, and `invites` lists the codes nobody has used yet. `install-server.sh --allow NAME` makes codes too and prints them at the end. Players give theirs once: `econspace connect <host> <port> <name> <secret> --invite CODE` (and `econagent connect ... --invite CODE`). A name with no code on its line works as before, an existing account is never asked, and a wrong code counts like a wrong secret against the retry back-off. The protocol is now version 104 (the Hello gains `invite`).
+
+- The first flight hint names the next control to reach a station, from finding it in Overview to pressing E in docking range. The hint waits while the pilot is manoeuvring, mining or fighting (#7).
 
 ### Changed
 
 - **Selected Item** keeps the estimated volley, range, manoeuvres and lock controls together above the scrolling details. On smaller screens the default Overview shortens to leave room for the selection above it (#688).
 - The server limits how many messages it handles from one connection in a single pass. Chat, corporation commands, performance reports and acknowledgements now share the action allowance. Bursts of dock changes and corporation edits share disk writes (#675).
+- The server limits login attempts per address, keeps places for invited pilots and caps daily log files at 16 MiB. A pilot can create 128 new fits per server run and keep using known designs after that (#675).
 
 ### Fixed
 
+- The client and world editor no longer crash on exit on Mesa after drawing a station in 3D (#695).
 - The target card shows how much of a volley would land. When a tight orbit outruns the guns, it shows `<1%` for a glancing hit and suggests **Hold**. A destroyed pilot can no longer fire back before respawning, and NPCs stop firing at a pilot as soon as the ship goes down (#685).
 - The lone pirate just outside a start flies a Prowler with only the built-in gun. A free Scout can beat it by closing to 100–200 units. Raider gangs farther out still carry railguns (#677).
 - Windows: the client, the editor and the server start from a folder whose path has letters outside ASCII (a Cyrillic folder name, say) instead of dying with "Cannot convert character sequence: Illegal byte sequence".

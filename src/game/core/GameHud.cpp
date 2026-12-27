@@ -1612,7 +1612,7 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
                           [&]
                           {
                               L.Text("NEXT", TextStyle::Label().Tint(t.colors.accent));
-                              L.Text(goal.text, TextStyle::Body());
+                              L.Text(goal.text, TextStyle::Body().Wrap());
                           });
             });
         L.End();
@@ -1899,13 +1899,13 @@ void Game::DrawHud()
     desk_.Draw(Ui::Layer::Popup);  // the context menu, over the windows
     Ui::DrawTooltip();             // over everything the HUD draws
 
-    DrawCentreColumn(flying);
+    DrawCentreColumn(flying, goal.step == Goal::Step::DockNow);
 }
 
 // The bottom centre has one owner (#660): the dock prompt, the hold line and the flash are one
 // column, stacked from the bottom up, and set where the desk's open windows leave room (never over
 // a window, nor over each other). A window the player drags across the middle moves it.
-void Game::DrawCentreColumn(bool flying)
+void Game::DrawCentreColumn(bool flying, bool dockHintShown)
 {
     constexpr int FONT = 18;
     struct Line
@@ -1919,7 +1919,8 @@ void Game::DrawCentreColumn(bool flying)
 
     // Docking prompt: a line about the world view, never on the sensor screen or the map,
     // which cover it (#427).
-    if (flying && nearbyStation_ != nullptr && !desk_.IsOpen(WIN_MAP) && !desk_.IsOpen(WIN_SENSOR))
+    if (flying && nearbyStation_ != nullptr && !dockHintShown && !desk_.KeyboardTaken() &&
+        !desk_.IsOpen(WIN_MAP) && !desk_.IsOpen(WIN_SENSOR))
         items.push_back(
             { { TextFormat("Press E to dock at %s", nearbyStation_->GetName().c_str()) },
               20,
@@ -2032,6 +2033,24 @@ void Game::DrawCentreColumn(bool flying)
 // change is let go of -- a slider being dragged would otherwise be sixty writes a second.
 void Game::DrawTreatmentContent(const Ui::Frame& f)
 {
+    // F10 edits look.json directly. Keep the saved chain intact while Low bypasses it.
+    if (Ui::LowGraphicsSetting())
+    {
+        Ui::Layout& L = lowGraphicsLayout_;
+        L.Begin(f);
+        L.Column(Ui::Box().Grow().Gap(Ui::CurrentTheme().metrics.gap),
+                 [&]
+                 {
+                     L.Text("Low graphics turns off screen treatment. Restore your graphics "
+                            "settings to tune the effects.",
+                            Ui::TextStyle::Body().Wrap());
+                     if (L.Button("restore", "Restore graphics settings"))
+                         SetLowGraphics(false);
+                 });
+        L.End();
+        L.Draw();
+        return;
+    }
     if (lookPanel_.Draw(f, treatment_, &materials_))
         lookDirty_ = true;
     if (lookDirty_ && !f.Down(MOUSE_BUTTON_LEFT))

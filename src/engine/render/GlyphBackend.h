@@ -110,7 +110,8 @@ public:
         tilt3d_ = tiltDeg;
         elevation3d_ = elevationDeg;
     }
-    Built3D::Renderer* Built3DRenderer() { return built3d_.get(); }
+    // Drop the meshes, shaders and shadow target while the GL context is still alive (#695).
+    void Unload() { built3d_.reset(); }
 
     // How far around the light direction the rim highlight reaches, and how thick it is
     // as a fraction of the object's radius. A rim is what tells a disc from a sticker.

@@ -10,7 +10,7 @@
 
 using nlohmann::json;
 
-std::string DesignStore::File(Ships::Design d, std::string& error)
+std::string DesignStore::File(Ships::Design d, const std::string& account, std::string& error)
 {
     // What it is called and what it was called before are not what it is.
     d.id = Ships::ContentId(d);
@@ -18,10 +18,24 @@ std::string DesignStore::File(Ships::Design d, std::string& error)
     auto it = designs_.find(d.id);
     if (it != designs_.end())
         return d.id;
+    const bool fresh = !account.empty() && Archetypes::FindDesign(d.id) == nullptr;
+    if (fresh)
+    {
+        const auto used = filedBy_.find(account);
+        if (used != filedBy_.end() && used->second >= MAX_NEW_PER_ACCOUNT)
+        {
+            error = "you have created " + std::to_string(MAX_NEW_PER_ACCOUNT) +
+                    " new designs since server start. Use an existing fit or the stock fit "
+                    "until the server restarts";
+            return {};
+        }
+    }
     if (!Ships::Validate(Archetypes::ShipCatalogue(), d, error) || !Archetypes::AddDesign(d, error))
         return std::string();
     const std::string id = d.id;
     designs_[id].design = std::move(d);
+    if (fresh)
+        ++filedBy_[account];
     return id;
 }
 
@@ -93,7 +107,7 @@ Save::Result DesignStore::Load(const std::string& path)
         const std::string was = d.id;
         // Filed again, so it is checked against today's catalogue and its id is today's hash
         // of it: a design whose parts changed meaning is not that design any more.
-        const std::string id = File(d, why);
+        const std::string id = File(d, {}, why);
         if (id.empty() || id != was)
         {
             fprintf(stderr, "designs: %s is dropped: %s\n", was.c_str(),

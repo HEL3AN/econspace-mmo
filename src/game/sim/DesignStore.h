@@ -21,11 +21,15 @@
 class DesignStore
 {
 public:
+    // Pruning drops the save entry, but live ships may still point at an archetype, so
+    // Archetypes keeps it until restart. Bound how many a pilot can add in that time (#675).
+    static constexpr size_t MAX_NEW_PER_ACCOUNT = 128;
+
     // Files a design and returns its id, the hash of its content -- the same id for the same
-    // design, however many times and by whoever it is filed. Validated against the
-    // catalogue and made known to this process (Archetypes::AddDesign); empty, with the
-    // reason, for one that does not validate.
-    std::string File(Ships::Design d, std::string& error);
+    // design, however many times and by whoever it is filed. Only a new archetype counts
+    // against the account. Loading designs.json supplies no account and costs nothing.
+    // Empty, with the reason, if refused.
+    std::string File(Ships::Design d, const std::string& account, std::string& error);
 
     // A design by id: one filed here, or a stock one. Null for neither.
     const Ships::Design* Find(const std::string& id) const;
@@ -54,5 +58,6 @@ private:
         Ships::Design         design;
         std::set<std::string> users;  // account names whose save names it
     };
-    std::map<std::string, Entry> designs_;
+    std::map<std::string, Entry>  designs_;
+    std::map<std::string, size_t> filedBy_;  // survives pruning and reconnects, not restarts
 };

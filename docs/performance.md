@@ -13,6 +13,18 @@ below the default (2D built objects, treatment off) must reach 60 fps on the wea
 Only a **Release** build says anything (`-O3`; a Debug build is two to five times slower and
 points at the wrong costs).
 
+## Low graphics
+
+On a slower machine, turn on **Settings → Display → Low graphics**. The client draws
+built objects in 2D, skips screen treatment and window blur, and limits both paint
+budgets to 0.5 million pixels each. A lower budget stays lower. The switch is saved
+on this machine in `ui_settings.json`. Turn it off there in Display or choose
+**Restore graphics settings** in F10 to return to your previous choices.
+
+The bench ignores this switch so a saved preference cannot change a reference run.
+With the shipped paint budgets, use the last command below to measure the same
+rendering choices as Low graphics.
+
 ## The bench
 
 ```sh

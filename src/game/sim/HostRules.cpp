@@ -104,6 +104,72 @@ bool NameFreeToRegister(const std::string& path, bool heldLive)
     return salt.empty() || stored.empty();
 }
 
+bool Gate::IndexAccounts(const std::string& dir)
+{
+    namespace fs = std::filesystem;
+    accounts_.clear();
+    // Collect the names before AccountFile can rename a legacy spelling. Neither
+    // backups nor abandoned writes say anything about who owns a name.
+    std::error_code ec;
+    for (fs::directory_iterator it(PathUtil::ToPath(dir), ec), end; !ec && it != end;
+         it.increment(ec))
+    {
+        std::string name = PathUtil::ToNarrow(it->path().filename());
+        for (char& c : name)
+            c = (char)std::tolower((unsigned char)c);
+        if (name.size() <= 13 || name.rfind("account_", 0) != 0 ||
+            name.compare(name.size() - 5, 5, ".json") != 0)
+            continue;
+        const std::string account = CanonicalAccount(name.substr(8, name.size() - 13));
+        if (account.empty())
+            continue;
+        auto&           entry = accounts_[account];
+        std::error_code fe;
+        if (!it->is_regular_file(fe))
+            entry.result = Save::Result::Corrupt;
+    }
+    if (ec)
+        return false;
+    for (auto& [account, entry] : accounts_)
+    {
+        if (entry.result == Save::Result::Corrupt)
+            continue;
+        try
+        {
+            entry.result = ReadAccountAuth(AccountFile(dir, account), entry.salt, entry.stored);
+        }
+        catch (const std::ios_base::failure&)
+        {
+            entry.result = Save::Result::Corrupt;
+        }
+        // A listed but unreadable or ambiguous file is never a free name.
+        if (entry.result == Save::Result::Missing)
+            entry.result = Save::Result::Corrupt;
+    }
+    return true;
+}
+
+Save::Result Gate::LookupAccount(const std::string& account, std::string& salt,
+                                 std::string& stored) const
+{
+    const auto it = accounts_.find(account);
+    if (it == accounts_.end())
+    {
+        salt.clear();
+        stored.clear();
+        return Save::Result::Missing;
+    }
+    salt = it->second.salt;
+    stored = it->second.stored;
+    return it->second.result;
+}
+
+void Gate::RememberAccount(const std::string& account, const std::string& salt,
+                           const std::string& stored)
+{
+    accounts_[account] = { salt, stored, Save::Result::Ok };
+}
+
 // An account file as JSON, when it is one this build reads: not a missing, damaged or newer
 // one, each of which plays as a fresh account -- one that has nowhere yet.
 static bool ReadAccountJson(const std::string& path, nlohmann::json& j)
@@ -491,14 +557,41 @@ std::string Gate::RefuseConnection(int total, int fromAddress) const
     return std::string();
 }
 
+int Gate::ReplaceSilent(int total, int fromAddress, int oldestSilent) const
+{
+    return total >= limits_.maxClients && fromAddress < limits_.maxPerAddress ? oldestSilent : -1;
+}
+
+bool Gate::RoomForName(int unlisted, int listedNames, bool listed) const
+{
+    const int reserved = std::min({ limits_.reserved, listedNames, limits_.maxClients });
+    return listed || unlisted < limits_.maxClients - reserved;
+}
+
+static void DropOld(std::vector<double>& when, double now, double window)
+{
+    when.erase(
+        std::remove_if(when.begin(), when.end(), [&](double t) { return now - t >= window; }),
+        when.end());
+}
+
+bool Gate::TakeHello(const std::string& address, double now)
+{
+    auto& when = hellos_[address];
+    DropOld(when, now, 10.0);
+    if ((int)when.size() >= limits_.hellosPerTenSeconds)
+        return false;
+    when.push_back(now);
+    return true;
+}
+
 bool Gate::MayRegister(const std::string& address, double now)
 {
     auto it = registrations_.find(address);
     if (it == registrations_.end())
         return true;
     std::vector<double>& when = it->second;
-    when.erase(std::remove_if(when.begin(), when.end(), [&](double t) { return now - t >= HOUR; }),
-               when.end());
+    DropOld(when, now, HOUR);
     return (int)when.size() < limits_.registrationsPerHour;
 }
 
@@ -536,14 +629,16 @@ void Gate::Expire(double now)
     // A failure an hour old is forgotten; the doubling starts again from one second.
     for (auto it = failures_.begin(); it != failures_.end();)
         it = now - it->second.last >= HOUR ? failures_.erase(it) : std::next(it);
-    for (auto it = registrations_.begin(); it != registrations_.end();)
+    auto expire = [now](auto& table, double window)
     {
-        std::vector<double>& when = it->second;
-        when.erase(
-            std::remove_if(when.begin(), when.end(), [&](double t) { return now - t >= HOUR; }),
-            when.end());
-        it = when.empty() ? registrations_.erase(it) : std::next(it);
-    }
+        for (auto it = table.begin(); it != table.end();)
+        {
+            DropOld(it->second, now, window);
+            it = it->second.empty() ? table.erase(it) : std::next(it);
+        }
+    };
+    expire(registrations_, HOUR);
+    expire(hellos_, 10.0);
 }
 
 std::string VersionRefusal(int clientVersion)

@@ -284,6 +284,10 @@ bool          SaveUiSettings(const std::string& path);
 // The theme the settings name: DEFAULT_THEME until a file or the player says otherwise.
 const std::string& ThemeSetting();
 void               SetThemeSetting(const std::string& id);
+// Low graphics (#363) temporarily overrides this machine's choices. Saving it must keep
+// those choices intact so switching it off restores them, even after a restart.
+bool LowGraphicsSetting();
+void SetLowGraphicsSetting(bool on);
 // "Blur behind windows": the world under a window blurred, in a theme that offers it
 // (style.blurPanel). Off until the player turns it on -- it costs a copy of the world and
 // two passes over a quarter of it every frame, which a laptop's GPU feels.
