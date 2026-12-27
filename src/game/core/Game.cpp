@@ -8,6 +8,7 @@
 #include "ui/Drag.h"
 #include "render/Perf.h"
 #include "core/GameBench.h"
+#include "core/GraphicsSettings.h"
 #include "sim/NamingRule.h"
 #include "sim/Observation.h"
 #include "sim/PlayerStep.h"
@@ -364,11 +365,16 @@ void Game::Run()
         const bool shooting = !shotPath_.empty();
         if (shooting && shotTarget_.id == 0)
             shotTarget_ = LoadRenderTexture(screenWidth_, screenHeight_);
+        // A glass theme can draw the world in Capture, so apply the choices before that too.
+        const GraphicsSettings graphics = CurrentGraphics(treatment_.Config());
+        materials_.SetPaintBudget(graphics.paintBudget * 1000000.0f);
+        materials_.SetBuiltBudget(graphics.builtBudget * 1000000.0f);
+        shapeBackend_.SetBuiltLook(graphics.builtLook);
         // Glass windows over a blurred world (#297): the world is drawn once into a texture of
         // its own and blurred, before anything else is drawn this frame, and the frame then
         // draws that texture in its place. Only in flight, only when the player asked for it
         // and the theme is glass -- otherwise none of it is paid for.
-        const bool blur = mode_ == GameMode::Flying && !hudHidden_ && Ui::BlurSetting() &&
+        const bool blur = mode_ == GameMode::Flying && !hudHidden_ && graphics.blur &&
                           Ui::CurrentTheme().style.blurs;
         if (blur)
             backdrop_.Capture(screenWidth_, screenHeight_, [this]() { DrawWorld(); });
@@ -382,19 +388,15 @@ void Game::Run()
 
         // Everything between Begin and End goes through the chain. The HUD is drawn
         // inside or outside it depending on the setting, because it carries numbers people
-        // fly by and a pixelated fuel gauge is a worse game (#120). When the treatment is
-        // off or unavailable, Begin and End do nothing and this is the old draw order.
-        const bool treatHud = treatment_.Config().treatHud;
-        // This machine's choice (Settings), else the look's own (#553).
-        materials_.SetPaintBudget(PaintBudgetMP() * 1000000.0f);
-        materials_.SetBuiltBudget(BuiltBudgetMP() * 1000000.0f);
-        shapeBackend_.SetBuiltLook(BuiltLookWanted());
+        // fly by and a pixelated fuel gauge is a worse game (#120).
+        const bool treatment = graphics.treatment && treatment_.Available();
+        const bool treatHud = treatment && treatment_.Config().treatHud;
         const bool flying = (mode_ == GameMode::Flying);
         // Docked, the station's hall and its windows are interface, not world, so they go
         // through the chain only if the player asked for the interface to be treated.
         // Otherwise the chain would be running over an empty scene and laying grain behind
         // a menu.
-        const bool useChain = (flying || treatHud) && (!shooting || shotTreated_);
+        const bool useChain = treatment && (flying || treatHud) && (!shooting || shotTreated_);
 
         if (choosingStart_)
             DrawStartChoice();
@@ -447,8 +449,7 @@ void Game::Run()
                     Render::Perf::EndFrame();
                     Render::Perf::Roll();
                     std::fprintf(stderr, "perf (shot, treatment %s) %dx%d\n%s",
-                                 shotTreated_ && treatment_.Config().enabled ? "on" : "off",
-                                 screenWidth_, screenHeight_,
+                                 useChain ? "on" : "off", screenWidth_, screenHeight_,
                                  Render::Perf::Report(Render::Perf::Last()).c_str());
                 }
                 break;
@@ -476,8 +477,7 @@ void Game::Run()
             if (perfFrames_ == 0 && shotPath_.empty())
             {
                 Render::Perf::Roll();
-                std::fprintf(stderr, "perf (treatment %s) %dx%d\n%s",
-                             treatment_.Config().enabled && treatment_.Available() ? "on" : "off",
+                std::fprintf(stderr, "perf (treatment %s) %dx%d\n%s", treatment ? "on" : "off",
                              screenWidth_, screenHeight_,
                              Render::Perf::Report(Render::Perf::Last()).c_str());
                 break;

@@ -20,6 +20,7 @@ bool            g_userScaleChosen = false;
 float           g_chosenScale = 1.0f;  // what is saved: not a --uiscale run's
 float           g_displayOverride = 0.0f;
 std::string     g_theme = DEFAULT_THEME;
+bool            g_lowGraphics = false;
 bool            g_blur = false;
 bool            g_brackets = true;
 bool            g_sharePerf = true;
@@ -509,6 +510,8 @@ bool LoadUiSettings(const std::string& path, std::string& error)
         ChooseUserScale(j["scale"].get<float>());
     if (j.contains("theme") && j["theme"].is_string() && !j["theme"].get<std::string>().empty())
         g_theme = j["theme"].get<std::string>();
+    g_lowGraphics =
+        j.contains("lowGraphics") && j["lowGraphics"].is_boolean() && j["lowGraphics"].get<bool>();
     if (j.contains("blur") && j["blur"].is_boolean())
         g_blur = j["blur"].get<bool>();
     if (j.contains("brackets") && j["brackets"].is_boolean())
@@ -586,6 +589,16 @@ void AdoptStanding()
     g_themeStanding = MutableTheme().standing;
     if (g_colourBlind)
         MutableTheme().standing = ColourBlindStanding();
+}
+
+bool LowGraphicsSetting()
+{
+    return g_lowGraphics;
+}
+
+void SetLowGraphicsSetting(bool on)
+{
+    g_lowGraphics = on;
 }
 
 bool BlurSetting()
@@ -694,6 +707,7 @@ bool SaveUiSettings(const std::string& path)
     if (g_userScaleChosen)
         j["scale"] = g_chosenScale;
     j["theme"] = g_theme;
+    j["lowGraphics"] = g_lowGraphics;
     j["blur"] = g_blur;
     j["brackets"] = g_brackets;
     j["sharePerf"] = g_sharePerf;

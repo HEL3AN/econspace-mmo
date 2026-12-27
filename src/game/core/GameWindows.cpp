@@ -6,6 +6,7 @@
 #include "core/Game.h"
 
 #include "core/Faction.h"
+#include "core/GraphicsSettings.h"
 #include "core/Version.h"
 #include "entities/Station.h"
 #include "sim/MissionList.h"
@@ -581,6 +582,13 @@ void Game::ApplyUiScale(float s)
         TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
 }
 
+void Game::SetLowGraphics(bool low)
+{
+    Ui::SetLowGraphicsSetting(low);
+    if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
+        TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
+}
+
 // The settings window: what the display shows, how the interface is sized, and the keys.
 // Every setting here is applied as it is chosen and kept where it was kept before: the UI
 // scale in ui_settings.json, the screen treatment in look.json, the window layout in
@@ -695,6 +703,23 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                                   });
                         L.Tooltip("fullscreen", "Borderless, the size of the monitor (F11)");
 
+                        const bool low = Ui::LowGraphicsSetting();
+                        L.FormRow("Low graphics",
+                                  [&]
+                                  {
+                                      if (L.Button("lowGraphics", low ? "On" : "Off", low))
+                                          SetLowGraphics(!low);
+                                  });
+                        L.Tooltip("lowGraphics", "Use 2D and skip screen effects on a slower GPU.");
+                        if (low)
+                        {
+                            hint("Stations and structures use 2D. Screen effects and blur are off. "
+                                 "Paint is capped at 0.5 MP. Turn off Low graphics to restore "
+                                 "your settings.",
+                                 t.colors.dim);
+                            return;
+                        }
+
                         const bool on = treatment_.Config().enabled;
                         L.FormRow("Screen treatment",
                                   [&]
@@ -729,10 +754,11 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                                 TraceLog(LOG_WARNING, "UI settings: cannot write %s",
                                          uiSettingsPath_.c_str());
                         };
+                        const GraphicsSettings graphics = CurrentGraphics(treatment_.Config());
                         if (!budgetDragging_)
                         {
-                            paintDraft_ = PaintBudgetMP();
-                            builtDraft_ = BuiltBudgetMP();
+                            paintDraft_ = graphics.paintBudget;
+                            builtDraft_ = graphics.builtBudget;
                         }
                         L.FormRow(
                             "Paint quality",
@@ -750,8 +776,10 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                                     choices.push_back(
                                         { "paintPreset" + std::to_string(i), presets[i].name,
                                           Ui::PaintBudgetSetting() > 0.0f &&
-                                              std::fabs(PaintBudgetMP() - presets[i].mp) < 0.001f &&
-                                              std::fabs(BuiltBudgetMP() - presets[i].mp) < 0.001f,
+                                              std::fabs(graphics.paintBudget - presets[i].mp) <
+                                                  0.001f &&
+                                              std::fabs(graphics.builtBudget - presets[i].mp) <
+                                                  0.001f,
                                           presets[i].mp });
                                 choices.push_back({ "paintDefault", "Default",
                                                     Ui::PaintBudgetSetting() <= 0.0f &&
@@ -919,6 +947,11 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                         L.FormRow("Blur behind windows",
                                   [&]
                                   {
+                                      if (Ui::LowGraphicsSetting())
+                                      {
+                                          L.Text("Off in Low graphics", TextStyle::Small());
+                                          return;
+                                      }
                                       if (L.Button("blur", blurOn ? "On" : "Off", blurOn))
                                       {
                                           Ui::SetBlurSetting(!blurOn);
@@ -928,11 +961,13 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                                                        uiSettingsPath_.c_str());
                                       }
                                   });
-                        hint(t.style.blurs ? "The world under a window, frosted. It costs a copy "
-                                             "of the world every frame; off on a slow GPU."
-                                           : "This theme's windows are solid; the blur is for "
-                                             "glass ones.",
-                             t.colors.dim);
+                        if (!Ui::LowGraphicsSetting())
+                            hint(t.style.blurs
+                                     ? "The world under a window, frosted. It costs a copy "
+                                       "of the world every frame; off on a slow GPU."
+                                     : "This theme's windows are solid; the blur is for "
+                                       "glass ones.",
+                                 t.colors.dim);
                         // The instruments over the world view (#361): the marker on the
                         // player's own ship and the standing brackets on the others.
                         const bool bracketsOn = Ui::BracketSetting();
