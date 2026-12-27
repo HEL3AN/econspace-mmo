@@ -210,7 +210,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ccache libasound2-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev \
             libx11-dev libxcursor-dev libxi-dev libxinerama-dev libxkbcommon-dev \
-            libxrandr-dev
+            libxrandr-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth
 
       - name: Cache fetched dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -300,6 +300,24 @@ jobs:
           status=$?
           stop_server
           exit $status
+
+      # Exercise both GL shutdown paths on Mesa (#695). The fixed station scene
+      # makes the client allocate its 3D renderer. No timings from a Debug build.
+      - name: Close the client and editor after drawing a 3D station
+        timeout-minutes: 5
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          ECON_BUILT3D: '1'
+        run: |
+          . tools/ci/server.sh
+          start_server graphics-server.log
+          trap stop_server EXIT
+          xvfb-run -a ./build/bin/game/econspace connect 127.0.0.1 "$SERVER_PORT" graphics graphics-test \
+            --start random --bench station --warmup 1 --frames 2 --size 960 600 > station.log
+          grep -q '"scene":"station"' station.log
+          xvfb-run -a ./build/bin/editor/worldeditor gallery shapes card station.trade_hub shot station.png
+          test -s station.png
 
       # Two clients at once (#107), over sockets: one script for both jobs (#359), which
       # says what it checks and why.
