@@ -93,20 +93,57 @@ Goal::Prompt Game::CurrentGoal() const
         m.aboard = r.aboard;
         s.active.push_back(std::move(m));
     }
-    float best = 0.0f;
-    for (const auto& e : clientWorld_)
+    if (s.docked || !s.active.empty())
+        return Goal::Next(s);
+
+    // The E key uses the first station in reach. Otherwise follow the pilot's
+    // choice of station, falling back to the nearest one for the first click.
+    const Entity* station = nearbyStation_;
+    if (!station && selected_ && selected_->GetKind() == EntityKind::Station)
+        station = selected_;
+    if (!station)
     {
-        if (e->GetKind() != EntityKind::Station)
-            continue;
-        const float d = Vector2Distance(e->GetPosition(), playerShip_->GetPosition());
-        if (s.nearestStationId == 0 || d < best)
+        float best = 0.0f;
+        for (const auto& e : clientWorld_)
         {
-            best = d;
-            s.nearestStationId = e->GetId();
-            s.nearestStationName = e->GetName();
+            if (e->GetKind() != EntityKind::Station)
+                continue;
+            const float d = Vector2DistanceSqr(e->GetPosition(), playerShip_->GetPosition());
+            if (!station || d < best)
+            {
+                best = d;
+                station = e.get();
+            }
         }
     }
-    return Goal::Next(s);
+    if (!station)
+        return Goal::Next(s);
+    s.nearestStationId = station->GetId();
+    s.nearestStationName = station->GetName();
+    Goal::Flight flight;
+    flight.inReach = station == nearbyStation_;
+    flight.busy = desk_.KeyboardTaken() || playerShip_->IsWarping() ||
+                  playerShip_->GetHoldMode() != HoldMode::None ||
+                  (playerShip_->IsAutopilotOn() && !flight.inReach) || snapshot_.player.mining ||
+                  !snapshot_.player.locks.empty();
+    flight.selected = station == selected_;
+    const Ui::DeskLayout& layout = desk_.Layout();
+    const int             window = layout.Find(flight.selected ? WIN_TARGET : WIN_OVERVIEW);
+    flight.shown = window != Ui::DeskLayout::NONE && layout.Shown(window);
+    flight.collapsed = flight.shown && layout.Collapsed(window);
+    if (flight.selected)
+        flight.warpOffered =
+            Vector2Distance(station->GetPosition(), playerShip_->GetPosition()) > Actions::WARP_MIN;
+    else if (!flight.inReach)
+    {
+        const auto& filters = Overview::AllFilters();
+        const auto  filter = filters[std::clamp(overviewTab_, 0, (int)filters.size() - 1)];
+        flight.stationsListed =
+            filter == Overview::Filter::All || filter == Overview::Filter::Destinations;
+        if (const auto* here = CurrentSystemInfo())
+            s.nearestStationName = Overview::ShortName(s.nearestStationName, here->name);
+    }
+    return Goal::Next(s, &flight);
 }
 
 // The missions window: the missions taken, or the board of the station the ship is docked

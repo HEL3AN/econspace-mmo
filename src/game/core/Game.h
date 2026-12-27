@@ -263,7 +263,7 @@ private:
     void      DrawHud();
     Rectangle FreeHudSpot(Rectangle want,
                           bool avoidTopBand) const;  // where the open windows leave room (#668)
-    void      DrawCentreColumn(bool flying);  // dock prompt, hold line, flash: one column (#660)
+    void      DrawCentreColumn(bool flying, bool dockHintShown);  // dock, hold and flash (#660)
     // Docked (#297): the station's hall where the world would be, and its windows on the desk
     // -- the station itself, its market and its hangar -- with the missions window beside
     // them. GameStation.cpp.

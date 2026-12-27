@@ -43,6 +43,7 @@ enum class Step
 {
     None,
     DockForWork,  // in space with nothing to do: the nearest station has a job board
+    DockNow,      // the flight prompt already names the dock key
     FindStation,  // ...and this system has no station
     TakeMission,  // docked at a board with work on it
     HandIn,       // docked where a finished mission is handed in
@@ -61,7 +62,20 @@ struct Prompt
     bool missionsWindow = false;
 };
 
-Prompt Next(const State& state);
+// The same goal for a pilot at the controls (#7). An agent has no windows or
+// hotkeys, and gets the destination alone. No tutorial progress to persist.
+struct Flight
+{
+    bool busy = false;  // typing, manoeuvring, mining or fighting
+    bool inReach = false;
+    bool selected = false;
+    bool warpOffered = false;
+    bool shown = false;  // Overview before selection, Selected Item afterwards
+    bool collapsed = false;
+    bool stationsListed = false;
+};
+
+Prompt Next(const State& state, const Flight* flight = nullptr);
 
 // The prompt is for learning the loop -- dock, take work, do it, hand it in -- and goes away
 // once the player has been round it this many times, or turns it off in Settings.

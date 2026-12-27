@@ -37,7 +37,7 @@ Prompt Make(Step step, std::string text, int pointAt = 0, bool missionsWindow = 
 }
 }  // namespace
 
-Prompt Next(const State& s)
+Prompt Next(const State& s, const Flight* flight)
 {
     // A finished mission comes first wherever the player is: it is money waiting.
     const Mission* ready = nullptr;
@@ -102,10 +102,30 @@ Prompt Next(const State& s)
         return Make(Step::Work, Quoted(m.title) + ": " + m.needs,
                     (m.anywhere || m.supply) && !m.handInName.empty() ? m.handInId : 0);
     }
-    if (s.nearestStationId != 0)
-        return Make(Step::DockForWork, "Dock at " + s.nearestStationName + " to pick up work",
-                    s.nearestStationId);
-    return Make(Step::FindStation, "No station here: open the map (G) and jump toward one");
+    if (s.nearestStationId == 0)
+        return Make(Step::FindStation, "No station here: open the map (G) and jump toward one");
+    const int id = s.nearestStationId;
+    if (!flight)
+        return Make(Step::DockForWork, "Dock at " + s.nearestStationName + " to pick up work", id);
+    if (flight->busy)
+        return {};
+    if (flight->inReach)
+        return Make(Step::DockNow, "Press E to dock at " + s.nearestStationName + " for work", id);
+    if (!flight->shown)
+        return Make(Step::DockForWork,
+                    flight->selected ? "Press T to open Selected Item" : "Press O to open Overview",
+                    id);
+    if (flight->collapsed)
+        return Make(Step::DockForWork,
+                    flight->selected ? "Expand Selected Item" : "Expand Overview", id);
+    if (flight->selected)
+        return Make(Step::DockForWork,
+                    flight->warpOffered ? "In Selected Item, click Warp to"
+                                        : "In Selected Item, click Approach",
+                    id);
+    if (!flight->stationsListed)
+        return Make(Step::DockForWork, "Choose Go in Overview to see stations", id);
+    return Make(Step::DockForWork, "Select " + s.nearestStationName + " in Overview", id);
 }
 
 bool Shown(bool setting, int handedIn)
