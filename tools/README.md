@@ -5,6 +5,7 @@ stop working.
 
 | Script | What it does |
 |---|---|
+| [`bench.py`](bench.py) | Times six client scenes against an isolated server. The [software rendering check](../docs/performance.md#software-rendering-in-ci) uses [`ci/bench_compare.py`](ci/bench_compare.py) to compare two runs on the same runner. |
 | [`gen_agent_reference.py`](gen_agent_reference.py) | Generates [`docs/agents/reference.md`](../docs/agents/reference.md) from `econagent describe`, and with `--check` fails if the committed copy is stale or if a tool's schema is one an MCP client would not accept. Run it after changing a tool in `src/agent/main.cpp`. |
 
 ```sh

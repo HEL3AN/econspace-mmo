@@ -138,6 +138,21 @@ whose display is on the integrated GPU (the playtest laptop, or this desktop wit
 motherboard output), and the playtest's `perf:` lines will say the same from every machine. The
 defaults have not been changed on a guess.
 
+## Software rendering in CI
+
+The separate **Software rendering** workflow compares graphics pull requests with their
+base on the same Linux runner. A manual run compares the selected commit with its first
+parent. Both Release builds finish before measurement. Each runs the six scenes with its
+own data under Xvfb at 1920×1080 with Mesa llvmpipe, two rendering threads, 30 warm-up
+frames and 90 measured frames per scene.
+
+The job summary shows median frame time on the CPU clock, including presentation.
+Presentation is also listed separately so a wait at the swap is visible. A scene that
+takes at least twice as long gets a warning. Rerun a surprising result and check it on
+hardware. Missing scenes, mismatched settings or a different renderer invalidate the
+comparison. This check is independent of the required Linux build and the 12 ms target
+on integrated graphics.
+
 ## Reference integrated GPU
 
 The gate for a release is the bench on a desktop's integrated GPU (Intel UHD 770; Windows

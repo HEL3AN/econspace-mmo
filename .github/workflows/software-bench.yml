@@ -1,0 +1,74 @@
+name: Software rendering
+
+# Separate from the required build. Only changes to the graphics paths pay for a
+# Release comparison. On a manual run compare the selected commit with its parent.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/software-bench.yml'
+      - 'tools/bench.py'
+      - 'tools/ci/*bench_compare.py'
+      - 'src/engine/render/**'
+      - 'src/engine/ui/**'
+      - 'src/game/core/GameHud.cpp'
+      - 'src/game/core/GameBench.cpp'
+      - 'src/game/core/BenchScenes.*'
+      - 'data/shaders/**'
+      - 'data/ui_themes/**'
+      - 'data/look.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: software-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Compare six scenes on llvmpipe
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Test the comparison
+        run: python3 -B -m unittest tools.ci.test_bench_compare
+
+      - name: Install build dependencies and Mesa
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ccache libasound2-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxinerama-dev libxkbcommon-dev \
+            libxrandr-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth
+
+      - name: Build both revisions before measuring either
+        run: |
+          # On pull_request HEAD is the test merge. Its first parent is the exact base.
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          for tree in "$RUNNER_TEMP/base" "$GITHUB_WORKSPACE"; do
+            export CCACHE_BASEDIR="$tree"
+            cmake -S "$tree" -B "$tree/build" -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$tree/build" -j "$(nproc)" --target econspace econserver
+          done
+
+      - name: Compare on one runner
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          LP_NUM_THREADS: '2'
+          vblank_mode: '0'
+        run: |
+          measure() {
+            xvfb-run -a -s '-screen 0 1920x1080x24' \
+              python3 tools/bench.py "$1/build/bin" --data "$1/data" \
+              --size 1920 1080 --warmup 30 --frames 90 --json "$2"
+          }
+          measure "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.jsonl"
+          measure "$GITHUB_WORKSPACE" "$RUNNER_TEMP/candidate.jsonl"
+          python3 -B -m tools.ci.bench_compare "$RUNNER_TEMP/base.jsonl" "$RUNNER_TEMP/candidate.jsonl"
