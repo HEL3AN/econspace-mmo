@@ -148,6 +148,8 @@ public:
         int    maxPerAddress = 8;          // ...from one address
         int    registrationsPerHour = 10;  // new accounts from one address
         double maxBackoff = 300.0;         // the longest wait after failed logins, seconds
+        int    hellosPerTenSeconds = 16;
+        int    reserved = 3;  // at most one place per name actually on the list
     };
 
     Gate() = default;
@@ -157,6 +159,20 @@ public:
     // Why a new connection is turned away, or empty if it may stay. `total` and
     // `fromAddress` are the connections already open, not counting this one.
     std::string RefuseConnection(int total, int fromAddress) const;
+
+    // At capacity only a connection still waiting for its first hello can give way.
+    // The host visits live sockets in arrival order, retaining the first such index.
+    int  ReplaceSilent(int total, int fromAddress, int oldestSilent) const;
+    bool RoomForName(int unlisted, int listedNames, bool listed) const;
+    bool TakeHello(const std::string& address, double now);
+
+    // Credentials do not change during play. Read them once before listening and
+    // remember new accounts when they join. Looking up an unknown name never adds it.
+    bool         IndexAccounts(const std::string& dir);
+    Save::Result LookupAccount(const std::string& account, std::string& salt,
+                               std::string& stored) const;
+    void         RememberAccount(const std::string& account, const std::string& salt,
+                                 const std::string& stored);
 
     // A new account from `address`: false if the address has made its share this hour.
     bool MayRegister(const std::string& address, double now);
@@ -175,6 +191,14 @@ public:
     void Expire(double now);
 
 private:
+    struct Credentials
+    {
+        std::string  salt;
+        std::string  stored;
+        Save::Result result = Save::Result::Ok;
+    };
+    std::map<std::string, Credentials>         accounts_;
+    std::map<std::string, std::vector<double>> hellos_;
     struct Failures
     {
         int    count = 0;

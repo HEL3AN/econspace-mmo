@@ -289,3 +289,82 @@ TEST_CASE("the log goes into a file a day, and a command's lines can be kept (#4
     CHECK(m.MaxMs() == doctest::Approx(3.0));
     CHECK(m.Line(0, 0, 0, 60.0).find("over 2") != std::string::npos);
 }
+
+TEST_CASE("the daily log counts stamps and earlier runs without cutting a message (#675)")
+{
+    TempDir           t;
+    const std::string file = t.Path("server-" + Log::Now().substr(0, 10) + ".log");
+    const std::string old = "older run\n";
+    WriteText(file, old);
+    const uintmax_t limit = old.size() + Log::Now().size() + 1 + std::string("new line\n").size();
+    REQUIRE(Log::SetFileDir(Dir(t), limit));
+    Log::Printf("new ");
+    Log::Printf("line\n");
+    Log::BeginCapture();
+    Log::Printf("still visible to the admin\n");
+    Log::Errorf("also visible\n");
+    CHECK(Log::EndCapture() == "still visible to the admin\nalso visible\n");
+    Log::SetFileDir("");
+    const std::string kept = ReadText(file);
+    CHECK(kept.size() == limit);
+    CHECK(kept.rfind(old, 0) == 0);
+    CHECK(kept.find("Z new line\n") != std::string::npos);
+
+    // Restart with too little room for a stamped message, then with an older log that is
+    // already over the limit. Neither truncates what was there or writes part of a line.
+    REQUIRE(Log::SetFileDir(Dir(t), limit + 5));
+    Log::Printf("a\n");
+    Log::SetFileDir("");
+    CHECK(ReadText(file) == kept);
+    REQUIRE(Log::SetFileDir(Dir(t), limit - 1));
+    Log::Printf("b\n");
+    Log::SetFileDir("");
+    CHECK(ReadText(file) == kept);
+}
+
+TEST_CASE("an unwritable daily file leaves console commands working (#675)")
+{
+    TempDir           t;
+    const std::string name = "server-" + Log::Now().substr(0, 10) + ".log";
+    t.MakeDir(name);  // the log folder itself opens but the file cannot
+    REQUIRE(Log::SetFileDir(Dir(t)));
+    Log::BeginCapture();
+    Log::Printf("status\n");
+    Log::Errorf("error\n");
+    CHECK(Log::EndCapture() == "status\nerror\n");
+    REQUIRE(Log::SetFileDir(t.Path("other")));
+    Log::Printf("new log\n");
+    Log::SetFileDir("");
+    CHECK(ReadText(t.Path("other/" + name)).find("Z new log\n") != std::string::npos);
+}
+
+TEST_CASE("accepted connections share one log line per interval (#675)")
+{
+    Log::Metrics m;
+    Log::BeginCapture();
+    m.ReportAccepted(0.0);  // no clients yet
+    m.Accepted();
+    m.ReportAccepted(1.0);
+    for (int i = 0; i < 100; ++i)
+    {
+        m.Accepted();
+        m.ReportAccepted(2.0);
+    }
+    m.ReportAccepted(10.99);
+    CHECK(Log::EndCapture() == "Client connected; waiting for hello.\n");
+
+    Log::BeginCapture();
+    m.Line(1, 1, 1, 60.0);  // the minute's metrics have their own clock
+    m.ReportAccepted(11.0);
+    m.ReportAccepted(21.0);
+    CHECK(Log::EndCapture() == "Accepted 100 connections.\n");
+
+    Log::BeginCapture();
+    m.Accepted();
+    m.ReportAccepted(30.0);
+    m.Accepted();
+    m.Accepted();
+    m.ReportAccepted(31.0, true);  // shutdown
+    m.ReportAccepted(31.0, true);
+    CHECK(Log::EndCapture() == "Client connected; waiting for hello.\nAccepted 2 connections.\n");
+}

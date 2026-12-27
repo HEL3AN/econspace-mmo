@@ -211,6 +211,50 @@ TEST_CASE("a damaged account file refuses the login instead of reading as a free
     CHECK(Host::ReadAccountAuth(path, salt, stored) == Save::Result::Corrupt);
 }
 
+TEST_CASE("the hello index reads existing accounts once and remembers a join (#675)")
+{
+    const TempDir tmp;
+    Spit(tmp.Path("account_Pilot.json"), R"({"auth":{"salt":"s","stored":"proof"}})");
+    Spit(tmp.Path("account_future.json"), R"({"version":9999,"auth":{"salt":"x","stored":"y"}})");
+    Spit(tmp.Path("account_bad.json"), "{");
+    tmp.MakeDir("account_dir.json");
+    Spit(tmp.Path("account_old.json"), "{}");
+    Spit(tmp.Path("account_free.json.bak1"), "{");
+    Spit(tmp.Path("account_free.json.tmp"), "{");
+
+    Host::Gate gate;
+    REQUIRE(gate.IndexAccounts(tmp.Path("")));
+    std::string salt, stored;
+    CHECK(gate.LookupAccount("pilot", salt, stored) == Save::Result::Ok);
+    CHECK(salt == "s");
+    CHECK(stored == "proof");
+    CHECK(gate.LookupAccount("bad", salt, stored) == Save::Result::Corrupt);
+    CHECK(gate.LookupAccount("dir", salt, stored) == Save::Result::Corrupt);
+    CHECK(salt.empty());
+    CHECK(stored.empty());
+    CHECK(gate.LookupAccount("future", salt, stored) == Save::Result::TooNew);
+    CHECK(salt == "x");
+    CHECK(stored == "y");
+    CHECK(gate.LookupAccount("free", salt, stored) == Save::Result::Missing);
+    CHECK(salt.empty());
+    CHECK(stored.empty());
+    CHECK(gate.LookupAccount("old", salt, stored) == Save::Result::Ok);
+    CHECK(stored.empty());
+    gate.RememberAccount("old", "new", "value");
+    CHECK(gate.LookupAccount("old", salt, stored) == Save::Result::Ok);
+    CHECK(salt == "new");
+    CHECK(stored == "value");
+
+    // The operator restores files with the host stopped. A fresh index sees the
+    // change, while hellos on the running host do not open the file again.
+    Spit(tmp.Path("account_bad.json"), R"({"auth":{"salt":"a","stored":"b"}})");
+    CHECK(gate.LookupAccount("bad", salt, stored) == Save::Result::Corrupt);
+    REQUIRE(gate.IndexAccounts(tmp.Path("")));
+    CHECK(gate.LookupAccount("bad", salt, stored) == Save::Result::Ok);
+    CHECK(stored == "b");
+    CHECK_FALSE(gate.IndexAccounts(tmp.Path("absent/")));
+}
+
 TEST_CASE("Pilot and pilot are one account (#341)")
 {
     // NTFS does not tell them apart, so they were two sessions on one file -- items carried
@@ -458,6 +502,43 @@ TEST_CASE("connections are limited in all and per address (#341)")
     CHECK_FALSE(gate.RefuseConnection(4, 2).empty());                   // this address has its two
     CHECK_FALSE(gate.RefuseConnection(5, 0).empty());                   // the server is full
     CHECK(gate.RefuseConnection(5, 0) != gate.RefuseConnection(4, 2));  // and says which
+}
+
+TEST_CASE("a full gate can replace only an unanswered socket and protects listed places (#675)")
+{
+    Host::Gate::Limits l;
+    l.maxClients = 5;
+    l.maxPerAddress = 2;
+    Host::Gate gate(l);
+    CHECK(gate.ReplaceSilent(4, 1, 0) == -1);
+    CHECK(gate.ReplaceSilent(5, 1, 0) == 0);
+    CHECK(gate.ReplaceSilent(5, 0, 3) == 3);
+    CHECK(gate.ReplaceSilent(5, 2, 0) == -1);
+    CHECK(gate.ReplaceSilent(5, 0, -1) == -1);
+    CHECK(gate.RoomForName(4, 0, false));
+    CHECK(gate.RoomForName(3, 1, false));
+    CHECK_FALSE(gate.RoomForName(4, 1, false));
+    CHECK(gate.RoomForName(4, 1, true));
+    CHECK(gate.RoomForName(1, 50, false));
+    CHECK_FALSE(gate.RoomForName(2, 50, false));
+}
+
+TEST_CASE("hellos share a rolling address allowance across accounts and reconnects (#675)")
+{
+    Host::Gate::Limits l;
+    l.hellosPerTenSeconds = 2;
+    Host::Gate gate(l);
+    CHECK(gate.TakeHello("a", 0.0));
+    CHECK(gate.TakeHello("a", 4.0));
+    gate.LoginSucceeded("a", "pilot");
+    CHECK_FALSE(gate.TakeHello("a", 9.9));
+    CHECK(gate.TakeHello("b", 9.9));
+    gate.Expire(9.9);
+    CHECK_FALSE(gate.TakeHello("a", 9.9));
+    CHECK(gate.TakeHello("a", 10.0));
+    CHECK_FALSE(gate.TakeHello("a", 10.0));
+    gate.Expire(21.0);
+    CHECK(gate.TakeHello("a", 21.0));
 }
 
 TEST_CASE("new accounts from one address are limited per hour (#341)")

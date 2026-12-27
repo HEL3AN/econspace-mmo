@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
+#include <system_error>
 #include <vector>
 
 namespace Log
@@ -22,6 +23,9 @@ std::string g_fileDir;
 std::string g_fileName;
 FILE*       g_file = nullptr;
 bool        g_fileAtLineStart = true;
+uintmax_t   g_dailyBytes = DAILY_LOG_BYTES;
+uintmax_t   g_bytesLeft = 0;
+int64_t     g_retryAt = 0;
 bool        g_capturing = false;
 std::string g_captured;
 
@@ -60,25 +64,62 @@ int64_t NowMillis()
     return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
 }
 
+// Already under the log lock. Warn on stderr directly, never through the failing file or
+// into a command's captured answer. A full day stays closed until its UTC date changes.
+void PauseFile(const std::string& stamp, int64_t retryAt)
+{
+    if (g_file != nullptr)
+        std::fclose(g_file);
+    g_file = nullptr;
+    g_retryAt = retryAt;
+    if (g_stamped && !g_atLineStart)
+        std::fputc('\n', stderr);
+    g_atLineStart = true;
+    std::fprintf(stderr, "%s WARNING: %s %s\n", stamp.c_str(), g_fileName.c_str(),
+                 retryAt ? "could not be written. Retrying in one minute."
+                         : "reached its daily size limit. File logging resumes at midnight UTC.");
+    std::fflush(stderr);
+}
+
 // Under the lock. A new day is a new file, opened when its first line is written.
 void WriteFile(const std::string& text, int64_t at, const std::string& stamp)
 {
     if (g_fileDir.empty())
         return;
     const std::string name = FileName(at);
-    if (g_file == nullptr || name != g_fileName)
+    if (name != g_fileName || (g_retryAt != 0 && at >= g_retryAt))
     {
         if (g_file != nullptr)
             std::fclose(g_file);
         g_fileName = name;
-        g_file = std::fopen((g_fileDir + name).c_str(), "ab");
+        g_retryAt = 0;
+        const std::string path = g_fileDir + name;
+        g_file = std::fopen(path.c_str(), "ab");
+        // Check the existing size once per open, including after a partial write (#675).
+        std::error_code ec;
+        const uintmax_t used = std::filesystem::file_size(PathUtil::ToPath(path), ec);
+        if (g_file == nullptr || ec)
+        {
+            PauseFile(stamp, at + 60000);
+            return;
+        }
+        g_bytesLeft = g_dailyBytes - std::min(g_dailyBytes, used);
         g_fileAtLineStart = true;
     }
     if (g_file == nullptr)
         return;
     const std::string out = StampLines(text, stamp, g_fileAtLineStart);
-    std::fwrite(out.data(), 1, out.size(), g_file);
-    std::fflush(g_file);
+    if (out.size() > g_bytesLeft)
+    {
+        PauseFile(stamp, 0);  // leave the last message whole, even for multibyte text
+        return;
+    }
+    if (std::fwrite(out.data(), 1, out.size(), g_file) != out.size() || std::fflush(g_file) != 0)
+    {
+        PauseFile(stamp, at + 60000);
+        return;
+    }
+    g_bytesLeft -= out.size();
 }
 
 void Write(bool error, const std::string& text)
@@ -138,7 +179,7 @@ std::string FileName(int64_t unixMillis)
     return "server-" + IsoTime(unixMillis).substr(0, 10) + ".log";
 }
 
-bool SetFileDir(const std::string& dir)
+bool SetFileDir(const std::string& dir, uintmax_t dailyBytes)
 {
     std::lock_guard<std::mutex> g(g_lock);
     if (g_file != nullptr)
@@ -146,6 +187,8 @@ bool SetFileDir(const std::string& dir)
     g_file = nullptr;
     g_fileName.clear();
     g_fileDir.clear();
+    g_dailyBytes = dailyBytes;
+    g_retryAt = 0;
     if (dir.empty())
         return true;
     std::error_code ec;
@@ -225,6 +268,18 @@ void Errorf(const char* fmt, ...)
     va_start(args, fmt);
     VPrintf(true, fmt, args);
     va_end(args);
+}
+
+void Metrics::ReportAccepted(double uptime, bool flush)
+{
+    if (accepted_ == 0 || (!flush && uptime < nextReport_))
+        return;
+    if (accepted_ == 1)
+        Printf("Client connected; waiting for hello.\n");
+    else
+        Printf("Accepted %llu connections.\n", accepted_);
+    accepted_ = 0;
+    nextReport_ = uptime + 10.0;
 }
 
 void Metrics::Tick(double ms)

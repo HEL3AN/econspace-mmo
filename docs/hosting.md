@@ -250,6 +250,16 @@ econserver` brings it back.
 
 ### Input and saves
 
+The host accepts up to 64 connections in all and eight from one address. When full,
+it can make room by dropping the oldest connection still waiting for its first hello.
+A new connection from an address already at its limit cannot displace anyone. With
+open registration, each name in `allowlist.txt` reserves one of the 64 places, up to
+three places in all. A listed pilot still has to sign in as usual.
+
+One address can start 16 logins in any ten seconds. The host reads account credentials
+into memory at startup and adds new pilots when they join. Stop the host before
+restoring an account file. Changes to the allowlist and bans still take effect live.
+
 The host processes up to 64 messages per connection on each pass. Messages beyond that
 limit stay queued in order for the next pass. After login, movement and actions have
 separate allowances. Each refills at the simulation rate of 60 per second. A client can
@@ -263,6 +273,10 @@ file within three seconds share the next write, even if the player sends no more
 The new permissions and views take effect immediately. The last few seconds of changes may
 be lost in a crash. Operator saves, backups and clean shutdowns still write all files.
 
+Saving a fit and refitting a ship share a limit of 128 new designs per account per server
+run. Reconnecting does not reset it. Pilots can always reuse designs the server already
+knows, including stock fits.
+
 ## 7. Logs
 
 ```sh
@@ -271,7 +285,11 @@ less /var/lib/econspace/world/logs/server-2026-10-17.log
 ```
 
 Every line has its time in UTC. Once a minute a `metrics:` line says how many are playing, what
-a world tick costs and how much goes out on the wire. Logs are small; to keep a month of them:
+a world tick costs and how much goes out on the wire. New connections are reported
+in batches at most once every ten seconds and once more at shutdown. Each daily log
+file is capped at 16 MiB, including any earlier run that day. When the next message
+would exceed the cap, the host warns on stderr and resumes file logging at midnight
+UTC. Console output and admin replies continue. To keep a month of logs:
 
 ```sh
 sudo crontab -u econspace -e

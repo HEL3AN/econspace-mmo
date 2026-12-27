@@ -170,10 +170,10 @@ TEST_CASE("the store files a design once, under its hash, and keeps it while it 
     Fixture           f;
     DesignStore&      store = f.sim.Designs();
     std::string       why;
-    const std::string id = store.File(ArmedScout(), why);
+    const std::string id = store.File(ArmedScout(), "alice", why);
     REQUIRE_MESSAGE(!id.empty(), why);
     CHECK(id == Ships::ContentId(ArmedScout()));
-    CHECK(store.File(ArmedScout(), why) == id);  // the same design, the same id
+    CHECK(store.File(ArmedScout(), "bob", why) == id);  // the same design, the same id
     CHECK(store.Size() == 1);
     REQUIRE(store.Find(id) != nullptr);
     CHECK(store.Find("scout") != nullptr);  // stock designs are found, never filed
@@ -183,7 +183,7 @@ TEST_CASE("the store files a design once, under its hash, and keeps it while it 
     {
         Ships::Design bad = ArmedScout();
         bad.fit.front().count = 9;
-        CHECK(store.File(bad, why).empty());
+        CHECK(store.File(bad, "alice", why).empty());
         CHECK_FALSE(why.empty());
         CHECK(store.Size() == 1);
     }
@@ -228,7 +228,7 @@ TEST_CASE("a design is defined to a client once, and before the snapshot that na
 {
     Fixture           f;
     std::string       why;
-    const std::string id = f.sim.Designs().File(ArmedScout(), why);
+    const std::string id = f.sim.Designs().File(ArmedScout(), "alice", why);
     REQUIRE(!id.empty());
 
     // A stock ship needs no definition: both sides read ships.json.
@@ -310,7 +310,7 @@ TEST_CASE("an account's ships are designs, and older accounts load as stock ones
     SUBCASE("a refitted ship comes back refitted, and its design is kept for it")
     {
         std::string       why;
-        const std::string id = f.sim.Designs().File(ArmedScout(), why);
+        const std::string id = f.sim.Designs().File(ArmedScout(), f.s.accountName, why);
         REQUIRE(!id.empty());
         f.sim.FlyDesign(f.s, 0, id);
         f.sim.SaveAccount(f.s, path);
@@ -949,6 +949,87 @@ TEST_CASE("the library is bounded, and renames and deletes keep it consistent")
     REQUIRE(f.sim.DeleteDesign(f.s, "Renamed"));
     CHECK_FALSE(f.sim.DeleteDesign(f.s, "Renamed"));
     CHECK(f.sim.SaveDesign(f.s, "One too many", armed));  // there is room again
+}
+
+TEST_CASE("new designs are bounded per account across saves, refits and pruning (#675)")
+{
+    Fixture f;
+    f.s.accountName = "fitter";
+    f.sim.MaterializeAllSystems(std::string(TEST_WORLD_DIR) + "systems/");
+    const Station* yard = StationThat(f, true);
+    REQUIRE(yard != nullptr);
+    f.s.dockedStationId = yard->GetId();
+    f.s.account.SetMoney(5000.0);
+    Shelve(f, "weapons.laser", 3);
+
+    // One bit for each optional module or pair, with the drive always fitted.
+    auto draft = [](size_t bits)
+    {
+        const Ships::FitLine options[] = {
+            Line("hull.cockpit", "mid", "top", 1),  Line("hull.reactor", "mid", "top", 1),
+            Line("hull.rcs", "mid", "edge", 2),     Line("hull.armour", "mid", "edge", 2),
+            Line("hull.cargo", "mid", "spine", 1),  Line("hull.thruster", "stern", "side", 2),
+            Line("hull.shield", "stern", "edge", 2)
+        };
+        std::vector<Ships::FitLine> fit = { Line("hull.engine", "stern", "stern", 1) };
+        for (const auto& option : options)
+        {
+            if (bits & 1)
+                fit.push_back(option);
+            bits >>= 1;
+        }
+        return fit;
+    };
+
+    // Neither a failed filing nor repeating the first fit spends another slot.
+    std::string   why;
+    Ships::Design bad = ArmedScout();
+    bad.fit.front().count = 9;
+    CHECK(f.sim.Designs().File(bad, f.s.accountName, why).empty());
+    REQUIRE(f.sim.SaveDesign(f.s, "Draft", draft(1)));
+    const std::string first = f.s.designLibrary.at("Draft");
+    for (size_t i = 1; i < DesignStore::MAX_NEW_PER_ACCOUNT; ++i)
+    {
+        REQUIRE(f.sim.SaveDesign(f.s, "Draft", draft(i)));
+        f.sim.Designs().Prune({ f.s.designLibrary.at("Draft") });
+    }
+    CHECK_FALSE(f.sim.Designs().Holds(first));
+    const std::string last = f.s.designLibrary.at("Draft");
+
+    // A refit takes the last slot. The next one must not buy the laser or change the fit.
+    REQUIRE(f.sim.RefitShip(f.s, draft(0)));
+    const std::string before = f.s.DesignOf(0);
+    REQUIRE(f.sim.TakeDesignsChanged());
+    const auto armed = Bare(ArmedScout());
+    int        seq = f.s.LastEventSeq();
+    CHECK_FALSE(f.sim.RefitShip(f.s, armed));
+    CHECK(Said(f.s, seq, "new designs"));
+    CHECK(f.s.DesignOf(0) == before);
+    CHECK(f.s.account.GetMoney() == doctest::Approx(5000.0));
+    ResourceType laser;
+    REQUIRE(ModuleGood("weapons.laser", laser));
+    CHECK(f.sim.SystemOf(f.s)->market.Stock(laser) == 3);
+    seq = f.s.LastEventSeq();
+    CHECK_FALSE(f.sim.SaveDesign(f.s, "Draft", armed));
+    CHECK(Said(f.s, seq, "new designs"));
+    CHECK(f.s.designLibrary.at("Draft") == last);
+    CHECK_FALSE(f.sim.TakeDesignsChanged());
+    Ships::Design refused;
+    REQUIRE(Ships::PlayerFit(Archetypes::ShipCatalogue(), StockOf(0), armed, refused, why));
+    CHECK(Archetypes::FindDesign(refused.id) == nullptr);
+
+    // A fresh session for the same pilot still has the limit. A different pilot can add
+    // the design, at which point anyone can use it, just like stock or an old draft.
+    ClientSession& back = f.sim.CreateSession(f.s.systemId, {}, GetShipCatalog()[0].stats);
+    back.accountName = f.s.accountName;
+    CHECK_FALSE(f.sim.SaveDesign(back, "Laser", armed));
+    ClientSession& other = f.sim.CreateSession(f.s.systemId, {}, GetShipCatalog()[0].stats);
+    other.accountName = "other";
+    REQUIRE(f.sim.SaveDesign(other, "Laser", armed));
+    CHECK(f.sim.RefitShip(f.s, armed));
+    CHECK(f.sim.RefitShip(f.s, Bare(StockOf(0))));
+    CHECK(f.sim.SaveDesign(f.s, "Draft", draft(1)));
+    CHECK(f.s.designLibrary.at("Draft") == first);
 }
 
 TEST_CASE("a design a library names outlives every ship that flew it")

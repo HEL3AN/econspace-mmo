@@ -1007,8 +1007,8 @@ static void SendGalaxies(std::vector<HostClient>& clients, const Simulation& sim
 // A logged-in player into the game (#3, #342 S2): a session at `start` -- or wherever their
 // account says they were, which LoadAccount puts them back to -- then the index, the layout
 // and the galaxy, in that order.
-static void JoinPlayer(Simulation& sim, HostClient& hc, const std::string& accountsDir,
-                       const std::string& start, NetStats& net)
+static void JoinPlayer(Simulation& sim, HostClient& hc, Host::Gate& gate,
+                       const std::string& accountsDir, const std::string& start, NetStats& net)
 {
     ClientSession& s = SetupHostPlayer(sim, start);
     hc.sessionId = s.id;
@@ -1046,10 +1046,12 @@ static void JoinPlayer(Simulation& sim, HostClient& hc, const std::string& accou
     // registered with nothing.
     // ...and only where the account has none: a secret that is already there is never
     // replaced by whoever answered a challenge as new (the legacy case is the one exception).
-    if (hc.isNewAccount && (s.authStored.size() != 64 || s.authSalt.empty()))
+    if (s.authStored.size() != 64 || s.authSalt.empty())
     {
         s.authSalt = hc.challengeSalt;
         s.authStored = hc.authStored;
+        if (!hc.accountReadOnly)
+            gate.RememberAccount(hc.account, s.authSalt, s.authStored);
         if (acct == Save::Result::Ok)
             Log::Printf("%s: an account that had no secret now has one.\n", hc.account.c_str());
     }
@@ -2183,6 +2185,13 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
             Log::Printf("Corporations: a member's standing was not read: %s.\n", why.c_str());
     }
 
+    Host::Gate gate;
+    if (!gate.IndexAccounts(accountsDir))
+    {
+        Log::Errorf("FATAL: could not list accounts in %s.\n", accountsDir.c_str());
+        return 1;
+    }
+
     // Who may come in (#400): allowlist.txt and bans.txt beside world.json. server.json says
     // whether the list is checked; without one, a public server or a list that exists does.
     Host::AccessList access;
@@ -2254,7 +2263,6 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
     using clock = std::chrono::steady_clock;
     std::vector<HostClient> clients;
     // Connection, registration and login limits (#341). Its clock is the server's uptime.
-    Host::Gate gate;
     Chat::Hub  chat;  // local, private and the operator's lines (#347)
     const auto started = clock::now();
     double     gateExpireAcc = 0.0;
@@ -2295,17 +2303,35 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
         // millisecond is the ordinary case, not a race to be lost.
         const double uptime = std::chrono::duration<double>(now - started).count();
         run.uptime = uptime;
-        while (std::unique_ptr<Net::TcpConnection> c = listener.Accept())
+        // Even a queue that never empties must leave time for hellos and the world.
+        for (int attempt = 0; attempt < gate.GetLimits().maxClients; ++attempt)
         {
+            std::unique_ptr<Net::TcpConnection> c = listener.Accept();
+            if (!c)
+                break;
             c->SetLimits(Net::TcpConnection::SERVER_MAX_FRAME_BYTES,
                          Net::TcpConnection::SERVER_MAX_SEND_BACKLOG);
-            int total = 0, same = 0;
-            for (const HostClient& other : clients)
-                if (other.conn && other.conn->Alive())
-                {
-                    total++;
-                    same += other.conn->PeerAddress() == c->PeerAddress() ? 1 : 0;
-                }
+            int total = 0, same = 0, oldestSilent = -1;
+            for (size_t i = 0; i < clients.size(); ++i)
+            {
+                const HostClient& other = clients[i];
+                if (!other.conn || !other.conn->Alive())
+                    continue;
+                total++;
+                same += other.conn->PeerAddress() == c->PeerAddress() ? 1 : 0;
+                if (oldestSilent < 0 && other.pendingAccount.empty() && other.sessionId == 0)
+                    oldestSilent = (int)i;
+            }
+            const int replace = gate.ReplaceSilent(total, same, oldestSilent);
+            if (replace >= 0)
+            {
+                Proto::Bye bye;
+                bye.reason = gate.RefuseConnection(total, same);
+                clients[replace].conn->Send(Proto::EncodeBye(bye));
+                clients.erase(clients.begin() + replace);
+                ++refusedConnections;
+                total--;
+            }
             const std::string refusal = gate.RefuseConnection(total, same);
             if (!refusal.empty())
             {
@@ -2320,15 +2346,15 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
             hc.conn = std::move(c);
             hc.connectedAt = uptime;
             clients.push_back(std::move(hc));
-            Log::Printf("Client connected; waiting for hello.\n");
+            metrics.Accepted();
         }
+        metrics.ReportAccepted(uptime);
         // One line now and then, not one per refusal: a flood would otherwise be a log flood.
         refusalLogAcc += frame;
         if (refusedConnections > 0 && refusalLogAcc >= 10.0)
         {
-            Log::Printf("Refused %d connection(s) over the limits (%d in all, %d per address).\n",
-                        refusedConnections, gate.GetLimits().maxClients,
-                        gate.GetLimits().maxPerAddress);
+            Log::Printf("Refused %d connection(s) over the connection or login limits.\n",
+                        refusedConnections);
             refusedConnections = 0;
             refusalLogAcc = 0.0;
         }
@@ -2366,6 +2392,17 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                     type = Proto::MessageType(msg);
                     if (type == "hello")
                     {
+                        const std::string& from = hc.conn->PeerAddress();
+                        if (!gate.TakeHello(from, uptime))
+                        {
+                            ++refusedConnections;
+                            Proto::Bye bye;
+                            bye.reason =
+                                "Too many login attempts from your address; try again in 10 s";
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            hc.conn.reset();
+                            break;
+                        }
                         Proto::Hello h;
                         int          version = 0;
                         const bool   fresh = hc.sessionId == 0 && hc.pendingAccount.empty();
@@ -2419,9 +2456,26 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                             hc.conn.reset();
                             break;
                         }
+                        // A socket has no name until now. Count challenges as well as
+                        // players, so simultaneous arrivals cannot spend the same place.
+                        int unlisted = 0;
+                        for (const HostClient& other : clients)
+                            if (other.conn && other.conn->Alive() &&
+                                !other.pendingAccount.empty() &&
+                                access.Allowed().count(other.pendingAccount) == 0)
+                                ++unlisted;
+                        if (!gate.RoomForName(unlisted, (int)access.Allowed().size(),
+                                              access.Allowed().count(h.account) != 0))
+                        {
+                            ++refusedConnections;
+                            Proto::Bye bye;
+                            bye.reason = "The remaining places are reserved for invited pilots";
+                            hc.conn->Send(Proto::EncodeBye(bye));
+                            hc.conn.reset();
+                            break;
+                        }
                         // Failed logins slow the next one down (#341): a wrong answer already
                         // costs a socket, and now a wait that doubles each time.
-                        const std::string& from = hc.conn->PeerAddress();
                         if (const double wait = gate.LoginWait(from, h.account, uptime); wait > 0.0)
                         {
                             Proto::Bye bye;
@@ -2442,9 +2496,8 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
 
                         Proto::Challenge chal;
                         chal.nonce = hc.nonce;
-                        const std::string  path = AccountPath(accountsDir, h.account);
                         const Save::Result file =
-                            Host::ReadAccountAuth(path, chal.salt, hc.fileStored);
+                            gate.LookupAccount(h.account, chal.salt, hc.fileStored);
                         // No file, or one written before secrets existed (#106): the next login
                         // sets it, a migration hole that closes itself as accounts are used.
                         hc.isNewAccount = chal.salt.empty() || hc.fileStored.empty();
@@ -2470,7 +2523,7 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                                 // ...and so is one still choosing where to start (#342 S2): it
                                 // has proved a secret and has no session to hold it yet.
                                 if (other.awaitingStart && other.account == h.account &&
-                                    other.isNewAccount && other.authStored.size() == 64)
+                                    other.authStored.size() == 64)
                                 {
                                     chal.salt = other.challengeSalt;
                                     hc.fileStored = other.authStored;
@@ -2487,6 +2540,7 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                             bye.reason = "That account's file is damaged; ask the server's "
                                          "operator to restore it";
                             hc.conn->Send(Proto::EncodeBye(bye));
+                            const std::string path = accountsDir + "account_" + h.account + ".json";
                             Log::Printf("%s: refused -- %s is damaged (the previous save is %s).\n",
                                         h.account.c_str(), path.c_str(),
                                         Save::BackupPath(path, 1).c_str());
@@ -2548,10 +2602,18 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                         // it against yet -- but the proof still has to match the value being
                         // registered, so a client that gets this wrong is caught rather than
                         // creating an account nobody can log into afterwards.
+                        // The code is held to at the answer too: the list may have changed.
+                        const Host::AccessList::Invite iv =
+                            access.CheckInvite(hc.pendingAccount, hc.invite, hc.isNewAccount);
+                        const bool inviteBad = iv == Host::AccessList::Invite::Missing ||
+                                               iv == Host::AccessList::Invite::Wrong;
+                        const bool accepted =
+                            !inviteBad &&
+                            Login::AnswerAccepted(hc.isNewAccount, hc.fileStored, a, hc.nonce);
                         // The name was free at the hello, which may be half a minute ago: asked
                         // again now, or a registration made in between could be taken over.
                         bool nameTaken = false;
-                        if (hc.isNewAccount)
+                        if (accepted && hc.isNewAccount)
                         {
                             bool heldLive = false;
                             for (const HostClient& other : clients)
@@ -2564,17 +2626,11 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                                     (other.awaitingStart && other.authStored.size() == 64))
                                     heldLive = true;
                             }
-                            nameTaken = !Host::NameFreeToRegister(
-                                AccountPath(accountsDir, hc.pendingAccount), heldLive);
+                            nameTaken =
+                                heldLive || !Host::NameFreeToRegister(
+                                                AccountPath(accountsDir, hc.pendingAccount), false);
                         }
-                        // The code is held to at the answer too: the list may have changed
-                        // since the hello, and a name that is not free is still not free.
-                        const Host::AccessList::Invite iv =
-                            access.CheckInvite(hc.pendingAccount, hc.invite, hc.isNewAccount);
-                        const bool inviteBad = iv == Host::AccessList::Invite::Missing ||
-                                               iv == Host::AccessList::Invite::Wrong;
-                        if (nameTaken || inviteBad ||
-                            !Login::AnswerAccepted(hc.isNewAccount, hc.fileStored, a, hc.nonce))
+                        if (nameTaken || !accepted)
                         {
                             // One guess per connection: a wrong answer ends it, so guessing
                             // costs a fresh socket every time.
@@ -2639,11 +2695,11 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                         // Where they begin (#342 S2): where they left off, if this galaxy still
                         // has it; otherwise a start -- theirs to choose unless the server deals.
                         hc.account = h.account;
-                        hc.authStored = a.stored;
+                        hc.authStored = hc.isNewAccount ? a.stored : hc.fileStored;
                         if (!Host::NeedsStart(sim, AccountPath(accountsDir, h.account)))
-                            JoinPlayer(sim, hc, accountsDir, std::string(), net);
+                            JoinPlayer(sim, hc, gate, accountsDir, std::string(), net);
                         else if (randomStarts)
-                            JoinPlayer(sim, hc, accountsDir,
+                            JoinPlayer(sim, hc, gate, accountsDir,
                                        Host::PickStart(sim, std::string(), true, roll()), net);
                         else
                         {
@@ -2662,7 +2718,7 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                         if (!hc.awaitingStart || !Proto::DecodeChooseStart(msg, choice))
                             continue;
                         hc.awaitingStart = false;
-                        JoinPlayer(sim, hc, accountsDir,
+                        JoinPlayer(sim, hc, gate, accountsDir,
                                    Host::PickStart(sim, choice.system, randomStarts, roll()), net);
                         continue;
                     }
@@ -3184,12 +3240,11 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
                     Log::Printf("%s: no answer to the login challenge within %.0f s; dropped.\n",
                                 hc.pendingAccount.c_str(), LOGIN_TIMEOUT);
             }
-            else
-            {
-                Log::Printf("A client left before logging in%s%s (%s).\n",
-                            hc.pendingAccount.empty() ? "" : " as ", hc.pendingAccount.c_str(),
-                            hc.conn ? hc.conn->CloseReason().c_str() : "refused");
-            }
+            // Refusals were reported above. A silent disconnect should not turn
+            // the batched connection report into a line per socket either.
+            else if (hc.conn && !hc.pendingAccount.empty())
+                Log::Printf("A client left before logging in as %s (%s).\n",
+                            hc.pendingAccount.c_str(), hc.conn->CloseReason().c_str());
             clients.erase(clients.begin() + (long)i);
         }
 
@@ -3198,6 +3253,7 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
 
     // Stopping (#400): everything saved first, then everyone told -- a Bye says the server
     // meant it, where a dropped socket looks like a crash.
+    metrics.ReportAccepted(run.uptime, true);
     Log::Printf("Shutting down.\n");
     const bool saved = SaveAll(sim, clients, run);
     for (HostClient& hc : clients)
