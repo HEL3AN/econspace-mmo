@@ -21,6 +21,7 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 
 - **Selected Item** keeps the estimated volley, range, manoeuvres and lock controls together above the scrolling details. On smaller screens the default Overview shortens to leave room for the selection above it (#688).
 - The server limits how many messages it handles from one connection in a single pass. Chat, corporation commands, performance reports and acknowledgements now share the action allowance. Bursts of dock changes and corporation edits share disk writes (#675).
+- The server limits login attempts per address, keeps places for invited pilots and caps daily log files at 16 MiB. A pilot can create 128 new fits per server run and keep using known designs after that (#675).
 
 ### Fixed
 

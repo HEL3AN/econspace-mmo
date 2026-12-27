@@ -1451,7 +1451,7 @@ bool Simulation::RefitShip(ClientSession& s, const std::vector<Ships::FitLine>& 
     std::string id = want.id;
     if (Ships::IsPlayerDesign(id))
     {
-        id = designs_.File(want, why);
+        id = designs_.File(want, s.accountName, why);
         if (id.empty())
             return refuse(why);
         designsChanged_ = true;
@@ -1530,7 +1530,7 @@ bool Simulation::SaveDesign(ClientSession& s, const std::string& name,
     std::string id = want.id;
     if (Ships::IsPlayerDesign(id))
     {
-        id = designs_.File(want, why);
+        id = designs_.File(want, s.accountName, why);
         if (id.empty())
             return refuse(why);
         designsChanged_ = true;
