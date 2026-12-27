@@ -66,8 +66,9 @@ These are decisions, not open questions. Plan on top of them.
   components (#137), read in the other direction.
 - **Knowledge, territory and law have a decided design, built in slices** (#431,
   `documents/world_knowledge_and_territory.md`): per-pilot and public charts, native names,
-  claims, defence without windows, PvP as a crime. Slices 1-15 are built; slice 16, trading
-  charts, waits on a design talk with the owner.
+  claims, defence without windows, PvP as a crime. Slice 16 sells charts to factions.
+  Pilots can trade copies directly and offer them in contracts (#473). Discuss changes to
+  pricing and sale history with the owner first (see `documents/player_exchange.md`, section 3).
 - **One combat model for NPCs and players, and numbers come from the world** (owner,
   2026-10-22, #463). What differs between an NPC and a player is the fit in data, never a code
   path; a number that stands in for the world (a siege's damage, a pirate's strength) is

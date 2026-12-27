@@ -2,7 +2,8 @@
 
 Status: **the owner accepted all six recommendations (comment on #473). Slices 1-5 are built**
 (direct trade; exchange contracts; corporation issuing and receiving; courier contracts; ships and
-structures in bundles); slices 6-9 are not. Calls
+structures in bundles). Parts of slice 7 already ship with chart exchange (section 3).
+Slices 6, 8 and 9 are still proposals for later work. Calls
 made where the issue is silent are marked *(call)*. Calls made while building slices 1-3:
 a direct trade needs the same dock and pays the market's fee on the dearer side's value, split;
 a contract's fee at taking is paid by the taker and a flat posting fee by the poster
@@ -224,6 +225,32 @@ and our orders cover most of what an auction is for; so it is last, and only if 
 asks.
 
 ## 3. Charts
+
+### What a pilot can do today
+
+Dock at the same station and open a trade with the other pilot. Enter a system you
+charted and choose **Put chart in**. The seller keeps the original. The buyer sees
+what would be new and how old the observation is, without learning the system name
+in advance. Agree the price in credits and both confirm the same offer. An edit
+clears both confirmations. Agents can use `deal_act` for the same exchange.
+
+An exchange contract can offer a copy frozen when posted. The buyer keeps newer
+observations. The buyer can resell a second-hand chart to another pilot. A faction
+will only buy a pilot's own survey. See the [direct trade, resale and contract
+tests](../tests/exchange_tests.cpp) and [faction sales tests](../tests/chart_sales_tests.cpp).
+
+### Questions for the owner before changing the rules
+
+- **A mixed bundle has one agreed price.** The server marks a redundant chart
+  `known to you` and charges the agreed bundle price. The automatic deduction in
+  the design below would need a way to value each chart separately, including
+  offers that exchange goods without credits.
+- **A seller's count can omit contract sales.** Direct trades update the seller's
+  tally. A contract taken while the seller is offline does not update it.
+  Decide whether the count should include those sales and whether buyers should
+  see the count at posting or at acceptance.
+
+### Design
 
 A chart is **knowledge copied to the buyer**; the seller keeps it. That is the one exchange
 that creates a copy, and the one the owner worried about.
