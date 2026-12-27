@@ -61,9 +61,9 @@ def run_scene(bin_dir, port, scene, args, account):
         cmd += ["--theme", args.theme]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=args.timeout)
     lines = [json.loads(l) for l in out.stdout.splitlines() if l.startswith('{"bench"')]
-    if not lines:
+    if out.returncode or not lines:
         sys.stderr.write(out.stderr[-2000:])
-        sys.exit("scene %s printed no result (exit %d)" % (scene, out.returncode))
+        sys.exit("scene %s failed (exit %d, %d results)" % (scene, out.returncode, len(lines)))
     return lines
 
 
