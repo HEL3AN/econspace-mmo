@@ -426,6 +426,7 @@ private:
     void        SaveTreatment();  // writes what was tuned in F10's panel
 
     // The windows in GameWindows.cpp (#297).
+    void  SetLowGraphics(bool low);
     void  ApplyUiScale(float s);  // the player's own UI scale, saved; <= 0: the automatic one
     float AutoUiScale() const;    // what this screen suggests (#362)
     Color StandingColor(FactionId f) const;  // a faction as the instruments say it (#117)
@@ -578,6 +579,7 @@ private:
     // "Blur behind windows" on (#297). Captured only when it will be used.
     Render::Backdrop       backdrop_;
     Render::TreatmentPanel lookPanel_;          // F10's window (#120)
+    Ui::Layout             lowGraphicsLayout_;  // F10 while the passes are disabled by Low
     bool                   lookDirty_ = false;  // changed, not yet written to look.json
     void                   DrawTreatmentContent(const Ui::Frame& f);
 
@@ -866,22 +868,7 @@ private:
     int       missionsSel_[2] = { 0, 0 };          // the mission chosen on each
     Rectangle radarScope_ = { 0.0f, 0.0f, 0.0f, 0.0f };  // where the radar's picture was drawn
     int       settingsTab_ = 0;
-    // The paint budgets in force, million pixels (#553): the player's, else look.json's.
-    float PaintBudgetMP() const
-    {
-        return Ui::PaintBudgetSetting() > 0.0f ? Ui::PaintBudgetSetting()
-                                               : treatment_.Config().paintBudget;
-    }
-    float BuiltBudgetMP() const
-    {
-        return Ui::BuiltBudgetSetting() > 0.0f ? Ui::BuiltBudgetSetting()
-                                               : treatment_.Config().builtBudget;
-    }
-    // How built objects are drawn (#618): the player's, else the look's own.
-    int BuiltLookWanted() const
-    {
-        return Ui::BuiltLookSetting() >= 0 ? Ui::BuiltLookSetting() : treatment_.Config().builtLook;
-    }
+    // The paint budgets shown on the sliders while either is held, in million pixels (#553).
     float paintDraft_ = 0.5f;
     float builtDraft_ = 0.5f;
     bool  budgetDragging_ = false;

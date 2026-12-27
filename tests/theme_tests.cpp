@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "temp_dir.h"
+#include "core/GraphicsSettings.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
 
@@ -600,4 +601,66 @@ TEST_CASE("how built objects are drawn is a machine's choice: -1 is the look's o
     CHECK(Ui::BuiltLookSetting() == 4);
     Ui::SetBuiltLookSetting(-5);
     CHECK(Ui::BuiltLookSetting() == -1);
+}
+
+TEST_CASE("Low graphics leaves the player's choices intact across a restart (#363)")
+{
+    TempDir                       dir;
+    const std::string             path = dir.Path("ui_settings.json");
+    std::string                   error;
+    const Render::TreatmentConfig look = Render::TreatmentConfig::Default();
+    Ui::SetBlurSetting(true);
+    Ui::SetBuiltLookSetting(Render::BuiltLook::HIGH);
+    Ui::SetPaintBudgetSetting(2.0f);
+    Ui::SetBuiltBudgetSetting(0.25f);
+    Ui::SetLowGraphicsSetting(true);
+    REQUIRE(Ui::SaveUiSettings(path));
+
+    Ui::SetLowGraphicsSetting(false);
+    Ui::SetBlurSetting(false);
+    Ui::SetBuiltLookSetting(-1);
+    Ui::SetPaintBudgetSetting(0.0f);
+    Ui::SetBuiltBudgetSetting(0.0f);
+    REQUIRE(Ui::LoadUiSettings(path, error));
+    CHECK(Ui::LowGraphicsSetting());
+    const GraphicsSettings low = CurrentGraphics(look);
+    CHECK_FALSE(low.treatment);
+    CHECK_FALSE(low.blur);
+    CHECK(low.builtLook == Render::BuiltLook::PLAIN);
+    CHECK(low.paintBudget == doctest::Approx(0.5f));
+    CHECK(low.builtBudget == doctest::Approx(0.25f));  // never raise a smaller budget
+
+    Ui::SetLowGraphicsSetting(false);
+    const GraphicsSettings restored = CurrentGraphics(look);
+    CHECK(restored.treatment);
+    CHECK(restored.blur);
+    CHECK(restored.builtLook == Render::BuiltLook::HIGH);
+    CHECK(restored.paintBudget == doctest::Approx(2.0f));
+    CHECK(restored.builtBudget == doctest::Approx(0.25f));
+    Ui::SetBlurSetting(false);
+    Ui::SetBuiltLookSetting(-1);
+    Ui::SetPaintBudgetSetting(0.0f);
+    Ui::SetBuiltBudgetSetting(0.0f);
+}
+
+TEST_CASE("an older settings file keeps the look's own graphics choices (#363)")
+{
+    TempDir                 dir;
+    const std::string       path = dir.Path("ui_settings.json");
+    std::string             error;
+    Render::TreatmentConfig look = Render::TreatmentConfig::Default();
+    look.enabled = false;
+    look.builtLook = Render::BuiltLook::BASIC;
+    look.paintBudget = 1.5f;
+    look.builtBudget = 2.0f;
+    Ui::SetLowGraphicsSetting(true);
+    CHECK(CurrentGraphics(look).builtBudget == doctest::Approx(0.5f));
+    std::ofstream(path) << R"({ "version": 2 })";
+    REQUIRE(Ui::LoadUiSettings(path, error));
+    CHECK_FALSE(Ui::LowGraphicsSetting());
+    const GraphicsSettings restored = CurrentGraphics(look);
+    CHECK_FALSE(restored.treatment);
+    CHECK(restored.builtLook == Render::BuiltLook::BASIC);
+    CHECK(restored.paintBudget == doctest::Approx(1.5f));
+    CHECK(restored.builtBudget == doctest::Approx(2.0f));
 }
