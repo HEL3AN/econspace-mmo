@@ -50,6 +50,49 @@ TEST_CASE("Goal: in space with nothing taken on, dock at the nearest station for
     CHECK(none.pointAt == 0);
 }
 
+TEST_CASE("Goal: teach the available controls on the way to a first dock (#7)")
+{
+    const Goal::State s = InSpace();
+    Goal::Flight      flight;
+    const auto        next = [&] { return Goal::Next(s, &flight); };
+    CHECK(next().text == "Press O to open Overview");
+    flight.shown = true;
+    flight.collapsed = true;
+    CHECK(next().text == "Expand Overview");
+    flight.collapsed = false;
+    CHECK(next().text == "Choose Go in Overview to see stations");
+    flight.stationsListed = true;
+    CHECK(next().text == "Select Aurora Hub in Overview");
+    CHECK(next().pointAt == 11);
+
+    flight.selected = true;
+    flight.shown = false;
+    CHECK(next().text == "Press T to open Selected Item");
+    flight.shown = true;
+    flight.collapsed = true;
+    CHECK(next().text == "Expand Selected Item");
+    flight.collapsed = false;
+    flight.warpOffered = true;
+    CHECK(next().text == "In Selected Item, click Warp to");
+    flight.busy = true;
+    CHECK(next().text.empty());
+    CHECK(next().pointAt == 0);
+    flight.busy = false;
+    flight.warpOffered = false;
+    CHECK(next().text == "In Selected Item, click Approach");
+
+    flight.inReach = true;
+    CHECK(next().step == Step::DockNow);
+    CHECK(next().text == "Press E to dock at Aurora Hub for work");
+    CHECK(next().pointAt == 11);
+    CHECK(Goal::Next(DockedAt(11, 1), &flight).step == Step::TakeMission);
+    Goal::State work = InSpace();
+    work.active.push_back(Bounty());
+    CHECK(Goal::Next(work, &flight).step == Step::Work);
+    CHECK(Goal::Next({}, &flight).step == Step::FindStation);
+    CHECK(Goal::Next(s).text == "Dock at Aurora Hub to pick up work");
+}
+
 TEST_CASE("Goal: docked, take work from the board -- or leave one that has none")
 {
     const Goal::Prompt take = Goal::Next(DockedAt(11, 4));
