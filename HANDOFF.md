@@ -114,7 +114,9 @@ In order; the details are in [ROADMAP.md](ROADMAP.md#next).
    0.1.0, merge Dependabot's held artifact bumps (#524, #525) together with a release dry run.
 3. #516 rollout (built surfaces on every station, structure and ship; Sonnet).
 4. #464 slices 5-8 (refit and drift, pirates, showing styles, damage types), #472 slices 5-12.
-5. Design talks first: #473 player exchange, #514 faction birth and death, #511 pirate spread.
+5. Discuss the remaining [chart pricing and sale history questions](documents/player_exchange.md#3-charts)
+   with the owner before changing #473. Direct sales and contracts already carry chart copies.
+   #514 faction birth and death and #511 pirate spread also start with design talks.
 
 ## Things to know before touching this code
 

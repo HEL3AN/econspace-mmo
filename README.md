@@ -86,7 +86,7 @@ The repository has several documents at the top. Each owns one thing:
 - Mining from belts that run out and grow back, and from fields the world makes itself -- impact debris, rich fragments, comets that cross a system and vents on ice worlds -- announced before they come and thinning out over their life. A goods chain with markets whose prices follow their stock, buying and selling, and a fee on every trade.
 - Ships are **designs**: refit module by module at a shipyard, save designs in a library; a lost ship is lost, and insurance pays some of it back.
 - Missions, jobs posted by faction plans (supply, escort, siege) and delivery contracts from real shortages.
-- Trade between pilots: direct trades and exchange contracts for goods, ships and structures, and **courier contracts** with a reward and a collateral, beside the NPC freight service's quote.
+- Pilots can trade goods, ships, structures and **copies of charts** directly or offer them in exchange contracts. The server shows what a chart adds to your map before you pay. **Courier contracts** list the reward and collateral beside the NPC freight quote.
 - Combat the EVE way: **lock** a target, then fire; every gun has an optimal range, a falloff and a tracking speed, so range and angular speed decide a hit. Weapons are modules on a bar, grouped as you like; lasers draw a **capacitor**, railguns fire **ammunition** from the hold, shields refill after a pause. One combat model for players and NPCs — traders, miners, police, pirates, warships and corporation guards all fire their design's real fit.
 - Reputation, bounties, and PvP that is a crime under the law: criminal flags, security status, police — and a **safety level** that stops you from committing a crime by accident.
 - A scanner that finds roaming wormholes and hidden bases.
@@ -217,7 +217,7 @@ The right-click menu works on a row of the overview too. That is the intended wa
 
 Planned, not built. Details and order are in [ROADMAP.md](ROADMAP.md); the reasoning is in [DECISIONS.md](DECISIONS.md).
 
-- **Trading charts** (#431 slice 16). What a pilot has found becomes something to sell — designed with the owner first.
+- **Chart pricing and resale history** (#473). Agree how to price a bundle when the buyer already knows some systems and how to count sales while the seller is offline.
 - **NPCs fitted by the world** (#464). A pirate's fit follows from its gang, its wealth and where it is, not one design per role.
 - **A builder** (M8). Players design their own *types* of structure from the same parts the world is built from — and a design's parts decide what it can do.
 - **A bigger world** (#342 S10). Scale to ten thousand systems.
