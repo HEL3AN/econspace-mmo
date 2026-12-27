@@ -16,6 +16,7 @@ under **Unreleased**. GitHub also drafts each release's notes from the merged pu
 
 ### Changed
 
+- **Selected Item** keeps the estimated volley, range, manoeuvres and lock controls together above the scrolling details. On smaller screens the default Overview shortens to leave room for the selection above it (#688).
 - The server limits how many messages it handles from one connection in a single pass. Chat, corporation commands, performance reports and acknowledgements now share the action allowance. Bursts of dock changes and corporation edits share disk writes (#675).
 
 ### Fixed

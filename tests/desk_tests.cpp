@@ -347,6 +347,34 @@ TEST_CASE("Desk: a resizable window keeps its corner, its minimum, and its size 
     CHECK(Equal(after.Rect(h2), { 56, 16, 480, 360 }));
 }
 
+TEST_CASE("Desk: the default overview leaves room for the selection above it (#688)")
+{
+    DeskLayout d;
+    d.SetScreen(1440, 900);
+    d.SetUnit(1.5f);
+    WindowSpec lower = Panel("overview", Anchor::TopRight, { 8, 316, 300, 396 });
+    lower.resizable = true;
+    lower.minSize = { 260, 160 };
+    const int overview = d.Add(lower, true);
+    const int target = d.Add(Panel("target", Anchor::TopRight, { 8, 8, 300, 300 }), false);
+    d.Arrange();
+    d.SetOpen(target, true);
+    d.Arrange();
+    CHECK(Equal(d.Rect(target), { 978, 12, 450, 450 }));
+    CHECK(Equal(d.Rect(overview), { 978, 474, 450, 414 }));
+    CHECK_FALSE(Ui::Overlapping(d.Rect(target), d.Rect(overview)));
+
+    // The full height returns on a taller screen. A pilot's own size is kept.
+    d.SetScreen(1920, 1080);
+    CHECK(Equal(d.Rect(overview), { 1458, 474, 450, 594 }));
+    d.Resize(overview, 420, 510);
+    d.Settle(overview);
+    d.SetScreen(1440, 900);
+    CHECK(d.Rect(overview).height == 510);
+    d.SetScreen(1440, 600);
+    CHECK(d.Rect(overview).height == 510);
+}
+
 TEST_CASE("Desk: at a larger UI scale the windows are larger, and the layout is kept in units")
 {
     GameDesk g;

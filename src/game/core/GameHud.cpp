@@ -698,10 +698,201 @@ void Game::DrawTargetContent(const Ui::Frame& f)
     const bool               heldHere =
         playerShip_->GetHoldMode() != HoldMode::None && playerShip_->GetHoldTargetId() == e->id;
 
-    L.Column(
-        Box().Grow().ScrollY().Id("target").Gap(t.metrics.gap),
+    // The first warp is the normal arrival, the other offers a stand-off. Keep the
+    // normal one beside Approach, and the lock control there even for a distant ship.
+    using Actions::Action;
+    using Actions::Verb;
+    std::vector<const Action*> orders, rest;
+    bool                       warp = false;
+    for (const Action& a : actions)
+    {
+        if (a.verb == Verb::Select || a.verb == Verb::SetRange || Actions::HoldMode(a.verb) != 0)
+            continue;
+        if (a.verb == Verb::Approach || (a.verb == Verb::Warp && !warp) || a.verb == Verb::Lock ||
+            a.verb == Verb::Unlock || a.verb == Verb::Dock || a.verb == Verb::Mine)
+            orders.push_back(&a);
+        else
+            rest.push_back(&a);
+        if (a.verb == Verb::Warp)
+            warp = true;
+    }
+
+    auto buttons = [&](const std::vector<const Action*>& list, size_t columns)
+    {
+        for (size_t i = 0; i < list.size(); i += columns)
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                  [&]
+                  {
+                      for (size_t k = i; k < std::min(list.size(), i + columns); k++)
+                      {
+                          const Action& a = *list[k];
+                          if (L.Button("act/" + a.label, a.label))
+                              Perform(a, e->id, { 0.0f, 0.0f });
+                      }
+                  });
+    };
+
+    auto card = [&]
+    {
+        // Keep the distance readable even when the name is longer than the card.
+        const std::string name = Overview::LabelOf(*e);
+        const std::string distance = "DIST " + Ui::Distance(dist);
+        const auto        title = TextStyle::Title();
+        const auto        width = [&](std::string_view text)
+        { return Ui::MeasureString(title.face, Ui::Px(title.size), text).x; };
+        const float room =
+            f.Area().width - Ui::Px(L.ScrollGutter() + t.metrics.gap) - width(distance);
+        L.Row(Box().GrowX().Id("subject").Pad(0, t.metrics.rowGap, 0, 0),
+              [&]
+              {
+                  L.Text(Ui::Ellipsize(name, room, width), title);
+                  L.Spacer();
+                  L.Text(distance, TextStyle::Title().Tint(t.colors.accent));
+              });
+        L.Tooltip("subject", Actions::Heading(name, dist));
+
+        const bool ship =
+            e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::PlayerShip;
+        if (ship)
+        {
+            // One row, from the outside in. Ships without a layer leave its space to the others.
+            auto layer = [&](const char* label, float fraction, Color color)
+            {
+                L.Column(Box().GrowX().Gap(t.metrics.rowGap),
+                         [&]
+                         {
+                             L.Text(TextFormat("%s %.0f%%", label, fraction * 100.0f),
+                                    TextStyle::Body().Wrap());
+                             L.Bar(fraction, color);
+                         });
+            };
+            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::End),
+                  [&]
+                  {
+                      if (e->kind == Proto::EntityKind::PlayerShip)
+                          layer("Shield", e->shieldFrac, t.colors.accent);
+                      ShipStats shipStats;
+                      if (StatsOfDesign(e->design, shipStats) && shipStats.armour > 0.0f)
+                          layer("Armour", e->armourFrac, t.colors.warn);
+                      layer("Hull", e->hullFrac, e->hullFrac > 0.3f ? t.colors.good : t.colors.bad);
+                  });
+        }
+
+        // A selection alone never aims the guns. Show both pilots' locks independently.
+        const Proto::LockView*     lock = MyLock(e->id);
+        const Proto::LockedByView* by = LockingMe(e->id);
+        const float                omega = ship ? AngularVelocityOf(*e) : 0.0f;
+        if (ship || lock || by)
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                  [&]
+                  {
+                      if (lock)
+                          L.Text(lock->held ? (lock->active ? "Active lock" : "Lock held")
+                                            : TextFormat("Locking %.0f%%", lock->progress * 100.0f),
+                                 TextStyle::Body().Tint(t.colors.accent));
+                      else
+                          L.Text("No lock", TextStyle::Body().Tint(t.colors.dim));
+                      L.Spacer();
+                      if (by)
+                          L.Text(by->held ? "Locked on you" : "Locking you",
+                                 TextStyle::Body().Tint(t.standing.hostile));
+                      else if (ship)
+                          L.Text(TextFormat("Angular %.2f rad/s", omega),
+                                 TextStyle::Body().Tint(t.colors.dim));
+                  });
+
+        if (ship)
+        {
+            const auto  aim = Obs::EstimateVolley(playerShip_->GetGuns(), dist, omega, e->size);
+            const Color tint = aim.quality > 0.66f   ? t.colors.good
+                               : aim.quality > 0.33f ? t.colors.warn
+                                                     : t.colors.bad;
+            L.Row(Box().GrowX().Gap(t.metrics.gap),
+                  [&]
+                  {
+                      L.Text("Volley (est.)", TextStyle::Label());
+                      L.Text(aim.percent, TextStyle::Strong().Tint(tint));
+                      L.Spacer();
+                      if (aim.trackingLimited)
+                      {
+                          const bool orbit =
+                              heldHere && playerShip_->GetHoldMode() == HoldMode::Orbit;
+                          L.Text(orbit ? "Tracking limit, try Hold" : "Tracking limit",
+                                 TextStyle::Body().Tint(tint).Wrap());
+                      }
+                      else if (aim.quality <= 0.33f && !playerShip_->GetGuns().empty())
+                          L.Text(aim.quality == 0.0f ? "Out of reach" : "Move closer",
+                                 TextStyle::Body().Tint(tint).Wrap());
+                  });
+            if (by)
+                L.Field("Angular", TextFormat("%.2f rad/s", omega), t.colors.dim);
+        }
+
+        // --- Holding station at the player's own range ---------------------------
+        if (e->id != 0)
+        {
+            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                  [&]
+                  {
+                      L.Text("Range", TextStyle::Label());
+                      // By ratio: 200 to 400 is as large a step as 20 000 to 40 000.
+                      L.Column(Box().GrowX(),
+                               [&] { L.Slider("rangeSlider", holdRange_, lo, hi, true); });
+                      L.Column(Box().Width(Size::Fixed(72.0f)),
+                               [&] { L.NumberField("range", holdRange_, lo, hi); });
+                  });
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                  [&]
+                  {
+                      struct Hold
+                      {
+                          const char*   id;
+                          Actions::Verb verb;
+                          const char*   tip;
+                      };
+                      // Named as the menu names them (#365): the range is beside them.
+                      static const Hold holds[] = {
+                          { "orbit", Actions::Verb::Orbit, "Circle it at this range" },
+                          { "keep", Actions::Verb::Keep,
+                            "Hold this distance from it, moving only as much as that takes" },
+                          { "follow", Actions::Verb::Follow,
+                            "Hold this distance and match its velocity" },
+                      };
+                      for (const Hold& h : holds)
+                      {
+                          // Lit while it is the order the ship is flying.
+                          const bool on = heldHere && Actions::HoldMode(h.verb) ==
+                                                          (int)playerShip_->GetHoldMode() + 2;
+                          if (L.Button(h.id, Actions::Name(h.verb), on))
+                          {
+                              Actions::Action a;
+                              a.verb = h.verb;
+                              a.distance = holdRange_;
+                              Perform(a, e->id, { 0.0f, 0.0f });
+                          }
+                          L.Tooltip(h.id, h.tip);
+                      }
+                  });
+        }
+
+        buttons(orders, 3);
+    };
+
+    // In a short or narrow window the whole card scrolls. Otherwise the orders stay
+    // above the scrollable details. Each new selection starts at the top.
+    // Count in button rows. In a roomier theme even a default window may
+    // otherwise leave less than a clickable row in the details viewport.
+    const float row = t.metrics.buttonHeight + t.metrics.rowGap;
+    const bool  pin = f.Area().height >= Ui::Px(10.0f * row) && f.Area().width >= Ui::Px(270.0f);
+    if (pin)
+        L.Column(Box().GrowX().Gap(t.metrics.rowGap).Pad(0, 0, 0, t.metrics.rowGap), card);
+    L.Scroll(
+        Box().Grow().Id(pin ? "details" : "target", (uint32_t)e->id).Gap(t.metrics.rowGap),
         [&]
         {
+            if (!pin)
+                card();
+            buttons(rest, 2);
             // The lock strip (#619): one chip per lock, the target's layers beside its name; a
             // click makes it the one the guns address.
             for (const Proto::LockView& lk : snapshot_.player.locks)
@@ -720,8 +911,6 @@ void Game::DrawTargetContent(const Ui::Frame& f)
                 if (L.Button("lock" + std::to_string(lk.id), name + "  " + state, lk.active))
                     SendAction(Proto::Act::SetActive{ lk.id });
             }
-            L.Text(Overview::LabelOf(*e), TextStyle::Title());
-            L.Field("Distance", Ui::Distance(dist), t.colors.text);
 
             if (e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::Station)
                 // Allegiance, in the instruments' colours (#117).
@@ -742,52 +931,6 @@ void Game::DrawTargetContent(const Ui::Frame& f)
                 if (e->criminal)
                     L.Field("Flag", "criminal: free to shoot", t.standing.hostile);
             }
-            if (e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::PlayerShip)
-            {
-                // The layers, outermost first (#464, slice 8): armour where the ship has some.
-                ShipStats shipStats;
-                if (StatsOfDesign(e->design, shipStats) && shipStats.armour > 0.0f)
-                {
-                    L.Field("Armour", TextFormat("%.0f%%", e->armourFrac * 100.0f), t.colors.text);
-                    L.Bar(e->armourFrac, t.colors.warn);
-                }
-                L.Field("Hull", TextFormat("%.0f%%", e->hullFrac * 100.0f), t.colors.text);
-                L.Bar(e->hullFrac, e->hullFrac > 0.3f ? t.colors.good : t.colors.bad);
-            }
-            // How the pilot's guns would do against it, and why (#619 slice 2): the angular
-            // velocity is the figure that says whether tracking is the problem.
-            if (e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::PlayerShip)
-            {
-                const float omega = AngularVelocityOf(*e);
-                const auto  aim = Obs::EstimateVolley(playerShip_->GetGuns(), dist, omega, e->size);
-                std::string volley = aim.percent;
-                if (aim.trackingLimited)
-                {
-                    const bool orbit = heldHere && playerShip_->GetHoldMode() == HoldMode::Orbit;
-                    volley += orbit ? "  Tracking limit, try Hold" : "  Tracking limit";
-                }
-                else if (aim.quality <= 0.33f && !playerShip_->GetGuns().empty())
-                    volley += aim.quality == 0.0f ? "  Out of reach" : "  Move closer";
-                L.Field("Volley (est.)", volley,
-                        aim.quality > 0.66f   ? t.colors.good
-                        : aim.quality > 0.33f ? t.colors.warn
-                                              : t.colors.bad);
-                L.Field("Angular", TextFormat("%.2f rad/s", omega), t.colors.dim);
-            }
-            // A pilot's ship has shields over all of it (#619); an NPC's design has none.
-            if (e->kind == Proto::EntityKind::PlayerShip)
-            {
-                L.Field("Shield", TextFormat("%.0f%%", e->shieldFrac * 100.0f), t.colors.text);
-                L.Bar(e->shieldFrac, t.colors.accent);
-            }
-            // The lock, and who is locking it back (#619).
-            if (const Proto::LockView* lk = MyLock(e->id))
-                L.Field("Lock",
-                        lk->held ? (lk->active ? "held, guns on it" : "held")
-                                 : TextFormat("forming %.0f%%", lk->progress * 100.0f),
-                        t.colors.accent);
-            if (const Proto::LockedByView* by = LockingMe(e->id))
-                L.Field("Locking you", by->held ? "held" : "forming", t.standing.hostile);
             // A hauler's hold (#343), or what a wreck or a can still holds (#472).
             if (e->kind == Proto::EntityKind::Npc && e->cargo >= 0 && e->cargo < Goods::Count() &&
                 e->cargoAmount > 0)
@@ -922,75 +1065,6 @@ void Game::DrawTargetContent(const Ui::Frame& f)
                     L.Field("Passage", "small ships only", t.colors.dim);
                 }
             }
-
-            // --- Holding station at the player's own range ---------------------------
-            if (e->id != 0)
-            {
-                L.Divider();
-                L.Text("RANGE", TextStyle::Label());
-                L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                      [&]
-                      {
-                          // By ratio: 200 to 400 is as large a step as 20 000 to 40 000.
-                          L.Column(Box().GrowX(),
-                                   [&] { L.Slider("rangeSlider", holdRange_, lo, hi, true); });
-                          L.Column(Box().Width(Size::Fixed(72.0f)),
-                                   [&] { L.NumberField("range", holdRange_, lo, hi); });
-                      });
-                L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                      [&]
-                      {
-                          struct Hold
-                          {
-                              const char*   id;
-                              Actions::Verb verb;
-                              const char*   tip;
-                          };
-                          // Named as the menu names them (#365): the range is beside them.
-                          static const Hold holds[] = {
-                              { "orbit", Actions::Verb::Orbit, "Circle it at this range" },
-                              { "keep", Actions::Verb::Keep,
-                                "Hold this distance from it, moving only as much as that takes" },
-                              { "follow", Actions::Verb::Follow,
-                                "Hold this distance and match its velocity" },
-                          };
-                          for (const Hold& h : holds)
-                          {
-                              // Lit while it is the order the ship is flying.
-                              const bool on = heldHere && Actions::HoldMode(h.verb) ==
-                                                              (int)playerShip_->GetHoldMode() + 2;
-                              if (L.Button(h.id, Actions::Name(h.verb), on))
-                              {
-                                  Actions::Action a;
-                                  a.verb = h.verb;
-                                  a.distance = holdRange_;
-                                  Perform(a, e->id, { 0.0f, 0.0f });
-                              }
-                              L.Tooltip(h.id, h.tip);
-                          }
-                      });
-            }
-
-            // --- Everything else that can be done about it ----------------------------
-            // Two to a row: the list is the menu's, less what this window already shows.
-            std::vector<const Actions::Action*> rest;
-            for (const Actions::Action& a : actions)
-                if (a.verb != Actions::Verb::Select && a.verb != Actions::Verb::SetRange &&
-                    Actions::HoldMode(a.verb) == 0)
-                    rest.push_back(&a);
-            if (!rest.empty())
-                L.Divider();
-            for (size_t i = 0; i < rest.size(); i += 2)
-                L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                      [&]
-                      {
-                          for (size_t k = i; k < std::min(rest.size(), i + 2); k++)
-                          {
-                              const std::string id = "act" + std::to_string(k);
-                              if (L.Button(id, rest[k]->label))
-                                  Perform(*rest[k], e->id, { 0.0f, 0.0f });
-                          }
-                      });
         });
     L.End();
     L.Draw();

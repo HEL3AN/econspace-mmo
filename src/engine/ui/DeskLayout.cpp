@@ -401,6 +401,14 @@ void DeskLayout::Place(Entry& e) const
     // Collapsed, the title bar stays where the top of the window was.
     if (e.collapsed)
         r.height = TitlePx();
+    else if (e.spec.resizable && !IsBottom(e.anchor) && AtDefault(e))
+    {
+        // Fit a default column from its top down before clamping y. Otherwise
+        // the lower window slides up into the space left for the upper one
+        // and Arrange sends the upper one across the flight view (#688).
+        const float room = screenH_ - r.y - gapUnits_ * unit_;
+        r.height = std::min(r.height, std::max(e.spec.minSize.y * unit_, room));
+    }
     // Wholly on the screen (#649): a layout kept at another size, or another scale, is not
     // allowed to leave a window cut off or lying across another's place. Only the rectangle
     // is fitted -- the saved offset and size stay, so the window is back where it was put when
