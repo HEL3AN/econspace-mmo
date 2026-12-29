@@ -64,6 +64,7 @@ TEST_CASE("the default theme loads, and says what the built-in one says")
     CHECK(Same(t.colors.title, d.colors.title));
     CHECK(Same(t.colors.titleText, d.colors.titleText));
     CHECK(Same(t.colors.accent, d.colors.accent));
+    CHECK(Same(t.colors.instrument, d.colors.instrument));
     CHECK(Same(t.colors.text, d.colors.text));
     CHECK(Same(t.colors.dim, d.colors.dim));
     CHECK(Same(t.colors.good, d.colors.good));
@@ -157,11 +158,12 @@ TEST_CASE("every shipped theme loads, is offered, and names fonts that are in th
     }
 }
 
-TEST_CASE("a saved Fleet console choice survives the change of default to Shipyard")
+TEST_CASE("EconSpace keeps the shipyard id and honours saved theme choices")
 {
     TempDir           dir;
     const std::string path = dir.Path("ui_settings.json");
     const std::string saved = Ui::ThemeSetting();
+    const bool        low = Ui::LowGraphicsSetting();
     std::string       error;
     Ui::SetThemeSetting("");
     CHECK(Ui::ThemeSetting() == "shipyard");
@@ -169,7 +171,31 @@ TEST_CASE("a saved Fleet console choice survives the change of default to Shipya
     REQUIRE(Ui::LoadUiSettings(path, error));
     CHECK(Ui::ThemeSetting() == "fleet");
     CHECK(Load(Ui::ThemeSetting()).name == "Fleet console");
+    std::ofstream(path) << R"({ "version": 2, "theme": "shipyard" })";
+    REQUIRE(Ui::LoadUiSettings(path, error));
+    CHECK(Ui::ThemeSetting() == "shipyard");
+    CHECK(Load(Ui::ThemeSetting()).name == "EconSpace");
+    REQUIRE(Ui::SaveUiSettings(path));
+    std::ifstream  in(path);
+    nlohmann::json j = nlohmann::json::parse(in);
+    CHECK(j["theme"] == "shipyard");
     Ui::SetThemeSetting(saved);
+    Ui::SetLowGraphicsSetting(low);
+}
+
+TEST_CASE("flight instruments have their own colour and older themes inherit their accent")
+{
+    auto        j = Shipped();
+    Ui::Theme   theme;
+    std::string error;
+    REQUIRE(Ui::ParseTheme(j, theme, error));
+    CHECK_FALSE(Same(theme.colors.instrument, theme.colors.accent));
+    j["colors"]["instrument"] = "invalid";
+    CHECK_FALSE(Ui::ParseTheme(j, theme, error));
+    j["colors"].erase("instrument");
+    j["colors"]["accent"] = "#AABBCC";
+    REQUIRE(Ui::ParseTheme(j, theme, error));
+    CHECK(Same(theme.colors.instrument, theme.colors.accent));
 }
 
 TEST_CASE("an unknown field is a load error, wherever it is")
@@ -225,9 +251,10 @@ TEST_CASE("a missing field is a load error too")
 TEST_CASE("the shipped themes say what they draw, in tokens")
 {
     const Ui::Theme shipyard = Load("shipyard");
-    CHECK(shipyard.style.corner == Ui::Corner::Chamfer);
+    CHECK(shipyard.style.panel == Ui::PanelStyle::Flat);
+    CHECK(shipyard.style.corner == Ui::Corner::Square);
     CHECK(shipyard.style.tabs == Ui::TabStyle::Underline);
-    CHECK(shipyard.style.titleBar == Ui::TitleBar::Fade);
+    CHECK(shipyard.style.titleBar == Ui::TitleBar::Solid);
     CHECK(shipyard.style.bar == Ui::BarStyle::Striped);
     CHECK(shipyard.style.shadow == Ui::Shadow::None);
     CHECK(shipyard.style.glow == 0.0f);
@@ -430,6 +457,7 @@ TEST_CASE("every shipped theme has 4.5:1 text contrast and body text of at least
             { "text", t.colors.text, panel },
             { "dim", t.colors.dim, panel },  // the secondary text the review found grey (#362)
             { "accent", t.colors.accent, panel },
+            { "instrument", t.colors.instrument, panel },
             { "onAccent", t.colors.onAccent, t.colors.accent },
             { "good", t.colors.good, panel },
             { "warn", t.colors.warn, panel },
@@ -457,6 +485,21 @@ TEST_CASE("every shipped theme has 4.5:1 text contrast and body text of at least
         CHECK_MESSAGE(t.fontSize.body >= Ui::MIN_BODY_SIZE, e.id);
         CHECK_MESSAGE(t.fontSize.title >= Ui::MIN_BODY_SIZE, e.id);
     }
+}
+
+TEST_CASE("EconSpace keeps both hovered and selected rows readable")
+{
+    const Ui::Theme t = Load("shipyard");
+    const auto&     c = t.colors;
+    const Color     selected = Ui::Over(c.selected, c.panel);
+    const Color     hovered = Ui::Over(c.hover, c.panel);
+    CHECK_FALSE(Same(selected, c.panel));
+    CHECK_FALSE(Same(hovered, c.panel));
+    CHECK_FALSE(Same(selected, hovered));
+    for (Color row : { selected, hovered })
+        for (Color ink : { c.text, c.dim, c.accent, c.money, c.good, c.warn, c.bad,
+                           t.standing.hostile, Ui::ColourBlindStanding().hostile })
+            CHECK(Ui::Contrast(ink, row) >= Ui::MIN_TEXT_CONTRAST);
 }
 
 namespace

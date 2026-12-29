@@ -82,28 +82,29 @@ constexpr const char* DEFAULT_THEME = "shipyard";
 struct Theme
 {
     std::string id = DEFAULT_THEME;  // its file's name, without .json
-    std::string name = "Shipyard";   // what Settings calls it
+    std::string name = "EconSpace";  // what Settings calls it
 
     struct Colors
     {
-        Color panel{ 21, 25, 30, 255 };         // a window's body: opaque, nothing shows through
-        Color border{ 58, 69, 80, 255 };        // its outline, and dividers
-        Color title{ 37, 45, 53, 255 };         // its title bar
-        Color titleText{ 248, 250, 252, 255 };  // the title written on it
-        Color accent{ 108, 227, 208, 255 };
-        Color text{ 221, 230, 238, 255 };
-        Color dim{ 164, 179, 190, 255 };      // labels, and whatever is off
-        Color good{ 137, 217, 162, 255 };     // healthy, complete
-        Color warn{ 255, 172, 117, 255 };     // attention
-        Color bad{ 255, 134, 127, 255 };      // damage, failure
-        Color money{ 248, 198, 96, 255 };     // credits, wherever they are shown
-        Color track{ 73, 88, 100, 136 };      // the empty part of a bar or slider
-        Color hover{ 108, 227, 208, 22 };     // under the cursor
-        Color selected{ 108, 227, 208, 44 };  // the chosen row of a table, the open tab
-        Color onAccent{ 10, 26, 26, 255 };    // text on a solid accent fill
-        Color backdrop{ 11, 15, 19, 255 };    // behind the windows where there is no world: docked
-        Color shade{ 9, 13, 18, 237 };        // over the world, under a screen drawn on it: the map
-        Color sensor{ 9, 15, 18, 255 };       // the sensor screen's ground: opaque, a readout
+        Color panel{ 20, 23, 25, 255 };         // a window's body: opaque, nothing shows through
+        Color border{ 67, 69, 71, 255 };        // its outline, and dividers
+        Color title{ 36, 39, 42, 255 };         // its title bar
+        Color titleText{ 246, 244, 234, 255 };  // the title written on it
+        Color accent{ 199, 212, 217, 255 };
+        Color instrument{ 244, 195, 91, 255 };  // flight readings and guidance
+        Color text{ 246, 244, 234, 255 };
+        Color dim{ 179, 184, 184, 255 };    // labels, and whatever is off
+        Color good{ 137, 217, 162, 255 };   // healthy, complete
+        Color warn{ 225, 194, 142, 255 };   // attention
+        Color bad{ 255, 130, 105, 255 };    // damage, failure
+        Color money{ 244, 195, 91, 255 };   // credits, wherever they are shown
+        Color track{ 69, 72, 73, 255 };     // the empty part of a bar or slider
+        Color hover{ 255, 255, 255, 38 };   // under the cursor
+        Color selected{ 41, 44, 45, 255 };  // the chosen row of a table, the open tab
+        Color onAccent{ 20, 23, 25, 255 };  // text on a solid accent fill
+        Color backdrop{ 8, 9, 10, 255 };    // behind the windows where there is no world: docked
+        Color shade{ 8, 9, 10, 237 };       // over the world, under a screen drawn on it: the map
+        Color sensor{ 8, 9, 10, 255 };      // the sensor screen's ground: opaque, a readout
     } colors;
 
     // Allegiance, as the *instruments* say it (#117): the overview, the radar, the sensor
@@ -115,10 +116,10 @@ struct Theme
     // shape, and the player can swap these for an orange/blue palette (ColourBlindSetting).
     struct Standing
     {
-        Color own{ 114, 217, 245, 255 };
+        Color own{ 171, 202, 213, 255 };
         Color friendly{ 142, 184, 255, 255 };
         Color neutral{ 206, 213, 217, 255 };
-        Color hostile{ 255, 128, 109, 255 };
+        Color hostile{ 255, 130, 105, 255 };
         Color unowned{ 154, 167, 177, 255 };
     } standing;
 
@@ -152,7 +153,7 @@ struct Theme
         float small = 11.0f;
         float label = 12.0f;  // what a value is
         float body = 13.0f;   // the value itself, and running text
-        float title = 13.0f;  // a window's title
+        float title = 14.0f;  // a window's title
         float heading = 21.0f;
     } fontSize;
 
@@ -161,10 +162,10 @@ struct Theme
     // for figures in columns and wants a font whose digits are all one width.
     struct Fonts
     {
-        FaceSpec regular{ "fonts/Exo2-Regular.ttf" };
-        FaceSpec strong{ "fonts/Exo2-SemiBold.ttf" };
-        FaceSpec heading{ "fonts/Oxanium-SemiBold.ttf", TextCase::Upper, 0.02f };
-        FaceSpec numbers{ "fonts/Exo2Tnum-Regular.ttf" };
+        FaceSpec regular{ "fonts/IBMPlexSans-Regular.ttf" };
+        FaceSpec strong{ "fonts/IBMPlexSans-SemiBold.ttf" };
+        FaceSpec heading{ "fonts/IBMPlexSans-SemiBold.ttf", TextCase::Upper, 0.1f };
+        FaceSpec numbers{ "fonts/IBMPlexMono-Medium.ttf" };
     } fonts;
 
     // How text is set, whatever the font.
@@ -179,8 +180,8 @@ struct Theme
 
     struct Style
     {
-        Corner     corner = Corner::Chamfer;
-        TitleBar   titleBar = TitleBar::Fade;
+        Corner     corner = Corner::Square;
+        TitleBar   titleBar = TitleBar::Solid;
         TabStyle   tabs = TabStyle::Underline;
         LineStyle  divider = LineStyle::Solid;
         BarStyle   bar = BarStyle::Striped;

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "ui/Desk.h"
 #include "ui/DeskLayout.h"
 #include "ui/Input.h"
 #include "ui/Window.h"
@@ -32,12 +33,22 @@ WindowSpec Panel(const char* id, Anchor anchor, Rectangle place)
 
 WindowSpec Flight()
 {
-    WindowSpec s = Panel("flight", Anchor::Bottom, { -122, 8, 408, 146 });
+    WindowSpec s = Panel("flight", Anchor::Bottom, { 0, 8, 740, 174 });
     s.context = "space";
     s.resizable = true;
-    s.minSize = { 240, 100 };
+    s.minSize = { 240, 160 };
     s.fitBottom = true;
     s.instrument = true;
+    return s;
+}
+
+WindowSpec OverviewPanel()
+{
+    WindowSpec s = Panel("overview", Anchor::TopRight, { 26, 2, 245, 194 });
+    s.context = "space";
+    s.resizable = true;
+    s.minSize = { 245, 160 };
+    s.expandedSize = { 360, 350 };
     return s;
 }
 
@@ -396,8 +407,12 @@ TEST_CASE("Desk: the flight panel fits last without moving an existing account's
     old.Add(chat, true);
     const auto saved = old.Save();
 
+    // The original instrument added to an account with no saved Flight window.
+    WindowSpec legacy = Flight();
+    legacy.place = { -122, 8, 408, 146 };
+    legacy.minSize = { 240, 100 };
     DeskLayout d;
-    const int  flight = d.Add(Flight(), true);
+    const int  flight = d.Add(legacy, true);
     d.Add(overview, true);
     const int left = d.Add(chat, true);
     d.Load(saved);
@@ -421,9 +436,100 @@ TEST_CASE("Desk: the flight panel fits last without moving an existing account's
     CHECK(d.Save() == initial);
 }
 
+TEST_CASE("Desk: widening the default Flight panel keeps an older saved size and offset (#700)")
+{
+    DeskLayout old;
+    WindowSpec former = Flight();
+    former.place = { -122, 8, 464, 174 };
+    old.Add(former, true);
+    const auto saved = old.Save();
+
+    DeskLayout d;
+    const int  flight = d.Add(Flight(), true);
+    d.Load(saved);
+    d.SetContext("space", true);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), { 286, 538, 464, 174 }));
+    CHECK(d.Save() == saved);
+    CHECK_FALSE(d.TakeChanged());
+}
+
+TEST_CASE("Desk: the menu distinguishes a background tab from a closed one")
+{
+    Ui::Desk   desk;
+    WindowSpec market = Panel("market", Anchor::TopLeft, { 8, 8, 320, 220 });
+    market.menuLabel = "Market";
+    desk.AddWindow(market, "MARKET", true, {});
+    WindowSpec hangar = Panel("hangar", Anchor::TopLeft, market.place);
+    hangar.menuLabel = "Hangar";
+    hangar.tabOf = market.id;
+    desk.AddWindow(hangar, "HANGAR", true, {});
+    auto slots = desk.MenuSlots();
+    REQUIRE(slots.size() == 2);
+    CHECK(slots[0].open);
+    CHECK_FALSE(slots[0].shown);
+    CHECK(slots[1].shown);
+    desk.Reveal("market");
+    CHECK(desk.MenuSlots()[0].shown);
+    desk.Reveal("hangar");
+    CHECK(desk.MenuSlots()[1].shown);
+    desk.Toggle("market");  // bring the background tab forward
+    slots = desk.MenuSlots();
+    CHECK(slots[0].shown);
+    CHECK(slots[1].open);
+    CHECK_FALSE(slots[1].shown);
+    desk.Toggle("market");  // close the visible tab
+    slots = desk.MenuSlots();
+    CHECK_FALSE(slots[0].open);
+    CHECK_FALSE(slots[0].shown);
+    CHECK(slots[1].shown);
+}
+
+TEST_CASE("Desk: the active Flight tab survives docking and login (#700)")
+{
+    WindowSpec overview = Panel("overview", Anchor::TopRight, { 8, 316, 300, 396 });
+    overview.context = "space";
+    DeskLayout d;
+    const int  flight = d.Add(Flight(), true);
+    const int  list = d.Add(overview, true);
+    d.SetContext("space", true);
+    REQUIRE(d.Stack(flight, list));
+    REQUIRE(d.Shown(flight));
+    REQUIRE(d.TakeChanged());
+    d.SetContext("space", false);
+    const auto saved = d.Save();
+    d.SetContext("space", true);
+    CHECK(d.Shown(flight));
+    CHECK_FALSE(d.Shown(list));
+
+    DeskLayout again;
+    const int  restored = again.Add(Flight(), true);
+    const int  other = again.Add(overview, true);
+    again.Load(saved);
+    again.SetContext("space", true);
+    CHECK(again.Shown(restored));
+    CHECK_FALSE(again.Shown(other));
+    CHECK_FALSE(again.TakeChanged());
+    again.SelectTab(other);
+    REQUIRE(again.TakeChanged());
+    CHECK(again.Shown(other));
+    again.SelectTab(other);
+    CHECK_FALSE(again.TakeChanged());
+    again.SetContext("space", false);
+    again.SelectTab(restored);  // not open in this context
+    again.SetContext("space", true);
+    CHECK(again.Shown(other));
+    CHECK_FALSE(again.TakeChanged());
+
+    d.Load(again.Save());
+    CHECK(d.Shown(list));
+    CHECK_FALSE(d.TakeChanged());
+}
+
 TEST_CASE("Desk: Cargo leaves a working Flight panel when it moves beside Overview (#700)")
 {
-    for (Vector2 size : { Vector2{ 408, 166 }, Vector2{ 464, 174 } })
+    for (Rectangle place :
+         { Rectangle{ -122, 8, 408, 166 }, Rectangle{ -122, 8, 464, 174 }, Flight().place })
     {
         DeskLayout d;
         d.SetScreen(1440, 900);
@@ -434,9 +540,7 @@ TEST_CASE("Desk: Cargo leaves a working Flight panel when it moves beside Overvi
         menu.snapTarget = true;
         d.SetRect(d.Add(menu, true), { 0, 0, 96, 900 });
         WindowSpec panel = Flight();
-        panel.place.width = size.x;
-        panel.place.height = size.y;
-        panel.minSize = { 240, 146 };
+        panel.place = place;
         const int  flight = d.Add(panel, true);
         const int  target = d.Add(Panel("target", Anchor::TopRight, { 8, 8, 300, 300 }), true);
         WindowSpec list = Panel("overview", Anchor::TopRight, { 8, 316, 300, 396 });
@@ -468,6 +572,145 @@ TEST_CASE("Desk: Cargo leaves a working Flight panel when it moves beside Overvi
         d.Arrange();
         CHECK(Equal(chosen, d.Rect(cargo)));
     }
+}
+
+TEST_CASE("Desk: a short screen still fits cargo over the default flight controls (#700)")
+{
+    DeskLayout d;
+    d.SetScreen(960, 600);
+    d.SetUnit(1.5f);
+    d.SetGap(7.0f);
+    d.SetContext("space", true);
+    WindowSpec menu = Surface("menu", Layer::Modal);
+    menu.snapTarget = true;
+    d.SetRect(d.Add(menu, true), { 0, 0, 96, 600 });
+    const int  flight = d.Add(Flight(), true);
+    WindowSpec list = Panel("overview", Anchor::TopRight, { 8, 316, 300, 396 });
+    list.resizable = true;
+    list.minSize = { 260, 160 };
+    const int  overview = d.Add(list, true);
+    WindowSpec hold = Panel("inventory", Anchor::BottomRight, { 8, 8, 520, 340 });
+    hold.resizable = true;
+    hold.minSize = { 300, 220 };
+    const int cargo = d.Add(hold, false);
+    d.Arrange();
+    const Rectangle before = d.Rect(flight);
+    d.SetOpen(cargo, true);
+    d.Arrange();
+    CHECK_FALSE(Ui::Overlapping(d.Rect(overview), d.Rect(cargo)));
+    CHECK_FALSE(Ui::Overlapping(d.Rect(overview), d.Rect(flight)));
+    CHECK_FALSE(Ui::Overlapping(d.Rect(cargo), d.Rect(flight)));
+    CHECK(d.Rect(flight).height >= 160 * 1.5f);
+    CHECK(d.Rect(cargo).height >= 220 * 1.5f);
+    d.SetOpen(cargo, false);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), before));
+}
+
+TEST_CASE("Desk: only the shortcuts take clicks before opening the flight menu")
+{
+    DeskLayout d;
+    d.SetScreen(960, 600);
+    d.SetUnit(1.5f);
+    d.SetContext("space", true);
+    d.Add(Flight(), true);
+    d.Add(OverviewPanel(), true);
+    const int quick = d.Add(Surface("menu", Layer::Modal, EscRule::Ignore), true);
+    const int flyout = d.Add(Surface("flyout", Layer::Modal), false);
+    d.SetRect(quick, { 39, 138, 398, 53 });
+    d.SetRect(flyout, { 0, 0, 96, 600 });
+    d.Arrange();
+    CHECK(d.HitTest({ 30, 104 }) == DeskLayout::NONE);
+    CHECK(d.HitTest({ 395, 157 }) == quick);
+    d.SetOpen(flyout, true);
+    d.SetRect(quick, { 135, 138, 302, 53 });
+    d.Arrange();
+    CHECK(d.HitTest({ 30, 104 }) == flyout);
+    CHECK(d.HitTest({ 395, 157 }) == quick);
+    CHECK(d.Escape() == flyout);
+    CHECK(d.IsOpen(quick));
+}
+
+TEST_CASE("Desk: the compact overview expands beside Selected and returns to its corner")
+{
+    DeskLayout d;
+    d.SetScreen(1366, 768);
+    d.SetUnit(1.15f);
+    d.SetGap(7.0f);
+    d.SetContext("space", true);
+    const int flight = d.Add(Flight(), true);
+    const int target = d.Add(Panel("selected", Anchor::TopRight, { 8, 8, 300, 300 }), false);
+    const int list = d.Add(OverviewPanel(), true);
+    d.Arrange();
+    const Rectangle compact = d.Rect(list);
+    CHECK(Equal(compact, { 1366 - 271 * 1.15f, 2 * 1.15f, 245 * 1.15f, 194 * 1.15f }));
+    REQUIRE(d.Instrument(list));
+    REQUIRE(d.CanToggleSize(list));
+    d.SetOpen(target, true);
+    d.Arrange();
+    const Rectangle selection = d.Rect(target);
+    CHECK_FALSE(Ui::Overlapping(compact, selection));
+    d.TakeChanged();
+
+    d.ToggleSize(list);
+    d.Arrange();
+    CHECK(d.TakeChanged());
+    CHECK_FALSE(d.Instrument(list));
+    CHECK(d.Rect(list).width == doctest::Approx(360 * 1.15f));
+    CHECK_FALSE(Ui::Overlapping(d.Rect(list), selection));
+    CHECK_FALSE(Ui::Overlapping(d.Rect(list), d.Rect(flight)));
+    CHECK(Equal(selection, d.Rect(target)));
+    const auto full = d.Save();
+    d.ToggleSize(list);
+    d.Arrange();
+    CHECK(d.Instrument(list));
+    CHECK(Equal(compact, d.Rect(list)));
+    d.Load(full);
+    d.Arrange();
+    CHECK_FALSE(d.Instrument(list));
+    CHECK_FALSE(Ui::Overlapping(d.Rect(list), d.Rect(target)));
+    d.ToggleSize(list);
+    d.Arrange();
+    CHECK(Equal(compact, d.Rect(list)));
+}
+
+TEST_CASE("Desk: the overview respects a saved size, a move, a pin and a stack")
+{
+    DeskLayout d;
+    d.SetContext("space", true);
+    const int list = d.Add(OverviewPanel(), true);
+    const int other = d.Add(Panel("other", Anchor::TopLeft, { 8, 8, 320, 300 }), true);
+    d.Load(
+        { { "overview",
+            { { "anchor", "top_right" }, { "offset", { 32, 80 } }, { "size", { 410, 290 } } } } });
+    d.Arrange();
+    CHECK_FALSE(d.Instrument(list));
+    CHECK(Equal(d.Rect(list), { 838, 80, 410, 290 }));
+    d.ToggleSize(list);
+    d.Arrange();
+    CHECK(d.Instrument(list));
+    CHECK(Equal(d.Rect(list), { 1003, 80, 245, 194 }));
+    d.SetRect(list, { 950, 30, 245, 194 });
+    d.Settle(list);
+    d.SetPinned(list, true);
+    CHECK_FALSE(d.CanToggleSize(list));
+    d.ToggleSize(list);
+    CHECK(d.Instrument(list));
+    d.SetPinned(list, false);
+    d.SetCollapsed(list, true);
+    CHECK_FALSE(d.Instrument(list));
+    CHECK_FALSE(d.CanToggleSize(list));
+    d.SetCollapsed(list, false);
+    REQUIRE(d.Instrument(list));
+    d.ToggleSize(list);
+    d.Arrange();
+    CHECK(Equal(d.Rect(list), { 785, 30, 410, 290 }));
+    d.ToggleSize(list);
+    REQUIRE(d.Stack(list, other));
+    CHECK_FALSE(d.Instrument(list));
+    CHECK_FALSE(d.CanToggleSize(list));
+    d.ToggleSize(list);
+    CHECK(Equal(d.Rect(list), d.Rect(other)));
 }
 
 TEST_CASE("Desk: an instrument keeps its drag strip and uses normal chrome in a stack (#700)")
@@ -530,11 +773,11 @@ TEST_CASE("Desk: a narrow bottom gap shrinks the flight panel but never lifts it
         CHECK(d.Save()["flight"] == initial);
     };
     scale(1.5f);
-    CHECK(Equal(d.Rect(flight), { 108, 369, 378, 219 }));
+    CHECK(Equal(d.Rect(flight), { 108, 327, 378, 261 }));
     scale(2.5f);  // not even the minimum fits beside the overview
-    CHECK(Equal(d.Rect(flight), { 180, 215, 600, 365 }));
+    CHECK(Equal(d.Rect(flight), { 180, 145, 600, 435 }));
     scale(1.0f);
-    CHECK(Equal(d.Rect(flight), { 154, 446, 408, 146 }));
+    CHECK(Equal(d.Rect(flight), { 72, 418, 572, 174 }));
 }
 
 TEST_CASE("Desk: dragging, pinning and placing a flight panel take precedence over fitting (#700)")
@@ -553,7 +796,7 @@ TEST_CASE("Desk: dragging, pinning and placing a flight panel take precedence ov
     CHECK(Equal(d.Rect(flight), fitted));
     d.EndMove({ 72, 40 });
     d.Arrange();
-    CHECK(Equal(d.Rect(flight), { 314, 566, 408, 146 }));
+    CHECK(Equal(d.Rect(flight), { 270, 538, 740, 174 }));
 
     d.Reset();
     d.Arrange();
@@ -564,7 +807,7 @@ TEST_CASE("Desk: dragging, pinning and placing a flight panel take precedence ov
     d.UpdateOwner({ 250, 710 }, false);
     d.Settle(chat);
     d.Arrange();
-    CHECK(Equal(d.Rect(flight), { 314, 566, 408, 146 }));
+    CHECK(Equal(d.Rect(flight), { 270, 538, 740, 174 }));
 
     d.Reset();
     d.Arrange();

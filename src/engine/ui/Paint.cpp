@@ -166,12 +166,12 @@ void DrawIcon(Icon icon, Rectangle bounds, Color color)
             dot({ 5, 7 });
             dot({ 10, 10 });
             break;
-        case Icon::Scanner:
-            path({ { 2, 5 }, { 2, 2 }, { 6, 2 } });
-            path({ { 10, 2 }, { 14, 2 }, { 14, 5 } });
-            path({ { 2, 11 }, { 2, 14 }, { 6, 14 } });
-            path({ { 10, 14 }, { 14, 14 }, { 14, 11 } });
-            path({ { 1, 8 }, { 15, 8 } });
+        case Icon::Scanner:  // dish, feed and tripod
+            arc({ 8, 6 }, 5.5f, 45, 225);
+            path({ { 4, 2 }, { 12, 10 } });
+            path({ { 7, 7 }, { 12, 2 } });
+            dot({ 12, 2 });
+            path({ { 5, 11 }, { 2, 15 }, { 9, 15 }, { 7, 11 } });
             break;
         case Icon::Map:
             path({ { 2, 4 },
@@ -233,12 +233,21 @@ void DrawIcon(Icon icon, Rectangle bounds, Color color)
             dot({ 5, 5 });
             dot({ 11, 11 });
             break;
-        case Icon::Station:  // two solar arrays flanking a hub
-            path({ { 2, 3 }, { 2, 13 }, { 5, 13 }, { 5, 3 }, { 2, 3 } });
-            path({ { 11, 3 }, { 11, 13 }, { 14, 13 }, { 14, 3 }, { 11, 3 } });
-            path({ { 5, 8 }, { 11, 8 } });
-            path({ { 8, 6 }, { 8, 10 } });
+        case Icon::Station:  // the trade hub's hexagon, three berths and outer ring
+        {
+            const Vector2 centre = point({ 8, 8 });
+            const float   scale = side / 50.0f;
+            DrawRing(centre, 15 * scale, 20 * scale, 0, 360, 48, color);
+            DrawPoly(centre, 6, 6 * scale, 0, color);
+            for (Vector2 dir :
+                 { Vector2{ 0, -1 }, Vector2{ 0.8660254f, 0.5f }, Vector2{ -0.8660254f, 0.5f } })
+            {
+                const auto at = [&](float r)
+                { return Vector2{ centre.x + dir.x * r * scale, centre.y + dir.y * r * scale }; };
+                DrawLineEx(at(8), at(15), 4 * scale, color);
+            }
             break;
+        }
         case Icon::Market:
             path({ { 2, 3 }, { 2, 14 }, { 14, 14 } });
             path({ { 5, 10 }, { 8, 7 }, { 10, 9 }, { 14, 4 } });
@@ -320,9 +329,17 @@ void DrawIcon(Icon icon, Rectangle bounds, Color color)
             path({ { 9, 2 }, { 14, 2 }, { 14, 7 } });
             break;
         case Icon::Weapon:
-            path({ { 3, 10 }, { 11, 2 }, { 14, 5 }, { 6, 13 }, { 3, 10 } });
-            path({ { 5, 12 }, { 2, 15 } });
-            path({ { 8, 5 }, { 11, 8 } });
+            arc({ 8, 8 }, 5);
+            arc({ 8, 8 }, 4);
+            path({ { 8, 1 }, { 8, 6 } });
+            path({ { 8, 10 }, { 8, 15 } });
+            break;
+        case Icon::Tractor:
+            arc({ 6, 6 }, 4, 135, 315);
+            path({ { 3.2f, 8.8f }, { 6, 11 } });
+            path({ { 8.8f, 3.2f }, { 11, 6 } });
+            arc({ 6, 6 }, 7, 18, 72);
+            arc({ 6, 6 }, 10, 28, 62);
             break;
         case Icon::Repair:
             path({ { 14, 6 },

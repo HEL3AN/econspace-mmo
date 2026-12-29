@@ -20,17 +20,18 @@ using Ui::Px;
 // Status and the flight deck read precisely the same layers and thresholds.
 template <class Add> void ReadLayers(const Ship& ship, const Proto::PlayerView& pv, Add add)
 {
-    const auto& c = Ui::CurrentTheme().colors;
+    const auto& t = Ui::CurrentTheme();
+    const auto& c = t.colors;
     if (ship.GetMaxShields() > 0)
-        add(Icon::Shield, "Shields", ship.GetShields() / ship.GetMaxShields(), c.accent);
+        add(Icon::Shield, "Shields", ship.GetShields() / ship.GetMaxShields(), t.standing.own);
     if (ship.GetMaxArmour() > 0)
         add(Icon::Armor, "Armour", ship.GetArmour() / ship.GetMaxArmour(), c.warn);
     const float hull = ship.GetHull() / std::max(1.0f, ship.GetMaxHull());
-    add(Icon::Hull, "Hull", hull, hull > 0.3f ? c.good : c.bad);
+    add(Icon::Hull, "Hull", hull, hull > 0.3f ? c.titleText : c.bad);
     if (pv.maxEnergy > 0)
     {
         const float energy = pv.energy / pv.maxEnergy;
-        add(Icon::Capacitor, "Capacitor", energy, energy > 0.2f ? c.money : c.bad);
+        add(Icon::Capacitor, "Capacitor", energy, energy > 0.2f ? c.instrument : c.bad);
     }
 }
 
@@ -42,7 +43,8 @@ Icon ModuleIcon(const Proto::ModuleView& m)
         case Ships::ModuleKind::Repair: return Icon::Repair;
         case Ships::ModuleKind::Hardener: return Icon::Armor;
         case Ships::ModuleKind::Sensor: return Icon::Radar;
-        case Ships::ModuleKind::Utility: return Icon::Module;
+        case Ships::ModuleKind::Utility:
+            return m.id == "weapons.tractor" ? Icon::Tractor : Icon::Module;
     }
     return Icon::Module;
 }
@@ -61,159 +63,177 @@ void Caption(Rectangle r, std::string_view text, Color ink, Face face, float siz
     const float x = r.x + (r.width - offset - width(label)) * 0.5f;
     if (icon)
         Ui::DrawIcon(*icon, { x, r.y + (r.height - side) * 0.5f, side, side }, ink);
-    Ui::DrawString(face, label, { x + offset, Ui::CentredTop(face, px, r.y, r.height) }, px, ink,
-                   &r);
+    const Vector2 pos{ x + offset, Ui::CentredTop(face, px, r.y, r.height) };
+    Ui::DrawString(face, label, { pos.x, pos.y + Px(1) }, px, t.colors.backdrop, &r);
+    Ui::DrawString(face, label, pos, px, ink, &r);
 }
 
-// The outer pointer is the nose, the dot is the actual course. Inside, the arc is a
-// speedometer. Its scale is the current hull's rated speed, like the world marker.
-void Dial(Rectangle r, const Ship& ship, bool hot)
-{
-    const Ui::Theme& t = Ui::CurrentTheme();
-    const auto&      c = t.colors;
-    const Vector2    p{ r.x + r.width * 0.5f, r.y + r.height * 0.5f };
-    const float      radius = std::min(r.width, r.height) * 0.5f;
-    if (radius < 1.0f)
-        return;
-    auto polar = [&](float angle, float k)
-    { return Vector2{ p.x + std::cos(angle) * radius * k, p.y + std::sin(angle) * radius * k }; };
-    const float speed = ship.GetSpeed();
-    const float fraction = std::clamp(speed / std::max(ship.GetStats().maxSpeed, 1.0f), 0.0f, 1.0f);
-    const float thin = std::max(1.0f, Px(t.metrics.border));
-    DrawCircleV(p, radius, Ui::Faded(c.backdrop, 0.93f));
-    DrawRing(p, radius * 0.97f, radius, 0, 360, 64, hot ? c.accent : c.border);
-    DrawRing(p, radius * 0.70f, radius * 0.79f, 135, 405, 54, c.track);
-    if (fraction > 0.001f)
-        DrawRing(p, radius * 0.70f, radius * 0.79f, 135, 135 + 270 * fraction, 54, c.accent);
-    for (int i = 0; i <= 36; ++i)
-    {
-        const float a = (135.0f + 7.5f * i) * DEG2RAD;
-        DrawLineEx(polar(a, 0.81f), polar(a, i % 6 == 0 ? 0.93f : 0.86f), thin,
-                   i % 6 == 0 ? c.text : c.border);
-    }
-    const float   nose = ship.GetHeading();
-    const Vector2 tip = polar(nose, 0.82f);
-    DrawLineEx(polar(nose - 0.10f, 0.99f), tip, thin * 2, c.titleText);
-    DrawLineEx(polar(nose + 0.10f, 0.99f), tip, thin * 2, c.titleText);
-    const Vector2 v = ship.GetVelocity();
-    if (speed > 0.1f)
-        DrawCircleV(polar(std::atan2(v.y, v.x), 0.75f), radius * 0.065f, c.money);
-
-    const float font = std::min(t.fontSize.heading * 1.14f, radius * 0.60f / Ui::Scale());
-    Caption({ p.x - radius * 0.67f, p.y - radius * 0.50f, radius * 1.34f, radius * 0.83f },
-            TextFormat("%.0f", speed), c.titleText, Face::Strong, font);
-    Caption({ r.x, p.y + radius * 0.15f, r.width, radius * 0.5f }, "u/s", c.dim, Face::Regular,
-            t.fontSize.small);
-}
-
-// A wing on either side of the dial. Taper only the outer ends. Keep the world visible
-// between the instruments and around the buttons, even against a lit station.
-void Wing(Rectangle r, bool left, bool hot)
+// The tape is relative to rated speed. The small pointer beside the reading is
+// the ship's nose, the dot is the course. They can diverge during a turn.
+void Speed(Rectangle r, const Ship& ship, std::string_view status, bool hot)
 {
     const auto& t = Ui::CurrentTheme();
     const auto& c = t.colors;
-    const float cut = std::min(Px(t.metrics.gap) * 1.5f, r.height * 0.18f);
-    const float x = left ? r.x : r.x + r.width;
-    const float dx = left ? cut : -cut;
-    const Color fill = Ui::Faded(hot ? c.title : c.backdrop, 0.87f);
-    DrawRectangleRec({ left ? r.x + cut : r.x, r.y, r.width - cut, r.height }, fill);
-    DrawRectangleRec({ left ? r.x : r.x + r.width - cut, r.y + cut, cut, r.height - 2 * cut },
-                     fill);
-    for (bool top : { false, true })
+    const float speed = ship.GetSpeed();
+    const float fraction = std::clamp(speed / std::max(ship.GetStats().maxSpeed, 1.0f), 0.0f, 1.0f);
+    const float gap = Px(t.metrics.rowGap);
+    const float width = std::min(r.width, Px(t.metrics.buttonHeight * 6));
+    const float height = std::min(r.height, Px(t.metrics.buttonHeight * 4));
+    if (width <= 0 || height <= 0)
+        return;
+    const float   x = r.x + (r.width - width) * 0.5f;
+    const float   y = r.y + (r.height - height) * 0.5f;
+    const float   mid = x + width * 0.5f;
+    const float   top = y + height * 0.56f;
+    const float   h = height * 0.1f;
+    const float   side = std::min(height * 0.23f, width * 0.32f);
+    const float   baseline = top + h + (y + height - top - h) * 0.5f;
+    const float   label = Px(t.fontSize.body);
+    const float   tw = std::min(std::max(0.0f, width - side - gap),
+                                Ui::MeasureString(Face::Regular, label, status).x + gap);
+    const Vector2 p{ mid - (tw + gap) * 0.5f, baseline };
+    const auto    bearing = [&](float angle, float k)
+    { return Vector2{ p.x + std::cos(angle) * side * k, p.y + std::sin(angle) * side * k }; };
+    const float nose = ship.GetHeading();
+    const float line = std::max(1.0f, Px(t.metrics.border) * 1.5f);
+    for (float a : { -1.0f, 1.0f })
+        DrawLineEx(bearing(nose + a * 2.4f, 0.31f), bearing(nose, 0.31f), line, c.dim);
+    if (speed > 0.1f)
     {
-        const float y = top ? r.y : r.y + r.height;
-        Vector2     a{ x + dx, y }, b{ x, y + (top ? cut : -cut) }, d{ x + dx, b.y };
-        if (top == left)
-            DrawTriangle(a, b, d, fill);
-        else
-            DrawTriangle(a, d, b, fill);
-        DrawLineEx(a, b, Px(t.metrics.border), c.accent);
-        DrawLineEx(a, { left ? r.x + r.width : r.x, y }, Px(t.metrics.border),
-                   top ? c.border : c.track);
+        const Vector2 v = ship.GetVelocity();
+        DrawCircleV(bearing(std::atan2(v.y, v.x), 0.49f), side * 0.09f, c.instrument);
+    }
+    Caption({ p.x + side * 0.5f + gap, top + h, tw, y + height - top - h }, status,
+            hot ? c.titleText : c.dim, Face::Regular, t.fontSize.body);
+
+    const float       units = Ui::MeasureString(Face::Regular, label, "u/s").x;
+    const bool        showUnits = width > units * 4;
+    const float       space = width - (showUnits ? units + gap : 0);
+    const std::string value = TextFormat("%.0f", speed);
+    float             font = std::min(Px(t.fontSize.heading * 2.15f), height * 0.51f);
+    font *= std::min(1.0f, space / std::max(1.0f, Ui::MeasureString(Face::Strong, font, value).x));
+    const float measured = Ui::MeasureString(Face::Strong, font, value).x;
+    const float left = x + (space - measured) * 0.5f;
+    const float textY = Ui::CentredTop(Face::Strong, font, y, top - y - gap);
+    Ui::DrawString(Face::Strong, value, { left + line, textY + line }, font, c.backdrop, &r);
+    Ui::DrawString(Face::Strong, value, { left, textY }, font, c.titleText, &r);
+    if (showUnits)
+    {
+        const float unitY = textY + Ui::MetricsAt(Face::Strong, font).baseline -
+                            Ui::MetricsAt(Face::Regular, label).baseline;
+        Ui::DrawString(Face::Regular, "u/s", { left + measured + gap, unitY }, label, c.dim, &r);
+    }
+    DrawRectangleRec({ x, top - gap, width, Px(t.metrics.border) }, Ui::Faded(c.text, 0.42f));
+    const int ticks = std::clamp((int)(width / Px(5.0f)), 8, 32);
+    for (int i = 0; i < ticks; ++i)
+    {
+        const float tx = std::round(x + width * i / ticks);
+        const float tick = std::max(1.0f, std::floor(width / ticks * 0.48f));
+        DrawRectangleRec({ tx, top, tick, h },
+                         i < fraction * ticks ? c.instrument : Ui::Faded(c.dim, 0.6f));
     }
 }
 
 void Gauge(Rectangle r, Icon icon, const char* name, float ratio, Color ink)
 {
     const auto& t = Ui::CurrentTheme();
-    const float gap = Px(t.metrics.rowGap);
-    const float side = std::min(r.height, Px(t.fontSize.title));
+    const float gap = Px(t.metrics.gap);
+    const float side = std::min(r.height, Px(t.metrics.rowHeight));
     const float mid = r.y + r.height * 0.5f;
     Ui::DrawIcon(icon, { r.x, mid - side * 0.5f, side, side }, ink);
-    const bool  wide = r.width >= Px(t.fontSize.body * 10.0f);
-    const float num = Ui::MeasureString(Face::Numbers, Px(t.fontSize.label), "100%").x + gap;
-    const float label =
-        wide ? Ui::MeasureString(Face::Regular, Px(t.fontSize.label), "Armour").x + gap : 0.0f;
+    const float num = Ui::MeasureString(Face::Numbers, Px(t.fontSize.title), "100%").x + gap;
+    const float caption =
+        std::max(Ui::MeasureString(Face::Regular, Px(t.fontSize.title), "Armour").x,
+                 Ui::MeasureString(Face::Regular, Px(t.fontSize.title), "Shields").x) +
+        gap;
+    const bool  wide = r.width > side + caption + num + gap * 2 + Px(t.metrics.buttonHeight * 2);
+    const float label = wide ? caption : 0.0f;
     if (wide)
-        Ui::DrawString(Face::Regular, icon == Icon::Capacitor ? "Cap" : name,
+        Ui::DrawString(Face::Regular, icon == Icon::Capacitor ? "Charge" : name,
                        { r.x + side + gap,
-                         Ui::CentredTop(Face::Regular, Px(t.fontSize.label), r.y, r.height) },
-                       Px(t.fontSize.label), t.colors.text, &r);
+                         Ui::CentredTop(Face::Regular, Px(t.fontSize.title), r.y, r.height) },
+                       Px(t.fontSize.title), t.colors.text, &r);
     const float x = r.x + side + gap + label;
     const float w = r.x + r.width - num - gap - x;
-    const float h = std::min(Px(t.metrics.barHeight), r.height * 0.3f);
+    const float h = std::min(Px(t.metrics.barHeight * 2), r.height * 0.4f);
     if (w > 0)
     {
-        const float unit = w / (wide ? 14 : 6);
-        for (float start = 0; start < w - 0.5f; start += unit)
+        const int   steps = wide ? 10 : 6;
+        const float unit = w / steps;
+        for (int i = 0; i < steps; ++i)
         {
-            const Rectangle cell{ x + start, mid - h * 0.5f, unit * 0.82f, h };
-            DrawRectangleRec(cell, t.colors.track);
+            const float     start = unit * i;
+            const Rectangle cell{ x + start, mid - h * 0.5f, unit * 0.85f, h };
+            DrawRectangleRec(cell, Ui::Faded(t.colors.text, 0.16f));
             DrawRectangleRec({ cell.x, cell.y, std::clamp(w * ratio - start, 0.0f, cell.width), h },
                              ink);
         }
     }
-    Caption({ r.x + r.width - num, r.y, num, r.height }, TextFormat("%.0f%%", ratio * 100), ink,
-            Face::Numbers, t.fontSize.label);
+    Caption({ r.x + r.width - num, r.y, num, r.height }, TextFormat("%.0f%%", ratio * 100),
+            ratio <= 0.2f ? ink : t.colors.text, Face::Numbers, t.fontSize.title);
 }
 
 // The cycle continues after switching a module off. Show that independently of its switch.
-void Slot(Rectangle r, const Proto::ModuleView& m, int key, bool hot)
+void Slot(Rectangle r, const Proto::ModuleView* module, int key, bool hot, bool scanning)
 {
     const auto& t = Ui::CurrentTheme();
     const auto& c = t.colors;
-    const bool  waiting = m.on && !m.why.empty();
-    const Color ink = waiting ? c.warn : m.on ? c.accent : c.text;
-    const float line = Px(t.fontSize.label * 1.25f);
-    const bool  named = r.width > Px(t.metrics.buttonHeight * 4.5f);
-    if (!named && r.height >= line * 3 && r.width >= line * 3)
+    // The scanner is a shortcut, never an extra fitted module.
+    const bool        waiting = module && module->on && !module->why.empty();
+    const bool        on = module ? module->on : scanning;
+    const std::string name = module ? Obs::ModuleName(module->id) : "Scanner";
+    const Color       ink = waiting ? c.warn : on ? c.instrument : c.titleText;
+    const float       pad = Px(t.metrics.rowGap);
+    const float       line = Px(t.fontSize.small * 1.25f);
+    const float       rule = std::max(1.0f, std::round(Px(t.metrics.border) * 2));
+    const bool        wide = r.width >= Px(t.metrics.tabWidth) && r.width >= r.height * 1.6f;
+    const bool        label = !wide && r.height >= line * 3 && r.width >= line * 3;
+    const bool        badge = r.width >= line * 2;
+    DrawRectangleGradientEx(r, c.title, c.panel, c.panel, c.title);
+    if (hot)
+        DrawRectangleRec(r, c.hover);
+    DrawRectangleRec({ r.x, r.y, r.width, rule }, on || hot ? ink : Ui::Faded(c.dim, 0.65f));
+    if (module && module->left > 0 && module->cycle > 0)
     {
-        r.height -= line;
-        const std::string label = waiting ? m.why : Obs::ModuleName(m.id);
-        Caption({ r.x, r.y + r.height, r.width, line }, label, ink, Face::Regular,
-                t.fontSize.small);
+        const float done = std::clamp(1.0f - module->left / module->cycle, 0.0f, 1.0f);
+        DrawRectangleRec({ r.x, r.y + r.height - rule, r.width, rule }, c.track);
+        DrawRectangleRec({ r.x, r.y + r.height - rule, r.width * done, rule }, c.instrument);
     }
-    const float d = std::min({ Px(t.metrics.buttonHeight * 1.6f), r.height, r.width });
-    Vector2     p{ r.x + (named ? d : r.width) * 0.5f, r.y + r.height * 0.5f };
-    const float ring = d * 0.46f;
-    DrawCircleV(p, ring, hot ? c.border : m.on ? c.selected : c.title);
-    DrawRing(p, ring * 0.9f, ring, 0, 360, 32, m.on || hot ? ink : c.border);
-    if (m.left > 0 && m.cycle > 0)
+    const float left = badge && (!label || wide) ? line : 0;
+    const float top = badge && label ? line : rule;
+    const float bottom = label ? line + pad : rule;
+    const float side = std::min({ Px(t.metrics.buttonHeight * 1.8f), r.height - top - bottom - pad,
+                                  r.width - left - 2 * pad });
+    if (badge)
+        Caption({ r.x + pad, r.y + rule, line, line }, module ? std::to_string(key) : "P",
+                on ? ink : c.dim, Face::Numbers, t.fontSize.small);
+    if (side > 0)
     {
-        const float turn = std::clamp(1.0f - m.left / m.cycle, 0.0f, 1.0f) * 360.0f;
-        if (turn > 0)
-            DrawRing(p, ring * 0.80f, ring, 270, 270 + turn, 32, c.accent);
+        const float x = r.x + left + (wide ? pad : (r.width - left - side) * 0.5f);
+        const float y = r.y + top + (r.height - top - bottom - side) * 0.5f;
+        Ui::DrawIcon(module ? ModuleIcon(*module) : Icon::Scanner, { x, y, side, side }, ink);
     }
-    const float s = ring * 1.12f;
-    Ui::DrawIcon(ModuleIcon(m), { p.x - s * 0.5f, p.y - s * 0.5f, s, s }, ink);
-    const float   badge = std::min(Px(t.fontSize.small * 1.15f), ring);
-    const Vector2 pin{ p.x - ring * 0.71f, p.y - ring * 0.65f };
-    DrawCircleV(pin, badge * 0.58f, m.on ? ink : c.border);
-    Caption({ pin.x - badge * 0.5f, pin.y - badge * 0.5f, badge, badge }, std::to_string(key),
-            m.on ? c.onAccent : c.titleText, Face::Strong,
-            std::min(t.fontSize.small, badge / Ui::Scale()));
-    if (named)
+    if (wide)
     {
-        const float x = p.x + ring + Px(t.metrics.rowGap);
-        const float width = r.x + r.width - x;
-        Caption({ x, r.y, width, r.height * 0.5f }, Obs::ModuleName(m.id), c.titleText,
-                Face::Strong, t.fontSize.body);
-        std::string state = waiting ? m.why : m.on ? "On" : m.left > 0 ? "Finishing" : "Off";
-        if (m.ammo >= 0)
-            state += TextFormat("   %d left", m.ammo);
+        const float x = r.x + left + std::max(0.0f, side) + 2 * pad;
+        const float width = r.x + r.width - x - pad;
+        Caption({ x, r.y, width, r.height * 0.5f }, name, c.titleText, Face::Strong,
+                t.fontSize.body);
+        std::string state = waiting                      ? module->why
+                            : on                         ? "On"
+                            : module && module->left > 0 ? "Finishing"
+                                                         : "Off";
+        if (module && module->ammo >= 0)
+            state += TextFormat("   %d left", module->ammo);
         Caption({ x, r.y + r.height * 0.5f, width, r.height * 0.5f }, state, ink, Face::Regular,
                 t.fontSize.label);
     }
+    else if (label)
+        Caption({ r.x + pad, r.y + r.height - bottom, r.width - 2 * pad, line },
+                waiting                                     ? module->why
+                : module && module->id == "weapons.tractor" ? "Tractor"
+                                                            : name,
+                on ? ink : c.text, Face::Regular, t.fontSize.body);
 }
 
 struct Control
@@ -232,24 +252,19 @@ void Key(const Control& key, Rectangle r, bool hot)
     const auto& c = t.colors;
     const bool  on = key.enabled && key.lit;
     const Color light = key.icon == Icon::Stop ? c.warn : c.accent;
-    const Color ink = on             ? c.onAccent
-                      : !key.enabled ? Ui::Faded(c.dim, 0.65f)
-                      : hot          ? light
-                                     : c.text;
-    Ui::FillShape(r, Ui::Corner::Chamfer, Px(t.metrics.gap),
-                  on ? light : Ui::Faded(hot && key.enabled ? c.border : c.panel, 0.91f));
+    const Color ink = !key.enabled ? Ui::Faded(c.dim, 0.65f)
+                      : hot        ? c.titleText
+                      : on         ? light
+                                   : c.dim;
     if (hot && key.enabled)
-        Ui::OutlineShape(r, Ui::Corner::Chamfer, Px(t.metrics.gap), Px(t.metrics.border), light);
-    else if (key.enabled && !on)
         DrawRectangleRec(
-            { r.x + Px(t.metrics.gap), r.y, r.width - Px(t.metrics.gap), Px(t.metrics.border) },
-            c.border);
-    const float size = Px(t.fontSize.label);
+            { r.x, r.y + r.height - Px(t.metrics.border), r.width, Px(t.metrics.border) }, light);
+    const Face  face = Face::Strong;
+    const float size = t.fontSize.label;
     // Keep an intelligible verb on compact panels. The icon is the first thing to give.
-    const bool fits = r.width > Ui::MeasureString(Face::Strong, size, key.text).x +
+    const bool fits = r.width > Ui::MeasureString(face, Px(size), key.text).x +
                                     Px(t.fontSize.title + t.metrics.gap);
-    Caption(r, key.text, ink, Face::Strong, t.fontSize.label,
-            fits ? std::optional<Icon>(key.icon) : std::nullopt);
+    Caption(r, key.text, ink, face, size, fits ? std::optional<Icon>(key.icon) : std::nullopt);
 }
 }  // namespace
 
@@ -281,71 +296,138 @@ void Game::DrawShipGauges(Ui::Layout& L)
                });
 }
 
-// The same estimate as Selected, attached to the ship. Pick a clear side locally.
-// A label on the other side of the screen would be worse than leaving it out.
-void Game::DrawAimHint(Vector2 centre, float radius) const
+// Selection probes the same space the readout will occupy. If all sides are
+// blocked, the pilot gets the full target window instead.
+bool Game::DrawAimHint(bool paint) const
 {
+    if (!selected_ || !playerShip_ || mode_ != GameMode::Flying || hudHidden_ ||
+        !Ui::BracketSetting() || desk_.IsOpen(WIN_MAP) || desk_.IsOpen(WIN_SENSOR) ||
+        (selected_->GetKind() != EntityKind::Npc && selected_->GetKind() != EntityKind::PlayerShip))
+        return false;
+    const auto& layout = desk_.Layout();
+    const int   flight = layout.Find(WIN_FLIGHT);
+    if (flight == Ui::DeskLayout::NONE || !layout.Shown(flight) || layout.Collapsed(flight))
+        return false;
+
+    const Vector2 centre = GetWorldToScreen2D(selected_->GetPosition(), camera_);
+    if (centre.x < 0 || centre.x > screenWidth_ || centre.y < 0 || centre.y > screenHeight_)
+        return false;
     const auto it = std::find_if(snapshot_.entities.begin(), snapshot_.entities.end(),
                                  [&](const auto& e) { return e.id == selected_->GetId(); });
     if (it == snapshot_.entities.end() || playerShip_->GetGuns().empty())
-        return;
+        return false;
+
     const auto& t = Ui::CurrentTheme();
+    const auto& c = t.colors;
     const float dist = Vector2Distance(it->pos, snapshot_.player.pos);
-    const auto  aim =
-        Obs::EstimateVolley(playerShip_->GetGuns(), dist, AngularVelocityOf(*it), it->size);
-    const bool orbit =
+    const auto  aim = Obs::EstimateVolley(playerShip_->GetGuns(), dist,
+                                          Obs::AngularVelocityOf(snapshot_.player, *it), it->size);
+    const bool  orbit =
         playerShip_->GetHoldMode() == HoldMode::Orbit && playerShip_->GetHoldTargetId() == it->id;
-    const std::string warning = aim.trackingLimited
-                                    ? (orbit ? "Tracking limit / Try Hold" : "Tracking limit")
+    const std::string warning = aim.trackingLimited    ? "Tracking limit"
                                 : aim.quality == 0     ? "Out of reach"
                                 : aim.quality <= 0.33f ? "Move closer"
                                                        : "";
     const std::string reading =
-        "Est. volley " + aim.percent + (warning.empty() ? "" : "   " + warning);
-    const auto& c = t.colors;
-    const Color ink = warning.empty() ? c.accent : c.warn;
-    const float px = Px(t.fontSize.label), pad = Px(t.metrics.gap);
+        warning.empty() ? "Est. volley " + aim.percent : warning + "   " + aim.percent;
+    const float lo = std::max(it->size * 1.1f, 30.0f);
+    const bool  suggest = orbit && aim.trackingLimited && aim.holdRange >= lo;
+    const int   target = layout.Find(WIN_TARGET);
+    const bool  prompt =
+        !desk_.KeyboardTaken() &&
+        (target == Ui::DeskLayout::NONE || !layout.Shown(target) || layout.Collapsed(target));
+    const std::string controls =
+        suggest ? "Controls / Hold " +
+                      Ui::Distance(std::min(aim.holdRange, std::max(60000.0f, lo * 4.0f)))
+                : "Orbit / Hold";
+
+    const float gap = Px(t.metrics.gap), line = Px(t.metrics.rowHeight * 1.3f);
+    const float title = Px(t.fontSize.title * 1.3f), body = Px(t.fontSize.title);
+    const float key = Px(t.metrics.rowHeight);
+    const auto  measure = [&](std::string_view s)
+    { return Ui::MeasureString(Face::Strong, title, s).x; };
+    const auto  name = Ui::Ellipsize(Overview::LabelOf(*it), Px(t.metrics.tabWidth), measure);
+    const auto  distance = Ui::Distance(dist) + " u";
+    const float offset = measure(name) + gap;
+    const float mark = warning.empty() ? 0.0f : key + gap;
     const float width =
-        std::max(Ui::MeasureString(Face::Regular, px, reading).x, Px(t.metrics.tabWidth)) + pad * 2;
-    const float   line = Px(t.metrics.rowHeight);
-    const auto&   layout = desk_.Layout();
+        std::max({ offset + Ui::MeasureString(Face::Numbers, body, distance).x,
+                   mark + Ui::MeasureString(Face::Regular, body, reading).x,
+                   prompt ? key + gap + Ui::MeasureString(Face::Strong, body, controls).x : 0.0f });
+    const float   height = line * (prompt ? 3 : 2);
+    const float   edge = ShipBracketRadius(*selected_) + gap;
     const Vector2 own = GetWorldToScreen2D(shipDrawPos_, camera_);
-    const float   offset = radius + pad * 3;
-    for (float dy : { -1.0f, 1.0f })
-        for (float dx : { -1.0f, 1.0f })
+    const float   ownRadius = ShipBracketRadius(*playerShip_) + gap;
+    // At knife range the text may clear our ship while its leader crosses
+    // the hull. Prefer the side facing away from us in that case.
+    const float firstSide =
+        centre.x < own.x && std::abs(own.y - centre.y) <= ownRadius ? -1.0f : 1.0f;
+    for (float dy : { 1.0f, -1.0f })
+        for (float dx : { firstSide, -firstSide })
         {
-            const Vector2   corner{ centre.x + dx * offset, centre.y + dy * offset };
-            const Rectangle r{ corner.x - (dx < 0 ? width : 0), corner.y - (dy < 0 ? line * 2 : 0),
-                               width, line * 2 };
+            const float     lead = edge + gap * 8;
+            const float     x = centre.x + dx * lead - (dx < 0 ? width : 0);
+            const float     y = centre.y - line * 0.5f - (dy < 0 ? height - line : 0);
+            const Rectangle r{ x, y, width, height };
             if (r.x < 0 || r.x + width > screenWidth_ || r.y < 0 ||
-                r.y + r.height > screenHeight_ || CheckCollisionCircleRec(own, pad * 3, r))
+                r.y + r.height > screenHeight_ || CheckCollisionCircleRec(own, ownRadius, r) ||
+                Ui::Overlapping(topBand_, r))
                 continue;
             bool blocked = false;
             for (int i = 0; i < layout.Count(); ++i)
-                if (layout.Shown(i) && layout.Spec(i).layer != Ui::Layer::World &&
-                    Ui::Overlapping(layout.Rect(i), r))
+            {
+                // Choosing Target or Attack closes the menu before the desk's next frame.
+                if (!layout.Shown(i) || layout.Spec(i).layer == Ui::Layer::World ||
+                    (layout.Spec(i).id == WIN_CONTEXT && !contextMenu_.IsOpen()))
+                    continue;
+                if (Ui::Overlapping(layout.Rect(i), r) ||
+                    CheckCollisionPointRec(centre, layout.Rect(i)))
                 {
                     blocked = true;
                     break;
                 }
+            }
             if (blocked)
                 continue;
-            const float edge = radius + pad;
-            DrawLineEx({ centre.x + dx * edge, centre.y + dy * edge }, corner, Px(t.metrics.border),
-                       ink);
-            DrawRectangleRec(r, Ui::Faded(c.backdrop, 0.84f));
-            DrawLineEx(corner, { corner.x + dx * width, corner.y }, Px(t.metrics.border), ink);
-            const auto distance = Ui::Distance(dist);
-            const auto measure = [&](std::string_view s)
-            { return Ui::MeasureString(Face::Strong, px, s).x; };
-            const auto name =
-                Ui::Ellipsize(Overview::LabelOf(*it), width - 3 * pad - measure(distance), measure);
-            Caption({ r.x, r.y, width, line }, name + "   " + distance, c.titleText, Face::Strong,
-                    t.fontSize.label);
-            Caption({ r.x, r.y + line, width, line }, reading, ink, Face::Regular,
-                    t.fontSize.label);
-            return;
+            if (!paint)
+                return true;
+
+            const float thin = std::max(1.0f, Px(t.metrics.border));
+            const Color tint = Sensor::ColorOf(Sensor::Classify(*it, ViewerStanding()));
+            DrawLineEx({ centre.x + dx * edge, centre.y },
+                       { centre.x + dx * (lead - gap), centre.y }, thin, Ui::Faded(tint, 0.8f));
+            auto text =
+                [&](float left, float top, std::string_view s, Face face, float px, Color ink)
+            {
+                const Vector2 at{ left, Ui::CentredTop(face, px, top, line) };
+                Ui::DrawString(face, s, { at.x + thin, at.y + thin }, px, c.backdrop);
+                Ui::DrawString(face, s, at, px, ink);
+            };
+            text(x, y, name, Face::Strong, title, tint);
+            text(x + offset, y, distance, Face::Numbers, body, c.titleText);
+            if (!warning.empty())
+            {
+                const float mid = y + line * 1.5f;
+                DrawTriangleLines({ x + key * 0.5f, mid - key * 0.45f }, { x, mid + key * 0.42f },
+                                  { x + key, mid + key * 0.42f }, c.warn);
+                const float px = key * 0.62f;
+                text(x + (key - Ui::MeasureString(Face::Strong, px, "!").x) * 0.5f, y + line + thin,
+                     "!", Face::Strong, px, c.warn);
+            }
+            text(x + mark, y + line, reading, Face::Regular, body, c.text);
+            if (prompt)
+            {
+                const float top = y + line * 2;
+                DrawRectangleLinesEx({ x, top + (line - key) * 0.5f, key, key }, thin,
+                                     c.instrument);
+                const float px = Px(t.fontSize.small);
+                text(x + (key - Ui::MeasureString(Face::Strong, px, "T").x) * 0.5f, top, "T",
+                     Face::Strong, px, c.instrument);
+                text(x + key + gap, top, controls, Face::Strong, body, c.instrument);
+            }
+            return true;
         }
+    return false;
 }
 
 void Game::DrawFlightContent(const Ui::Frame& f)
@@ -422,31 +504,31 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     const float bar = t.metrics.buttonHeight;
     const float height = f.Area().height / Ui::Scale();
     const float row = std::min(bar, height * 0.18f);
-    const float dial = std::min(
-        { bar * 4.4f, height - row * 2.35f - gap * 2, f.Area().width / Ui::Scale() * 0.24f });
+    const float width = f.Area().width / Ui::Scale();
+    // A tall stack has room for a rack below the instruments.
+    const bool        tall = height > bar * 10 && height > width * 0.74f;
+    const float       speedWidth = tall ? std::min({ bar * 6, height * 0.36f, width * 0.40f })
+                                        : std::min(bar * 6, width * 0.24f);
     const bool        dock = nearbyStation_ && !combat && !BusyFlying();
-    const std::string contextual = holding ? "leave"
-                                   : dock  ? "berth/" + std::to_string(nearbyStation_->GetId())
-                                           : "";
-    const std::string status = holding                        ? Manoeuvre()
+    const auto        hold = playerShip_->GetHoldMode();
+    const std::string speedId = holding ? "leave/" + std::to_string(playerShip_->GetHoldTargetId())
+                                : dock  ? "berth/" + std::to_string(nearbyStation_->GetId())
+                                        : "speed";
+    const std::string status = hold == HoldMode::Orbit        ? "Orbit"
+                               : hold == HoldMode::Keep       ? "Hold"
+                               : holding                      ? "Follow"
                                : playerShip_->IsWarping()     ? "Warp"
                                : playerShip_->IsAutopilotOn() ? "Autopilot"
                                : pv.mining                    ? "Mining"
-                                                              : "Manual flight";
-    std::string       modeLabel = status;
-    if (dock)
-        modeLabel = (small ? "" : status + "   /   ") + nearbyStation_->GetName();
-    if (holding && small)
-    {
-        const auto  hold = playerShip_->GetHoldMode();
-        const auto* destination = FindEntityById(playerShip_->GetHoldTargetId());
-        modeLabel = (hold == HoldMode::Orbit  ? "Orbit "
-                     : hold == HoldMode::Keep ? "Hold "
-                                              : "Follow ") +
-                    Ui::Distance(playerShip_->GetHoldRange());
-        if (destination)
-            modeLabel += "   " + destination->GetName();
-    }
+                               : dock                         ? "Dock [E]"
+                                                              : "Manual";
+    const bool        scanner = count < 3 && !small && !tall;
+    const int         slots = count + (scanner ? 1 : 0);
+    const bool        showKeys = f.Hovered(f.Area()) || weaponOn_;
+    const bool        showLock = active || weaponOn_;
+    if (scanner && !combat)
+        keys[3] = { "details",           Icon::Ship, "Ship",
+                    "Show ship details", true,       desk_.IsOpen(WIN_STATUS) };
     std::string guns = weaponOn_ ? "Guns on" : "Guns off";
     if (active)
     {
@@ -468,99 +550,85 @@ void Game::DrawFlightContent(const Ui::Frame& f)
 
     Ui::Layout& L = flightLayout_;
     L.Begin(f);
+    // Reserve the action rows even at rest. A hover never moves a gauge or
+    // module under the pointer. The lock and cease-fire control stay in view.
+    const float spacing = tall || small ? gap
+                                        : std::clamp((width - speedWidth - 538.0f) * 0.5f, gap * 2,
+                                                     t.metrics.gap * 5);
+    auto        rack = [&]
+    {
+        const int columns = !tall || slots > 4 ? 4 : slots > 2 ? 2 : 1;
+        L.Column(Box().Id("rack").Grow().Gap(gap * 2),
+                 [&]
+                 {
+                     if (!slots)
+                         L.Row(Box().Id("empty").Grow(), [] {});
+                     for (int first = 0; first < slots; first += columns)
+                         L.Row(Box().Grow().Gap(gap * 2).Align(Ui::Align::Start, Ui::Align::Center),
+                               [&]
+                               {
+                                   for (int i = first; i < std::min(slots, first + columns); ++i)
+                                       L.Row(Box()
+                                                 .Grow()
+                                                 .Width(Size::Grow(0, tall ? 0 : bar * 3.73f))
+                                                 .Height(Size::Grow(0, tall ? 0 : bar * 3.91f))
+                                                 .Id(i == count ? "scanner-key" : "slot", i),
+                                             [] {});
+                               });
+                 });
+    };
+    const uint32_t target = active ? (uint32_t)active->id : 0;
     L.Column(
         Box().Grow().Gap(gap),
         [&]
         {
-            L.Row(Box().GrowX().Height(Size::Fixed(row)).Gap(gap).Pad(t.metrics.gap, 0),
-                  [&]
-                  {
-                      L.Row(Box().Id("mode").Grow(), [] {});
-                      if (!contextual.empty())
-                          L.Row(Box()
-                                    .Id(contextual)
-                                    .Width(Size::Fixed(bar * 3.5f))
-                                    .Height(Size::Grow()),
-                                [] {});
-                  });
-            L.Row(Box().Grow().Gap(gap),
+            L.Row(Box().Id("active", target).GrowX().Height(Size::Fixed(row)), [] {});
+            L.Row(Box().GrowX().Height(tall ? Size::Fixed(speedWidth) : Size::Grow()).Gap(spacing),
                   [&]
                   {
                       L.Row(Box().Id("layers").Grow(), [] {});
-                      L.Row(Box().Id("dial").Width(Size::Fixed(dial)).Height(Size::Grow()), [] {});
-                      L.Column(
-                          Box().Id("rack").Grow().Gap(gap).Pad(small ? gap : t.metrics.gap, gap),
-                          [&]
-                          {
-                              L.Row(Box()
-                                        .Id("active", active ? (uint32_t)active->id : 0)
-                                        .GrowX()
-                                        .Height(Size::Fixed(row * 0.9f)),
-                                    [] {});
-                              if (!count)
-                                  L.Row(Box().Id("empty").Grow(), [] {});
-                              for (int start = 0; start < count; start += 4)
-                                  L.Row(Box().Grow().Gap(gap),
-                                        [&]
-                                        {
-                                            for (int i = start; i < std::min(count, start + 4); ++i)
-                                                L.Row(Box().Grow().Id("slot", i), [] {});
-                                        });
-                          });
+                      L.Row(Box().Id(speedId).Width(Size::Fixed(speedWidth)).Height(Size::Grow()),
+                            [] {});
+                      if (!tall)
+                          rack();
                   });
+            if (tall)
+                rack();
             L.Row(Box().GrowX().Height(Size::Fixed(row * 1.3f)).Gap(gap).Pad(t.metrics.gap, 0),
                   [&]
                   {
-                      for (const auto& key : keys)
-                          L.Row(Box().Id(key.id).Grow(), [] {});
+                      if (showKeys)
+                          for (const auto& key : keys)
+                              L.Row(Box().Id(key.id).Grow(), [] {});
                   });
         });
 
-    const uint32_t target = active ? (uint32_t)active->id : 0;
-    L.Tooltip("mode", status);
     if (dock)
-        L.Tooltip(contextual, "Request docking at " + nearbyStation_->GetName() + " (E)");
-    if (holding)
-        L.Tooltip("leave", "Leave orbit, hold or follow and brake here");
+        L.Tooltip(speedId, "Request docking at " + nearbyStation_->GetName() + " (E)");
+    else if (holding)
+        L.Tooltip(speedId, Manoeuvre() + "   Click to disengage and brake here");
+    else
+        L.Tooltip(speedId, "Speed in units per second. Pointer: nose. Dot: course.");
     L.Tooltip("layers", "Open ship details and equipment");
-    L.Tooltip("dial", "Speed in units per second. White pointer: nose. Gold dot: course.");
-    L.Tooltip("active", aimed ? guns + "  Click to select this ship" : guns, target);
-    for (const auto& key : keys)
-    {
-        std::string tip = key.hint;
-        if (selected_ &&
-            (key.icon == Icon::Lock || key.icon == Icon::Unlock || key.icon == Icon::Fire))
-            tip = selected_->GetName() + "  /  " + tip;
-        L.Tooltip(key.id, tip);
-    }
+    if (showLock)
+        L.Tooltip("active", aimed ? guns + "  Click to select this ship" : guns, target);
+    if (scanner)
+        L.Tooltip("scanner-key", "Open the scanner for signatures (P)", count);
+    if (showKeys)
+        for (const auto& key : keys)
+        {
+            std::string tip = key.hint;
+            if (selected_ &&
+                (key.icon == Icon::Lock || key.icon == Icon::Unlock || key.icon == Icon::Fire))
+                tip = selected_->GetName() + "  /  " + tip;
+            L.Tooltip(key.id, tip);
+        }
     for (int i = 0; i < count; ++i)
         L.Tooltip("slot", ModuleHint(pv.modules[i], i + 1), i);
     L.End();
     L.Draw();
 
-    const Rectangle mode = L.BoxOf("mode");
-    Ui::FillShape(mode, Ui::Corner::Chamfer, Px(gap), Ui::Faded(c.backdrop, 0.78f));
-    Caption(mode, modeLabel, holding ? c.accent : c.text, Face::Strong, t.fontSize.body,
-            Icon::Flight);
-    if (!contextual.empty())
-    {
-        Key({ contextual, holding ? Icon::Release : Icon::Station, holding ? "Release" : "Dock  E",
-              "" },
-            L.BoxOf(contextual), L.Hovered(contextual));
-        if (L.Clicked(contextual))
-        {
-            if (holding)
-                ReleaseHold();
-            else
-                SendAction(Proto::Act::Dock{});
-        }
-    }
-
     Rectangle layers = L.BoxOf("layers");
-    Wing(layers, true, L.Hovered("layers"));
-    const float pad = std::min(Px(t.metrics.gap * 1.5f), layers.width * 0.08f);
-    layers.x += pad;
-    layers.width -= pad * 2;
     const int rows = 1 + (int)(playerShip_->GetMaxShields() > 0) +
                      (int)(playerShip_->GetMaxArmour() > 0) + (int)(pv.maxEnergy > 0);
     layers.y += Px(gap);
@@ -573,28 +641,40 @@ void Game::DrawFlightContent(const Ui::Frame& f)
                });
     if (L.Clicked("layers"))
         desk_.Toggle(WIN_STATUS);
-    Dial(L.BoxOf("dial"), *playerShip_, L.Hovered("dial"));
-    Wing(L.BoxOf("rack"), false, false);
-    const Color gunInk = weaponOn_                               ? c.warn
-                         : active || L.Hovered("active", target) ? c.accent
-                                                                 : c.dim;
-    Caption(L.BoxOf("active", target), gunLabel, gunInk, Face::Strong, t.fontSize.label,
-            small ? std::nullopt : std::optional<Icon>(Icon::Target));
+    const bool hot = L.Hovered(speedId);
+    Speed(L.BoxOf(speedId), *playerShip_, hot && holding ? "Release" : status, hot);
+    if (L.Clicked(speedId))
+    {
+        if (holding)
+            ReleaseHold();
+        else if (dock)
+            SendAction(Proto::Act::Dock{});
+    }
+    if (showLock)
+        Caption(L.BoxOf("active", target), gunLabel, weaponOn_ ? c.warn : c.text, Face::Strong,
+                t.fontSize.body, small ? std::nullopt : std::optional<Icon>(Icon::Target));
     if (aimed && L.Clicked("active", target))
     {
         selected_ = aimed;
-        desk_.SetOpen(WIN_TARGET, true);
-        desk_.Raise(WIN_TARGET);
+        ShowSelection();
     }
-    if (!count)
+    if (!slots)
         Caption(L.BoxOf("empty"), "No modules", c.dim, Face::Regular, t.fontSize.small);
     for (int i = 0; i < count; ++i)
     {
-        Slot(L.BoxOf("slot", i), pv.modules[i], i + 1, L.Hovered("slot", i));
+        Slot(L.BoxOf("slot", i), &pv.modules[i], i + 1, L.Hovered("slot", i), false);
         if (L.Clicked("slot", i))
             SendAction(Proto::Act::Module{ i + 1, 0, -1, false });
     }
-
+    if (scanner)
+    {
+        Slot(L.BoxOf("scanner-key", count), nullptr, 0, L.Hovered("scanner-key", count),
+             desk_.IsOpen(WIN_SCANNER));
+        if (L.Clicked("scanner-key", count))
+            desk_.Toggle(WIN_SCANNER);
+    }
+    if (!showKeys)
+        return;
     for (const auto& key : keys)
         Key(key, L.BoxOf(key.id), L.Hovered(key.id));
     auto pressed = [&](size_t i) { return keys[i].enabled && L.Clicked(keys[i].id); };
@@ -614,5 +694,5 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     else if (pressed(2))
         desk_.Toggle(WIN_INVENTORY);
     else if (pressed(3))
-        desk_.Toggle(WIN_SCANNER);
+        desk_.Toggle(scanner ? WIN_STATUS : WIN_SCANNER);
 }

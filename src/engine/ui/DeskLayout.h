@@ -97,6 +97,9 @@ struct WindowSpec
     // A standalone instrument leaves the world visible behind its controls. A stack
     // or a collapsed window needs its usual frame to tell the pilot what is there.
     bool instrument = false;
+    // A compact instrument that can open out into a regular window. Its saved size
+    // tells the two views apart, even after a change of screen or scale.
+    Vector2 expandedSize{};
 };
 
 // The smallest move, no longer than `reach` on either axis, that lays an edge of one of
@@ -135,7 +138,8 @@ public:
     bool IsOpen(int h) const { return entries_[h].open; }
     // Out of its context, opening a window only promises to open it when the context returns.
     void SetOpen(int h, bool open);
-    void Raise(int h);  // to the front of its layer
+    void Raise(int h);      // to the front of its layer
+    void SelectTab(int h);  // the player brings an open tab forward and keeps it there
 
     // Turns a context on or off (WindowSpec::context). Off, its open windows close and are
     // remembered; on, they open again where they were. Nothing saved changes either way: a
@@ -217,10 +221,9 @@ public:
     void SetPinned(int h, bool pinned);
     bool Collapsed(int h) const { return entries_[h].collapsed; }
     void SetCollapsed(int h, bool collapsed);
-    bool Instrument(int h) const
-    {
-        return entries_[h].spec.instrument && entries_[h].stack == 0 && !Collapsed(h);
-    }
+    bool Instrument(int h) const;
+    bool CanToggleSize(int h) const;
+    void ToggleSize(int h);  // keep the anchor and remember a custom full size for this session
 
     // The windows of h's frame, in tab order, open or not; just {h} when it is on its own.
     std::vector<int> FrameOf(int h) const;
@@ -287,6 +290,7 @@ private:
         Anchor     anchor = Anchor::TopLeft;
         Vector2    offset{ 0.0f, 0.0f };
         Vector2    size{ 0.0f, 0.0f };
+        Vector2    lastFull{};  // the size before switching to the compact view
         Rectangle  rect{ 0.0f, 0.0f, 0.0f, 0.0f };
         int        stack = 0;  // 0: alone; otherwise every window with the same number
         int        tab = 0;    // its place in the stack's tab strip
@@ -298,6 +302,7 @@ private:
     };
     bool AtDefault(const Entry& e) const;  // where its spec puts it, alone
     bool FitsBottom(const Entry& e) const;
+    bool FitsPreset(const Entry& e) const;
     // With a trial window, only ask if its proposed place leaves the minimum width free.
     bool FitBottom(int h, int trial = NONE, Rectangle proposed = {});
     void StackDefaults(int h);  // h's WindowSpec::tabOf, and any that name h

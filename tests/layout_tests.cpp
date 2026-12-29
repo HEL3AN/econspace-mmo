@@ -249,7 +249,7 @@ TEST_CASE("a scaled window switch keeps its icon and label in the allotted slot"
         for (float height : { 40.0f, 24.0f, 10.0f })
         {
             l.Begin(AREA, scale);
-            l.WindowSwitch("board", "Contracts", true, { 64, height }, "Board");
+            l.WindowSwitch("board", "Contracts", true, true, { 64, height }, "Board");
             const auto& cmds = l.End();
             CHECK(l.LastError().empty());
             const Rectangle slot = l.BoxOf("board"), icon = l.BoxOf("board", 1);
@@ -279,6 +279,20 @@ TEST_CASE("a scaled window switch keeps its icon and label in the allotted slot"
         }
 }
 
+TEST_CASE("the switch of a tab behind another window keeps its mark without the fill")
+{
+    Layout l;
+    Monospaced(l);
+    for (bool shown : { false, true })
+    {
+        l.Begin(AREA, 1.5f);
+        l.WindowSwitch("market", "Market", true, shown, { 64, 40 });
+        const auto& cmds = l.End();
+        CHECK(Count(cmds, DrawCommand::Kind::Text) == 1);
+        CHECK(Count(cmds, DrawCommand::Kind::Rect) == (shown ? 2 : 1));
+    }
+}
+
 TEST_CASE("a switch click belongs to its window, even when docking replaces the same slot")
 {
     Layout l;
@@ -286,9 +300,10 @@ TEST_CASE("a switch click belongs to its window, even when docking replaces the 
     auto frame = [&](bool flying, Layout::Pointer p)
     {
         l.Begin(AREA, 1.5f, p);
-        CHECK_FALSE(l.WindowSwitch("status", "Status", false, { 64, 24 }));
-        const bool clicked = flying ? l.WindowSwitch("flight", "Flight", true, { 64, 24 })
-                                    : l.WindowSwitch("station", "Station", false, { 64, 24 });
+        CHECK_FALSE(l.WindowSwitch("status", "Status", false, false, { 64, 24 }));
+        const bool clicked = flying
+                                 ? l.WindowSwitch("flight", "Flight", true, true, { 64, 24 })
+                                 : l.WindowSwitch("station", "Station", false, false, { 64, 24 });
         l.End();
         return clicked;
     };

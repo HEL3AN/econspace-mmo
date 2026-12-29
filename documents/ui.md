@@ -401,6 +401,13 @@ module controls and saved placement. Both use the same layer values and threshol
 The lower instrument is a desk entry so scaling, focus, stacking, snapping and saved
 placements keep working. Esc passes over it.
 
+- In space the system name, security and cargo shortcut stand over the world.
+  Cargo (I) opens Inventory. Menu opens the full list of windows and settings.
+  Choosing a window or pressing Esc closes the list. Docking, the map and the sensor
+  screen keep the full menu bar.
+- Overview starts with a scrollable list of names and ranges. Full shows the filters,
+  sort options and extra columns. Compact restores the small view. A pilot's saved
+  placement takes precedence over the new default.
 - `WindowSpec::instrument` gives a standalone instrument the area below the drag strip.
   Hover to see the pin, collapse, close and resize controls. Drag by the top strip.
   A stack or a collapsed instrument gets the usual title bar.
@@ -409,24 +416,36 @@ placements keep working. Esc passes over it.
   the instrument if it cannot leave even the minimum width free. With no clear spot
   the windows can overlap. Closing a neighbour restores the width. Moving, resizing,
   pinning, grouping or stacking takes precedence over fitting.
-- The left gauges open Status. The dial reads speed relative to rated speed. The pointer
-  shows the nose and the dot the actual course. The right side switches individual modules
-  as keys 1 to 8 do. A running cycle finishes even after switching off. Hover a slot for
-  its state, cost, ammunition and reason for waiting when applicable.
+- The left gauges open Status. Each of the ten divisions on a full width gauge represents
+  ten percent. On a narrow deck, use the number beside the shorter gauge. The speed tape
+  shows the fraction of rated speed. The pointer shows the nose and the dot the actual course.
+  The numbered slots on the right switch individual modules as keys 1 to 8 do. A line
+  along the bottom of a slot shows the cycle finishing even after switching off. Hover a
+  slot for its state, cost, ammunition and reason for waiting when applicable. Where
+  the horizontal rack has room next to one or two modules, P opens the scanner.
 - The manoeuvre follows the ship's destination even if a different object is selected.
-  Release leaves an orbit, hold or follow. With Flight put away, the manoeuvre stays in
+  Hover over the speed to see the destination. Click Release there to leave an orbit,
+  hold or follow. With Flight put away, the manoeuvre stays in
   the bottom prompt. When the station is in reach, Dock sends the same request as E.
   On departure a mission board opened by docking goes away again. A pilot who had
   Missions open before docking keeps it.
-- Selecting a ship offers lock and fire controls. The active line names the ship the guns
+- Hover over Flight to see its commands. Selecting a ship offers lock and fire controls.
+  Stop fire stays visible while the guns are on. The active line names the ship the guns
   address. Clicking the line selects it again. Attack checks the latest snapshot for a
   completed, active lock on that selection before switching the guns on. A menu opened
   before a lock change checks again at the click. Stop fire applies to every gun
   regardless of selection. The server still finishes cycles in progress.
-- With brackets and Flight enabled a selected ship can carry an estimate of effective
+- Both mouse buttons pick the frontmost visible object at its rendered position and
+  size, including a small ship drawn over a station. With brackets and Flight enabled,
+  a selected ship can carry an estimate of effective
   volley damage. It uses the same range, angular velocity and target size as Selected
-  Item. A tracking limit on an orbit suggests Hold. The estimate describes current
-  conditions. The server resolves shots.
+  Item. Both ships' positions and velocities come from the same snapshot. The value
+  estimates the fraction of full volley damage at that instant. The server resolves shots.
+  Press T for the full Selected Item controls. They open on selection automatically
+  if the reading would be off screen or obscured. When tracking limits fire on the
+  ship being orbited, Selected Item offers a shortcut
+  to leave orbit and hold at the shortest optimal range of the fitted guns. The regular
+  Hold button still uses the pilot's range field.
 
 ## Docked
 
@@ -462,7 +481,7 @@ Fleet console, takes precedence over the new default.
 
 | Id | Name | Faces | What it looks like |
 |---|---|---|---|
-| `shipyard` | Shipyard (**the default**) | Oxanium, Exo 2 | cut corners, fading headers, mint controls, gold prices, marked rows and segmented gauges |
+| `shipyard` | EconSpace (**the default**) | IBM Plex Sans, IBM Plex Mono | square graphite panels, warm white labels, cool highlights, amber flight readings and segmented gauges |
 | `fleet` | Fleet console | Barlow Condensed, Barlow Semi Condensed | dense, steel blue, square, 1 px frames, an accent stripe on each title |
 | `glass` | Glass HUD | Oxanium, Exo 2 | cyan on dark glass, chamfered corners, a soft glow on titles and the selection; blur behind windows as a setting |
 | `industrial` | Industrial | Chakra Petch, IBM Plex Mono for figures | amber, 2 px frames, solid chosen tabs, dashed dividers, striped bars, a hard shadow |
@@ -484,9 +503,11 @@ values were cut short and labels ran together until the window was reopened. A l
 compares `Ui::FontGeneration()` when it begins and makes Clay forget its measures when the
 fonts have changed (`layout_tests.cpp` holds it).
 
-A theme file is read strictly: an unknown field or a missing one is a load error (a theme
-that fails keeps the one in use; at start, the default, and failing that the built-in
-values in `Theme.h`, which are the same as `shipyard.json`). Colours are `"#RRGGBB"` or
+The theme loader rejects unknown fields and missing required fields. An optional
+`colors.instrument` sets the system symbol, charge, speed ticks and target guidance.
+It defaults to `colors.accent` for older themes. A failed load preserves the active
+theme. At startup the fallback is the default theme, then the built-in values in
+`Theme.h` matching `shipyard.json`. Colours are `"#RRGGBB"` or
 `"#RRGGBBAA"`, and a window's `panel` is opaque in every shipped theme but glass, whose
 panel lets a few percent through -- translucent, the text of the window behind ran into the
 one in front. The `standing` colours are allegiance

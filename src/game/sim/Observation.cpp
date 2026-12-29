@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <limits>
 #include <vector>
 
 namespace
@@ -244,8 +245,7 @@ std::string Line(const Seen& s, const Proto::PlayerView& p,
         for (size_t i = 0; i < p.ownedShips.size() && i < p.shipDesigns.size(); i++)
             if (p.ownedShips[i] == p.shipIndex)
                 StatsOfDesign(p.shipDesigns[i], mine);
-        const float omega = Ships::AngularVelocity(e.pos.x - p.pos.x, e.pos.y - p.pos.y,
-                                                   e.vel.x - p.vel.x, e.vel.y - p.vel.y);
+        const float omega = Obs::AngularVelocityOf(p, e);
         extra += Fmt("  omega %.2f", omega);
         if (!mine.guns.empty())
         {
@@ -422,6 +422,12 @@ std::string MissionLine(const Obs::View& view, size_t index, const Proto::Missio
 
 namespace Obs
 {
+float AngularVelocityOf(const Proto::PlayerView& pilot, const Proto::EntitySnapshot& target)
+{
+    return Ships::AngularVelocity(target.pos.x - pilot.pos.x, target.pos.y - pilot.pos.y,
+                                  target.vel.x - pilot.vel.x, target.vel.y - pilot.vel.y);
+}
+
 VolleyEstimate EstimateVolley(const std::vector<Ships::Gun>& guns, float distance, float omega,
                               float signature)
 {
@@ -436,6 +442,15 @@ VolleyEstimate EstimateVolley(const std::vector<Ships::Gun>& guns, float distanc
     {
         const float still = Ships::Gunnery(guns, distance, 0.0f, signature).quality;
         aim.trackingLimited = aim.quality < 0.5f * still;
+        // A weighted mean is useful for drawing range rings, but can leave a
+        // short-range gun entirely out of reach when the pilot accepts Hold.
+        if (aim.trackingLimited)
+        {
+            aim.holdRange = std::numeric_limits<float>::max();
+            for (const Ships::Gun& gun : guns)
+                if (gun.damage > 0.0f)
+                    aim.holdRange = std::min(aim.holdRange, gun.spec.optimal);
+        }
     }
     return aim;
 }

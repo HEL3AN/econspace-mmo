@@ -1,30 +1,31 @@
 {
-    "name": "Shipyard",
+    "name": "EconSpace",
     "colors": {
-        "panel": "#15191E",
-        "border": "#3A4550",
-        "title": "#252D35",
-        "titleText": "#F8FAFC",
-        "accent": "#6CE3D0",
-        "text": "#DDE6EE",
-        "dim": "#A4B3BE",
+        "panel": "#141719",
+        "border": "#434547",
+        "title": "#24272A",
+        "titleText": "#F6F4EA",
+        "accent": "#C7D4D9",
+        "instrument": "#F4C35B",
+        "text": "#F6F4EA",
+        "dim": "#B3B8B8",
         "good": "#89D9A2",
-        "warn": "#FFAC75",
-        "bad": "#FF867F",
-        "money": "#F8C660",
-        "track": "#49586488",
-        "hover": "#6CE3D016",
-        "selected": "#6CE3D02C",
-        "onAccent": "#0A1A1A",
-        "backdrop": "#0B0F13",
-        "shade": "#090D12ED",
-        "sensor": "#090F12"
+        "warn": "#E1C28E",
+        "bad": "#FF8269",
+        "money": "#F4C35B",
+        "track": "#454849",
+        "hover": "#FFFFFF26",
+        "selected": "#292C2D",
+        "onAccent": "#141719",
+        "backdrop": "#08090A",
+        "shade": "#08090AED",
+        "sensor": "#08090A"
     },
     "standing": {
-        "own": "#72D9F5",
+        "own": "#ABCAD5",
         "friendly": "#8EB8FF",
         "neutral": "#CED5D9",
-        "hostile": "#FF806D",
+        "hostile": "#FF8269",
         "unowned": "#9AA7B1"
     },
     "metrics": {
@@ -53,22 +54,22 @@
         "small": 11,
         "label": 12,
         "body": 13,
-        "title": 13,
+        "title": 14,
         "heading": 21
     },
     "fonts": {
-        "regular": { "file": "fonts/Exo2-Regular.ttf", "case": "as-written", "tracking": 0 },
-        "strong": { "file": "fonts/Exo2-SemiBold.ttf", "case": "as-written", "tracking": 0 },
-        "heading": { "file": "fonts/Oxanium-SemiBold.ttf", "case": "upper", "tracking": 0.02 },
-        "numbers": { "file": "fonts/Exo2Tnum-Regular.ttf", "case": "as-written", "tracking": 0 }
+        "regular": { "file": "fonts/IBMPlexSans-Regular.ttf", "case": "as-written", "tracking": 0 },
+        "strong": { "file": "fonts/IBMPlexSans-SemiBold.ttf", "case": "as-written", "tracking": 0 },
+        "heading": { "file": "fonts/IBMPlexSans-SemiBold.ttf", "case": "upper", "tracking": 0.1 },
+        "numbers": { "file": "fonts/IBMPlexMono-Medium.ttf", "case": "as-written", "tracking": 0 }
     },
     "text": {
         "lineHeight": 1.35,
         "gamma": 1.2
     },
     "style": {
-        "corner": "chamfer",
-        "titleBar": "fade",
+        "corner": "square",
+        "titleBar": "solid",
         "tabStyle": "underline",
         "divider": "solid",
         "barStyle": "striped",

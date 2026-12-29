@@ -39,6 +39,7 @@ enum class Icon : uint8_t
     Stop,
     Release,
     Weapon,
+    Tractor,
     Repair,
     Stabiliser,
     Module,

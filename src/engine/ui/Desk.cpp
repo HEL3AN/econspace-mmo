@@ -152,7 +152,7 @@ void Desk::HandleMouse()
                 const Rectangle tr = Window::TabRect(b, i, (int)tabs.size());
                 if (!CheckCollisionPointRec(m, tr))
                     continue;
-                layout_.Raise(tabs[i]);
+                layout_.SelectTab(tabs[i]);
                 if (!pinned)
                 {
                     tabPress_ = tabs[i];
@@ -188,7 +188,7 @@ void Desk::Toggle(const std::string& id)
     // it forward rather than closing what they were looking for.
     if (layout_.IsOpen(h) && !layout_.Shown(h) && !layout_.Covered(h))
     {
-        layout_.Raise(h);
+        layout_.SelectTab(h);
         return;
     }
     SetOpen(id, !layout_.IsOpen(h));
@@ -289,6 +289,21 @@ void Desk::SetOpen(const std::string& id, bool open)
     layout_.SetOpen(h, true);
 }
 
+void Desk::Reveal(const std::string& id)
+{
+    const int h = layout_.Find(id);
+    if (h == DeskLayout::NONE)
+        return;
+    if (!layout_.IsOpen(h))
+        SetOpen(id, true);
+    else if (!layout_.Shown(h))
+        layout_.SelectTab(h);
+    else
+        layout_.Raise(h);
+    if (layout_.Collapsed(h))
+        layout_.SetCollapsed(h, false);
+}
+
 void Desk::Raise(const std::string& id)
 {
     const int h = layout_.Find(id);
@@ -315,7 +330,8 @@ std::vector<Desk::MenuSlot> Desk::MenuSlots() const
     for (int h = 0; h < layout_.Count(); h++)
         if (!layout_.Spec(h).menuLabel.empty() && layout_.Available(h))
             slots.push_back({ layout_.Spec(h).id, layout_.Spec(h).menuLabel,
-                              layout_.Spec(h).menuTip, layout_.IsOpen(h), layout_.Spec(h).menu });
+                              layout_.Spec(h).menuTip, layout_.IsOpen(h), layout_.Shown(h),
+                              layout_.Spec(h).menu });
     std::stable_sort(slots.begin(), slots.end(), [](const MenuSlot& a, const MenuSlot& b)
                      { return a.style.group < b.style.group; });
     return slots;

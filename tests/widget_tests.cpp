@@ -208,6 +208,66 @@ TEST_CASE("Table: a row takes a left and a right click, and the columns line up"
     CHECK(head.x + head.width <= AREA.width - t.l.ScrollGutter() + 0.5f);
 }
 
+TEST_CASE("Table: large contact icons scroll and take clicks in whole rows")
+{
+    Layout l;
+    Monospaced(l);
+    Ui::TableSpec s;
+    s.id = "contacts";
+    s.columns = { { "Object", Size::Grow(), Ui::Align::Start, false, true, 19.0f },
+                  { "Range", Size::Fit(), Ui::Align::End } };
+    s.rows = 20;
+    s.rowHeight = 33.0f;
+    s.cell = [](int r, int c)
+    {
+        if (c == 1)
+            return Ui::Cell{ "1.25M", WHITE };
+        Ui::Cell cell{ "Contact " + std::to_string(r), WHITE };
+        cell.chip = WHITE;
+        cell.chipIcon = r == 0 ? Ui::Icon::Ship : Ui::Icon::Station;
+        return cell;
+    };
+    s.rowFill = [](int r) { return r == 0 ? GRAY : BLANK; };
+    s.rowMark = [](int) { return RED; };
+    auto frame = [&](Layout::Pointer pointer = {})
+    {
+        l.Begin({ 0, 0, 282, 145 }, 1.15f, pointer);
+        const auto ev = l.Table(s);
+        l.End();
+        CHECK_MESSAGE(l.LastError().empty(), l.LastError());
+        return ev;
+    };
+    frame();
+    frame();
+    const Rectangle first = l.BoxOf("contacts~r", 0);
+    const Rectangle body = l.BoxOf("contacts~b");
+    CHECK(first.height == 38);
+    CHECK(body.height == 3 * first.height);
+    bool icon = false, stripe = false;
+    for (const Ui::DrawCommand& cmd : l.End())
+    {
+        if (cmd.icon == Ui::Icon::Ship)
+        {
+            icon = true;
+            CHECK(cmd.box.height == 22);
+            CHECK(cmd.box.y >= first.y);
+            CHECK(cmd.box.y + cmd.box.height <= first.y + first.height);
+        }
+        if (cmd.kind == Ui::DrawCommand::Kind::Rect && cmd.color.r == RED.r &&
+            cmd.color.g == RED.g && cmd.color.b == RED.b)
+            stripe = true;
+    }
+    CHECK(icon);
+    CHECK(stripe);
+    CHECK(frame(At(Centre(first), true)).clicked == 0);
+    Layout::Pointer wheel = At(Centre(body));
+    wheel.wheel = -2.0f;
+    frame(wheel);
+    frame(At(Centre(body)));
+    CHECK(l.BoxOf("contacts~r", 0).y < first.y);
+    CHECK(frame(At(Centre(first), true)).clicked > 0);
+}
+
 TEST_CASE("Table: more rows than fit scroll with the wheel, and the indicator drags")
 {
     TableHarness t(40);  // 40 rows of 20 units in a 200-unit window

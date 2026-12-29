@@ -154,12 +154,13 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
             if (i > 0)
                 DrawLineEx({ tr.x, tr.y + 3.0f }, { tr.x, tr.y + tr.height - 3.0f }, 1.0f,
                            t.colors.border);
-            const float       inner = pad * 0.5f;
-            const std::string label = Ui::Ellipsize(chrome.tabs[i], tr.width - 2.0f * inner, width);
-            Ui::DrawGlowString(
-                Ui::Face::Heading, label,
-                { tr.x + inner, Ui::CentredTop(Ui::Face::Heading, px, tr.y, tr.height) }, px, ink,
-                front ? glow : Color{ 0, 0, 0, 0 });
+            const float inner = pad * 0.5f;
+            const float space = tr.width - 2.0f * inner;
+            if (space >= width(".."))
+                Ui::DrawGlowString(
+                    Ui::Face::Heading, Ui::Ellipsize(chrome.tabs[i], space, width),
+                    { tr.x + inner, Ui::CentredTop(Ui::Face::Heading, px, tr.y, tr.height) }, px,
+                    ink, front ? glow : Color{ 0, 0, 0, 0 });
             if (front &&
                 (t.style.tabs == Ui::TabStyle::Underline || t.style.tabs == Ui::TabStyle::Boxed))
                 DrawLineEx({ tr.x, tr.y + 1.0f }, { tr.x + tr.width, tr.y + 1.0f }, 2.0f,
@@ -170,16 +171,18 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
     {
         const std::string& title = chrome.tabs.size() == 1 ? chrome.tabs[0] : title_;
         float              x = bounds.x + pad;
-        if (chrome.icon)
+        const float        right = PinButton(bounds).x;
+        if (chrome.icon && x + px <= right)
         {
             Ui::DrawIcon(*chrome.icon, { x, bar.y + (bar.height - px) * 0.5f, px, px },
                          t.colors.accent);
             x += px + Ui::Px(t.metrics.gap);
         }
-        const float space = std::max(0.0f, PinButton(bounds).x - x);
-        Ui::DrawGlowString(Ui::Face::Heading, Ui::Ellipsize(title, space, width),
-                           { x, Ui::CentredTop(Ui::Face::Heading, px, bar.y, bar.height) }, px,
-                           t.colors.titleText, glow);
+        const float space = right - x;
+        if (space >= width(".."))
+            Ui::DrawGlowString(Ui::Face::Heading, Ui::Ellipsize(title, space, width),
+                               { x, Ui::CentredTop(Ui::Face::Heading, px, bar.y, bar.height) }, px,
+                               t.colors.titleText, glow);
     }
     Ui::OutlineShape(bounds, corner, wr, line, t.colors.border);
     if (glass && cut > 0.0f)
@@ -218,15 +221,15 @@ void Window::Draw(Rectangle bounds, const Chrome& chrome, Ui::Focus* focus,
     const Ui::Theme& t = Ui::CurrentTheme();
     const Rectangle  bar = TitleBar(bounds);
     const bool       controls = chrome.ShowControls();
-    if (chrome.instrument)
+    if (chrome.instrument && controls)
     {
-        // The entire strip still drags, even when only the grip is showing.
+        // The strip still takes a drag while the grip is hidden.
         const float w = std::min(Ui::Px(36.0f), bar.width * 0.25f);
         const float h = std::max(1.0f, Ui::Px(t.metrics.border));
         DrawRectangleRec({ bar.x + (bar.width - w) * 0.5f, bar.y + (bar.height - h) * 0.5f, w, h },
-                         Ui::Faded(t.colors.dim, controls ? 1.0f : 0.6f));
+                         t.colors.dim);
     }
-    else
+    else if (!chrome.instrument)
         DrawPanel(bounds, chrome);
     if (chrome.dropTarget)  // let go here and it becomes a tab of this
         DrawRectangleLinesEx(bar, Ui::Px(2.0f), t.colors.accent);

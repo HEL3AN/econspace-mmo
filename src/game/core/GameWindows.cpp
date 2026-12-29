@@ -474,8 +474,7 @@ void Game::DrawRadarContent(const Ui::Frame& f)
             if (!radarDragMoved_)  // it was a click -- select the object under the cursor
             {
                 selected_ = FindEntityById(hitAt(m));
-                if (selected_ != nullptr)
-                    desk_.SetOpen(WIN_TARGET, true);
+                ShowSelection();
             }
         }
     }

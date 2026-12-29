@@ -67,8 +67,10 @@ public:
     bool IsOpen(const std::string& id) const;
     void SetOpen(const std::string& id, bool open);  // opening one raises it
     void Raise(const std::string& id);               // to the front of its layer, as it is
+    void Reveal(const std::string& id);              // open, bring forward and expand
     // Opens or closes it -- except a tab hidden behind another, which is brought to the front.
     void Toggle(const std::string& id);
+    void ToggleSize(int h) { layout_.ToggleSize(h); }
     bool Owns(const std::string& id) const;  // owns the mouse this frame
     // Where the player is, for the windows that belong somewhere (WindowSpec::context): the
     // station's windows are there while docked, space's while flying. Before BeginFrame.
@@ -92,6 +94,7 @@ public:
         std::string label;
         std::string tip;
         bool        open;
+        bool        shown;  // an open tab can be behind another tab or under a screen
         MenuStyle   style;
     };
     std::vector<MenuSlot> MenuSlots() const;

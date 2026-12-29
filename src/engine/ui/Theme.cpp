@@ -188,12 +188,17 @@ bool ParseTheme(const nlohmann::json& j, Theme& into, std::string& error)
     t.name = j["name"].get<std::string>();
 
     Theme::Colors& c = t.colors;
-    if (!ReadColors(j["colors"], "colors",
+    // Older themes use their accent for both controls and flight instruments.
+    auto colors = j["colors"];
+    if (colors.is_object() && !colors.contains("instrument") && colors.contains("accent"))
+        colors["instrument"] = colors.at("accent");
+    if (!ReadColors(colors, "colors",
                     { { "panel", &c.panel },
                       { "border", &c.border },
                       { "title", &c.title },
                       { "titleText", &c.titleText },
                       { "accent", &c.accent },
+                      { "instrument", &c.instrument },
                       { "text", &c.text },
                       { "dim", &c.dim },
                       { "good", &c.good },
