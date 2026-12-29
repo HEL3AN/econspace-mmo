@@ -40,6 +40,20 @@ float ShownSize(EntityKind kind, float size, float zoom)
     return std::min(std::max(size, MIN_SHIP_PIXELS / zoom), size * MAX_SHIP_BOOST);
 }
 
+int Pick(const std::vector<Item>& items, Vector2 point, float zoom)
+{
+    const Item* hit = nullptr;
+    for (const Item& item : items)
+    {
+        // Present sorts stably by layer, so a later tie is in front.
+        if (item.id == 0 || item.size <= 0.0f || (hit && item.layer < hit->layer))
+            continue;
+        if (CheckCollisionPointCircle(point, item.pos, ShownSize(item.kind, item.size, zoom)))
+            hit = &item;
+    }
+    return hit ? hit->id : 0;
+}
+
 // How far a guide's chord may fall inside the true circle, in pixels.
 static constexpr float GUIDE_SAG_PIXELS = 0.3f;
 

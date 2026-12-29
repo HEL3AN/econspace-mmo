@@ -116,6 +116,12 @@ TEST_CASE("a tight orbit shows a glancing hit and explains the loss of tracking 
     Obs::View v;
     v.snapshot = &s;
     CHECK(Has(Obs::Describe(v, Obs::Detail::Brief), "hit <1% (tracking)"));
+    CHECK(Obs::AngularVelocityOf(s.player, pirate) == doctest::Approx(0.8f));
+    // Ships matching velocities cross neither pilot's aim, even at the same close range.
+    s.entities.front().vel = s.player.vel;
+    CHECK(Obs::AngularVelocityOf(s.player, s.entities.front()) == 0.0f);
+    CHECK(Has(Obs::Describe(v, Obs::Detail::Brief), "hit 100%"));
+    s.entities.front().vel = {};
     s.player.vel = { 0.0f, 0.0f };
     CHECK(Has(Obs::Describe(v, Obs::Detail::Brief), "hit 100%"));
 
@@ -124,6 +130,30 @@ TEST_CASE("a tight orbit shows a glancing hit and explains the loss of tracking 
     const auto  far = Obs::EstimateVolley(guns, 100000.0f, 0.8f, pirate.size);
     CHECK(far.percent == "0%");
     CHECK_FALSE(far.trackingLimited);
+    CHECK(far.holdRange == 0.0f);
+}
+
+TEST_CASE("the suggested hold range keeps a mixed fit inside every gun's optimal")
+{
+    Ships::Gun shortGun{};
+    shortGun.damage = 16.0f;
+    shortGun.spec.optimal = 200.0f;
+    shortGun.spec.falloff = 100.0f;
+    shortGun.spec.tracking = 0.25f;
+    shortGun.spec.signatureRes = 12.0f;
+    auto longGun = shortGun;
+    longGun.spec.optimal = 1000.0f;
+    auto inactive = shortGun;
+    inactive.damage = 0.0f;
+    inactive.spec.optimal = 30.0f;
+    const std::vector<Ships::Gun> fit{ inactive, longGun, shortGun };
+    const auto                    aim = Obs::EstimateVolley(fit, 49.0f, 0.79f, 10.0f);
+    REQUIRE(aim.trackingLimited);
+    CHECK(aim.holdRange == 200.0f);
+    const auto held = Obs::EstimateVolley(fit, aim.holdRange, 0.0f, 10.0f);
+    CHECK(held.quality == doctest::Approx(1.0f));
+    CHECK(held.holdRange == 0.0f);
+    CHECK_FALSE(Obs::EstimateVolley({}, 49.0f, 0.79f, 10.0f).trackingLimited);
 }
 
 TEST_CASE("a bounty makes that faction's ships read as hostile")

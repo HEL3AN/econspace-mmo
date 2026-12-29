@@ -297,7 +297,8 @@ void DeskLayout::SetContext(const std::string& name, bool active)
         contexts_.push_back(name);
     else
         contexts_.erase(std::find(contexts_.begin(), contexts_.end(), name));
-    for (int h = 0; h < (int)entries_.size(); h++)
+    // Reopen back to front so a stack keeps its active tab across docking and login.
+    for (int h : Order())
     {
         Entry& e = entries_[h];
         if (e.spec.context != name)
@@ -341,6 +342,16 @@ void DeskLayout::Raise(int h)
         if (g != h)
             entries_[g].z = ++nextZ_;
     entries_[h].z = ++nextZ_;
+}
+
+void DeskLayout::SelectTab(int h)
+{
+    // Restoring a context or loading a layout raises windows too. Only the player's
+    // choice of a different tab calls for a write of its own.
+    if (!IsOpen(h) || ActiveTab(h) == h)
+        return;
+    Raise(h);
+    Touched(entries_[h]);
 }
 
 std::vector<int> DeskLayout::Order() const
@@ -418,6 +429,8 @@ void DeskLayout::Place(Entry& e) const
     r.x = std::clamp(r.x, 0.0f, std::max(0.0f, screenW_ - r.width));
     r.y = std::clamp(r.y, 0.0f, std::max(0.0f, screenH_ - r.height));
     e.rect = Reachable(r);
+    if (FitsPreset(e))
+        e.seek = true;  // refit a temporary placement after a scale or screen change
 }
 
 void DeskLayout::Unplace(Entry& e) const
@@ -460,6 +473,39 @@ void DeskLayout::Resize(int h, float width, float height)
     r.width = std::clamp(width, min.x, std::max(screenW_, min.x));
     r.height = std::clamp(height, min.y, std::max(screenH_, min.y));
     SetRect(h, r);
+}
+
+bool DeskLayout::Instrument(int h) const
+{
+    const Entry& e = entries_[h];
+    if (e.stack != 0 || e.collapsed)
+        return false;
+    return e.spec.instrument ||
+           (e.spec.expandedSize.x > 0.0f && e.group == 0 && e.size.x <= e.spec.place.width + 0.5f &&
+            e.size.y <= e.spec.place.height + 0.5f);
+}
+
+bool DeskLayout::CanToggleSize(int h) const
+{
+    const Entry& e = entries_[h];
+    return e.spec.expandedSize.x > 0.0f && e.spec.resizable && !e.pinned && !e.collapsed &&
+           e.stack == 0 && e.group == 0;
+}
+
+void DeskLayout::ToggleSize(int h)
+{
+    if (!CanToggleSize(h))
+        return;
+    Entry& e = entries_[h];
+    if (Instrument(h))
+        e.size = e.lastFull.x > 0.0f ? e.lastFull : e.spec.expandedSize;
+    else
+    {
+        e.lastFull = e.size;
+        e.size = { e.spec.place.width, e.spec.place.height };
+    }
+    Place(e);
+    Touched(e);
 }
 
 Anchor DeskLayout::AnchorFor(Rectangle r) const
@@ -524,6 +570,7 @@ void DeskLayout::Reset()
         e.anchor = e.spec.anchor;
         e.offset = { e.spec.place.x, e.spec.place.y };
         e.size = { e.spec.place.width, e.spec.place.height };
+        e.lastFull = {};
         e.stack = e.group = 0;
         e.pinned = e.collapsed = false;
         Place(e);
@@ -537,11 +584,89 @@ void DeskLayout::Reset()
 bool DeskLayout::AtDefault(const Entry& e) const
 {
     constexpr float NEAR = 0.5f;  // units
+    const auto      size = [&](float w, float h)
+    { return std::fabs(e.size.x - w) < NEAR && std::fabs(e.size.y - h) < NEAR; };
     return e.anchor == e.spec.anchor && std::fabs(e.offset.x - e.spec.place.x) < NEAR &&
            std::fabs(e.offset.y - e.spec.place.y) < NEAR &&
-           std::fabs(e.size.x - e.spec.place.width) < NEAR &&
-           std::fabs(e.size.y - e.spec.place.height) < NEAR && e.stack == 0 && e.group == 0 &&
-           !e.pinned;
+           (size(e.spec.place.width, e.spec.place.height) ||
+            (e.spec.expandedSize.x > 0.0f && size(e.spec.expandedSize.x, e.spec.expandedSize.y))) &&
+           e.stack == 0 && e.group == 0 && !e.pinned;
+}
+
+bool DeskLayout::FitsBottom(const Entry& e) const
+{
+    return e.spec.fitBottom && e.anchor == Anchor::Bottom && Placed(e) && AtDefault(e);
+}
+
+bool DeskLayout::FitsPreset(const Entry& e) const
+{
+    return e.spec.expandedSize.x > 0.0f && AtDefault(e);
+}
+
+// Fit along the bottom edge only. The saved anchor and size stay intact so that closing
+// a neighbouring window or widening the screen gives the instrument its space back.
+bool DeskLayout::FitBottom(int h, int trial, Rectangle proposed)
+{
+    Entry& e = entries_[h];
+    if (trial == NONE)
+        Place(e);
+    Rectangle&             r = e.rect;
+    const float            gap = gapUnits_ * unit_;
+    const float            spare = std::max(0.0f, r.height - e.spec.minSize.y * unit_);
+    float                  trim = 0.0f;
+    float                  inset = 0.0f;
+    std::vector<Rectangle> blocked;
+    for (int i = 0; i < (int)entries_.size(); ++i)
+    {
+        const Entry&    other = entries_[i];
+        const Rectangle b = i == trial ? proposed : other.rect;
+        if (i == h || b.y >= r.y + r.height || b.y + b.height <= r.y || !Shown(i))
+            continue;
+        if (other.spec.snapTarget && b.x <= 0.0f)
+            inset = std::max(inset, b.x + b.width + gap);
+        else if (other.spec.layer == e.spec.layer && Placed(other))
+        {
+            // A panel above can clip just the drag strip. Fit the instrument
+            // below it, down to its minimum height, without changing its anchor.
+            const float overlap = b.y + b.height - r.y;
+            if (overlap <= spare)
+                trim = std::max(trim, std::min(spare, overlap + gap));
+            else
+                blocked.push_back(b);
+        }
+    }
+    std::sort(blocked.begin(), blocked.end(), [](Rectangle a, Rectangle b) { return a.x < b.x; });
+    blocked.push_back({ screenW_ + gap, 0, 0, 0 });  // the gap after the last window
+
+    // Prefer full width, then the gap nearest the requested centre.
+    const float want = r.x + r.width * 0.5f;
+    float       left = inset, centre = want, best = 0.0f;
+    for (const Rectangle& b : blocked)
+    {
+        const float right = std::min(b.x - gap, screenW_);
+        const float width = std::min(r.width, right - left);
+        if (width > 0.0f)
+        {
+            const float x = std::max(left + width * 0.5f, std::min(want, right - width * 0.5f));
+            if (width > best || (width == best && std::fabs(x - want) < std::fabs(centre - want)))
+            {
+                best = width;
+                centre = x;
+            }
+        }
+        left = std::max(left, b.x + b.width + gap);
+    }
+    const float minimum = e.spec.minSize.x * unit_;
+    if (trial == NONE)
+    {
+        // Even the widest gap can be too narrow. Overlap a panel before hiding under the menu.
+        inset = std::min(inset, screenW_);
+        r.width = std::min(screenW_ - inset, std::max(best, minimum));
+        r.x = std::max(inset, std::min(centre - r.width * 0.5f, screenW_ - r.width));
+        r.y += trim;
+        r.height -= trim;
+    }
+    return best >= minimum;
 }
 
 void DeskLayout::Arrange()
@@ -565,13 +690,13 @@ void DeskLayout::Arrange()
         if (!e.seek || !e.open || !Shown(h))
             continue;
         e.seek = false;
-        if (!Placed(e) || e.collapsed || !AtDefault(e))
+        if (!Placed(e) || e.collapsed || !AtDefault(e) || FitsBottom(e))
             continue;
         std::vector<Rectangle> others;
         for (int o = 0; o < (int)entries_.size(); o++)
         {
             const Entry& x = entries_[o];
-            if (o == h || !x.open)
+            if (o == h || !x.open || FitsBottom(x))
                 continue;
             // The windows of its own layer that are shown, and an edge such as the menu bar.
             if ((x.spec.layer == e.spec.layer && Placed(x) && Shown(o)) || x.spec.snapTarget)
@@ -590,14 +715,52 @@ void DeskLayout::Arrange()
                 want.width = std::max(std::min(want.width, screenW_ - want.x - gap),
                                       e.spec.minSize.x * unit_);
         }
-        const Rectangle spot = LeastCovering(want, others, screenW_, screenH_, gap);
+        Rectangle spot = LeastCovering(want, others, screenW_, screenH_, gap);
+        // A window displaced by another (cargo beside the overview) can leave no room
+        // for even the narrow instrument. Try again from that column, keeping it clear.
+        if (spot.x != want.x || spot.y != want.y)
+            for (int o : order)
+            {
+                const Entry& x = entries_[o];
+                if (!FitsBottom(x) || x.spec.layer != e.spec.layer || x.collapsed || !Shown(o) ||
+                    !Overlapping(spot, x.rect) || FitBottom(o, h, spot))
+                    continue;
+                others.push_back(x.rect);
+                Rectangle alternative{};
+                if (FreeSpot(spot, others, screenW_, screenH_, gap, alternative))
+                    spot = alternative;
+                else if (e.spec.resizable)
+                {
+                    // The default sizes can exceed a short screen even though
+                    // both windows fit at their supported minimum heights.
+                    Rectangle compact = spot;
+                    compact.height = e.spec.minSize.y * unit_;
+                    Rectangle&  strip = others.back();
+                    const float spare = std::max(0.0f, strip.height - x.spec.minSize.y * unit_);
+                    strip.y += spare;
+                    strip.height -= spare;
+                    if (compact.height > 0 && compact.height < spot.height &&
+                        FreeSpot(compact, others, screenW_, screenH_, gap, alternative))
+                        spot = alternative;
+                }
+            }
         if (spot.x == e.rect.x && spot.y == e.rect.y && spot.width == e.rect.width &&
             spot.height == e.rect.height)
             continue;
         e.rect = spot;
+        // A preset may have had to open beside a neighbour. Folding it back up
+        // should put it at its original anchor, unless the player dragged it.
+        if (e.spec.expandedSize.x > 0.0f)
+            continue;
         Unplace(e);
         Touched(e);
     }
+
+    // Other windows get their places first. Keep snap targets still during a drag or resize.
+    if (!Moving() && (!captured_ || owner_ == NONE))
+        for (int h : order)
+            if (FitsBottom(entries_[h]) && Shown(h))
+                FitBottom(h);
 }
 
 bool DeskLayout::Covered(int h) const
@@ -664,6 +827,8 @@ void DeskLayout::SetPinned(int h, bool pinned)
 {
     for (int m : FrameOf(h))
     {
+        if (pinned && (FitsBottom(entries_[m]) || FitsPreset(entries_[m])))
+            Unplace(entries_[m]);  // pin it where the player sees it
         entries_[m].pinned = pinned && Placed(entries_[m]);
         Touched(entries_[m]);
     }
@@ -676,6 +841,8 @@ void DeskLayout::SetCollapsed(int h, bool collapsed)
         Entry& e = entries_[m];
         if (!Placed(e) || e.collapsed == collapsed)
             continue;
+        if (collapsed && FitsPreset(e))
+            Unplace(e);
         e.collapsed = collapsed;
         Place(e);
         Touched(e);
@@ -777,6 +944,8 @@ bool DeskLayout::Stack(int h, int onto)
     const std::vector<int> moving = FrameOf(h);
     if (Contains(moving, onto))
         return false;
+    if (FitsBottom(target) || FitsPreset(target))
+        Unplace(entries_[onto]);  // the new stack takes the fitted window's place
     if (target.stack == 0)
     {
         entries_[onto].stack = ++nextStack_;
@@ -1009,6 +1178,7 @@ void DeskLayout::Load(const nlohmann::json& windows)
         if (it == windows.end() || !it->is_object())
             continue;
         const nlohmann::json& w = *it;
+        e.lastFull = {};
         if (e.spec.reopen)
             flag(w, "open", e.open);
         if (!Available(h))

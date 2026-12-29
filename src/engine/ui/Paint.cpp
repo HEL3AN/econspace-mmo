@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 namespace Ui
 {
@@ -93,6 +94,296 @@ Color Faded(Color c, float alpha)
 {
     c.a = (unsigned char)std::clamp((float)c.a * alpha, 0.0f, 255.0f);
     return c;
+}
+
+void DrawIcon(Icon icon, Rectangle bounds, Color color)
+{
+    const float side = std::min(bounds.width, bounds.height);
+    if (side < 2.0f || color.a == 0)
+        return;
+
+    // Draw on a 16 by 16 grid. Snap the edges of straight strokes to whole pixels,
+    // including the half-pixel offset when the stroke is an odd number of pixels wide.
+    const float unit = side / 16.0f;
+    const float pen = std::max(1.0f, std::round(1.25f * unit));
+    const float half = pen * 0.5f;
+    const auto  point = [&](Vector2 p)
+    {
+        const float x = bounds.x + bounds.width * 0.5f + (p.x - 8.0f) * unit;
+        const float y = bounds.y + bounds.height * 0.5f + (p.y - 8.0f) * unit;
+        return Vector2{ std::round(x - half) + half, std::round(y - half) + half };
+    };
+    const auto path = [&](std::initializer_list<Vector2> points)
+    {
+        auto    it = points.begin();
+        Vector2 a = point(*it++);
+        for (; it != points.end(); ++it)
+        {
+            const Vector2 b = point(*it);
+            // Square caps close the corners even on a one-pixel stroke.
+            const float dx = b.x - a.x, dy = b.y - a.y;
+            const float d = std::sqrt(dx * dx + dy * dy);
+            if (d > 0.0f)
+            {
+                const Vector2 cap{ half * dx / d, half * dy / d };
+                DrawLineEx({ a.x - cap.x, a.y - cap.y }, { b.x + cap.x, b.y + cap.y }, pen, color);
+            }
+            a = b;
+        }
+    };
+    const auto arc = [&](Vector2 centre, float r, float start = 0.0f, float end = 360.0f)
+    { DrawRing(point(centre), r * unit - half, r * unit + half, start, end, 24, color); };
+    const auto dot = [&](Vector2 p) { DrawCircleV(point(p), 1.5f * unit, color); };
+
+    switch (icon)
+    {
+        case Icon::Ship:
+            path({ { 8, 1 }, { 14, 13 }, { 8, 10 }, { 2, 13 }, { 8, 1 } });
+            path({ { 8, 13 }, { 8, 15 } });
+            break;
+        case Icon::Flight:  // artificial horizon
+            arc({ 8, 8 }, 6, 205, 335);
+            arc({ 8, 8 }, 6, 25, 155);
+            path({ { 1, 8 }, { 5, 8 }, { 8, 11 }, { 11, 8 }, { 15, 8 } });
+            break;
+        case Icon::Target:
+            arc({ 8, 8 }, 5);
+            path({ { 1, 8 }, { 5, 8 } });
+            path({ { 11, 8 }, { 15, 8 } });
+            path({ { 8, 1 }, { 8, 5 } });
+            path({ { 8, 11 }, { 8, 15 } });
+            break;
+        case Icon::Overview:
+            for (float y : { 3.0f, 8.0f, 13.0f })
+            {
+                dot({ 3, y });
+                path({ { 7, y }, { 14, y } });
+            }
+            break;
+        case Icon::Radar:
+            arc({ 8, 8 }, 6);
+            path({ { 8, 8 }, { 12, 4 } });
+            dot({ 5, 7 });
+            dot({ 10, 10 });
+            break;
+        case Icon::Scanner:  // dish, feed and tripod
+            arc({ 8, 6 }, 5.5f, 45, 225);
+            path({ { 4, 2 }, { 12, 10 } });
+            path({ { 7, 7 }, { 12, 2 } });
+            dot({ 12, 2 });
+            path({ { 5, 11 }, { 2, 15 }, { 9, 15 }, { 7, 11 } });
+            break;
+        case Icon::Map:
+            path({ { 2, 4 },
+                   { 6, 2 },
+                   { 10, 4 },
+                   { 14, 2 },
+                   { 14, 12 },
+                   { 10, 14 },
+                   { 6, 12 },
+                   { 2, 14 },
+                   { 2, 4 } });
+            path({ { 6, 2 }, { 6, 12 } });
+            path({ { 10, 4 }, { 10, 14 } });
+            break;
+        case Icon::Sensor:
+            path({ { 1, 8 }, { 5, 4 }, { 11, 4 }, { 15, 8 }, { 11, 12 }, { 5, 12 }, { 1, 8 } });
+            dot({ 8, 8 });
+            break;
+        case Icon::Missions:
+            path({ { 3, 14 }, { 3, 2 }, { 14, 2 }, { 11, 6 }, { 14, 9 }, { 3, 9 } });
+            break;
+        case Icon::Chat:
+            path({ { 2, 3 },
+                   { 14, 3 },
+                   { 14, 11 },
+                   { 8, 11 },
+                   { 4, 14 },
+                   { 4, 11 },
+                   { 2, 11 },
+                   { 2, 3 } });
+            path({ { 6, 7 }, { 10, 7 } });
+            break;
+        case Icon::Corp:
+            path({ { 3, 13 }, { 3, 8 }, { 13, 8 }, { 13, 13 } });
+            path({ { 8, 3 }, { 8, 8 } });
+            dot({ 8, 3 });
+            dot({ 3, 13 });
+            dot({ 13, 13 });
+            break;
+        case Icon::Contracts:
+            path({ { 3, 2 }, { 10, 2 }, { 13, 5 }, { 13, 14 }, { 3, 14 }, { 3, 2 } });
+            path({ { 6, 8 }, { 8, 10 }, { 10, 7 } });
+            break;
+        case Icon::Cargo:
+            path({ { 2, 5 },
+                   { 8, 2 },
+                   { 14, 5 },
+                   { 14, 11 },
+                   { 8, 14 },
+                   { 2, 11 },
+                   { 2, 5 },
+                   { 8, 8 },
+                   { 14, 5 } });
+            path({ { 8, 8 }, { 8, 14 } });
+            break;
+        case Icon::Settings:
+            path({ { 2, 5 }, { 14, 5 } });
+            path({ { 2, 11 }, { 14, 11 } });
+            dot({ 5, 5 });
+            dot({ 11, 11 });
+            break;
+        case Icon::Station:  // the trade hub's hexagon, three berths and outer ring
+        {
+            const Vector2 centre = point({ 8, 8 });
+            const float   scale = side / 50.0f;
+            DrawRing(centre, 15 * scale, 20 * scale, 0, 360, 48, color);
+            DrawPoly(centre, 6, 6 * scale, 0, color);
+            for (Vector2 dir :
+                 { Vector2{ 0, -1 }, Vector2{ 0.8660254f, 0.5f }, Vector2{ -0.8660254f, 0.5f } })
+            {
+                const auto at = [&](float r)
+                { return Vector2{ centre.x + dir.x * r * scale, centre.y + dir.y * r * scale }; };
+                DrawLineEx(at(8), at(15), 4 * scale, color);
+            }
+            break;
+        }
+        case Icon::Market:
+            path({ { 2, 3 }, { 2, 14 }, { 14, 14 } });
+            path({ { 5, 10 }, { 8, 7 }, { 10, 9 }, { 14, 4 } });
+            path({ { 10, 4 }, { 14, 4 }, { 14, 8 } });
+            break;
+        case Icon::Hangar:
+            path({ { 2, 13 },
+                   { 2, 6 },
+                   { 8, 2 },
+                   { 14, 6 },
+                   { 14, 13 },
+                   { 11, 13 },
+                   { 11, 8 },
+                   { 5, 8 },
+                   { 5, 13 },
+                   { 2, 13 } });
+            break;
+        case Icon::Trade:
+            path({ { 2, 5 }, { 14, 5 }, { 11, 2 } });
+            path({ { 14, 11 }, { 2, 11 }, { 5, 14 } });
+            break;
+
+        case Icon::Shield:
+            path({ { 8, 1 }, { 14, 4 }, { 13, 10 }, { 8, 15 }, { 3, 10 }, { 2, 4 }, { 8, 1 } });
+            break;
+        case Icon::Armor:  // overlapping plates
+            path({ { 2, 3 }, { 14, 3 }, { 14, 7 }, { 8, 10 }, { 2, 7 }, { 2, 3 } });
+            path({ { 2, 11 }, { 8, 14 }, { 14, 11 } });
+            break;
+        case Icon::Hull:
+            path({ { 2, 6 }, { 8, 3 }, { 14, 6 }, { 11, 13 }, { 5, 13 }, { 2, 6 } });
+            path({ { 2, 6 }, { 14, 6 } });
+            path({ { 8, 6 }, { 8, 13 } });
+            break;
+        case Icon::Capacitor:
+            path({ { 10, 1 }, { 3, 9 }, { 7, 9 }, { 6, 15 }, { 13, 7 }, { 9, 7 }, { 10, 1 } });
+            break;
+        case Icon::Speed:
+            arc({ 8, 9 }, 6, 150, 390);
+            path({ { 8, 9 }, { 12, 5 } });
+            dot({ 8, 9 });
+            break;
+        case Icon::Next:
+            path({ { 3, 3 }, { 8, 8 }, { 3, 13 } });
+            path({ { 9, 3 }, { 14, 8 }, { 9, 13 } });
+            break;
+        case Icon::Lock:
+        case Icon::Unlock:
+            path({ { 3, 7 }, { 13, 7 }, { 13, 14 }, { 3, 14 }, { 3, 7 } });
+            if (icon == Icon::Lock)
+                path({ { 5, 7 }, { 5, 4 }, { 7, 2 }, { 9, 2 }, { 11, 4 }, { 11, 7 } });
+            else
+                path({ { 9, 7 }, { 9, 4 }, { 11, 2 }, { 13, 2 }, { 15, 4 } });
+            dot({ 8, 10 });
+            break;
+        case Icon::Fire:
+            path({ { 8, 1 },
+                   { 13, 8 },
+                   { 13, 11 },
+                   { 10, 14 },
+                   { 6, 14 },
+                   { 3, 11 },
+                   { 3, 6 },
+                   { 6, 8 },
+                   { 8, 1 } });
+            path({ { 7, 14 }, { 8, 10 }, { 10, 14 } });
+            break;
+        case Icon::Stop:
+        {
+            const float edge = std::round(9.0f * unit);
+            DrawRectangleRec({ std::round(bounds.x + (bounds.width - edge) * 0.5f),
+                               std::round(bounds.y + (bounds.height - edge) * 0.5f), edge, edge },
+                             color);
+            break;
+        }
+        case Icon::Release:  // break out of orbit
+            arc({ 7, 9 }, 5, 0, 270);
+            path({ { 7, 9 }, { 14, 2 } });
+            path({ { 9, 2 }, { 14, 2 }, { 14, 7 } });
+            break;
+        case Icon::Weapon:
+            arc({ 8, 8 }, 5);
+            arc({ 8, 8 }, 4);
+            path({ { 8, 1 }, { 8, 6 } });
+            path({ { 8, 10 }, { 8, 15 } });
+            break;
+        case Icon::Tractor:
+            arc({ 6, 6 }, 4, 135, 315);
+            path({ { 3.2f, 8.8f }, { 6, 11 } });
+            path({ { 8.8f, 3.2f }, { 11, 6 } });
+            arc({ 6, 6 }, 7, 18, 72);
+            arc({ 6, 6 }, 10, 28, 62);
+            break;
+        case Icon::Repair:
+            path({ { 14, 6 },
+                   { 14, 8 },
+                   { 11, 10 },
+                   { 9, 10 },
+                   { 5, 14 },
+                   { 2, 11 },
+                   { 6, 7 },
+                   { 6, 5 },
+                   { 8, 2 },
+                   { 10, 2 },
+                   { 9, 5 },
+                   { 11, 7 },
+                   { 14, 6 } });
+            break;
+        case Icon::Stabiliser:
+            arc({ 8, 4 }, 2);
+            path({ { 8, 6 }, { 8, 14 } });
+            path({ { 4, 8 }, { 12, 8 } });
+            path({ { 2, 10 }, { 4, 13 }, { 8, 14 }, { 12, 13 }, { 14, 10 } });
+            break;
+        case Icon::Module:
+            path({ { 4, 4 }, { 12, 4 }, { 12, 12 }, { 4, 12 }, { 4, 4 } });
+            for (float i : { 6.0f, 10.0f })
+            {
+                path({ { i, 2 }, { i, 4 } });
+                path({ { i, 12 }, { i, 14 } });
+                path({ { 2, i }, { 4, i } });
+                path({ { 12, i }, { 14, i } });
+            }
+            break;
+
+        case Icon::Pin:
+            path({ { 5, 2 }, { 11, 2 }, { 11, 7 }, { 13, 10 }, { 3, 10 }, { 5, 7 }, { 5, 2 } });
+            path({ { 8, 10 }, { 8, 15 } });
+            break;
+        case Icon::Close:
+            path({ { 3, 3 }, { 13, 13 } });
+            path({ { 13, 3 }, { 3, 13 } });
+            break;
+        case Icon::Collapse: path({ { 3, 11 }, { 13, 11 } }); break;
+        case Icon::Expand: path({ { 3, 3 }, { 13, 3 }, { 13, 13 }, { 3, 13 }, { 3, 3 } }); break;
+    }
 }
 
 void DrawMark(Vector2 centre, float radius, Mark mark, Color color)

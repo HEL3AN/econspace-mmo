@@ -401,6 +401,7 @@ add_executable(econspace
     src/game/core/Game.cpp
     src/game/core/GameNet.cpp
     src/game/core/GameHud.cpp
+    src/game/core/GameFlight.cpp   # the ship's flight instruments and module controls
     src/game/core/GameMap.cpp      # the galaxy map and its routes (#432)
     src/game/core/Navigation.cpp   # the map's itinerary, planned as the server plans it (#432)
     src/game/core/GameWindows.cpp  # missions, radar and settings, on Ui::Layout (#297)

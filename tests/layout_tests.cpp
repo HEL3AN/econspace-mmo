@@ -241,30 +241,80 @@ TEST_CASE("three defensive layers fit in a narrow target window")
     }
 }
 
-TEST_CASE("the window strip keeps each switch clickable at its scaled slot and honours ownership")
+TEST_CASE("a scaled window switch keeps its icon and label in the allotted slot")
 {
     Layout l;
     Monospaced(l);
-    auto frame = [&](Layout::Pointer p)
+    for (float scale : { 1.0f, 1.5f, 2.0f })
+        for (float height : { 40.0f, 24.0f, 10.0f })
+        {
+            l.Begin(AREA, scale);
+            l.WindowSwitch("board", "Contracts", true, true, { 64, height }, "Board");
+            const auto& cmds = l.End();
+            CHECK(l.LastError().empty());
+            const Rectangle slot = l.BoxOf("board"), icon = l.BoxOf("board", 1);
+            CHECK(slot.width == doctest::Approx(64 * scale));
+            CHECK(slot.height == doctest::Approx(height * scale));
+            REQUIRE(icon.width > 0);
+            CHECK(icon.width == doctest::Approx(icon.height));
+            CHECK(icon.x >= slot.x);
+            CHECK(icon.y >= slot.y);
+            CHECK(icon.y + icon.height <= slot.y + slot.height);
+            CHECK(Count(cmds, DrawCommand::Kind::Text) == (height == 10 ? 0 : 1));
+            for (const DrawCommand& c : cmds)
+                if (c.kind == DrawCommand::Kind::Text)
+                {
+                    CHECK(c.box.x + c.box.width <= slot.x + slot.width);
+                    if (height == 40)
+                    {
+                        CHECK(c.text == "Contracts");
+                        CHECK(c.box.y >= icon.y + icon.height);
+                    }
+                    else
+                    {
+                        CHECK(c.text == "Board");
+                        CHECK(c.box.x >= icon.x + icon.width);
+                    }
+                }
+        }
+}
+
+TEST_CASE("the switch of a tab behind another window keeps its mark without the fill")
+{
+    Layout l;
+    Monospaced(l);
+    for (bool shown : { false, true })
+    {
+        l.Begin(AREA, 1.5f);
+        l.WindowSwitch("market", "Market", true, shown, { 64, 40 });
+        const auto& cmds = l.End();
+        CHECK(Count(cmds, DrawCommand::Kind::Text) == 1);
+        CHECK(Count(cmds, DrawCommand::Kind::Rect) == (shown ? 2 : 1));
+    }
+}
+
+TEST_CASE("a switch click belongs to its window, even when docking replaces the same slot")
+{
+    Layout l;
+    Monospaced(l);
+    auto frame = [&](bool flying, Layout::Pointer p)
     {
         l.Begin(AREA, 1.5f, p);
-        bool clicked = false;
-        l.Column(Box().Width(Size::Fixed(64)).Height(Size::Grow()),
-                 [&]
-                 {
-                     CHECK_FALSE(l.WindowSwitch("menu", 0, "Cargo", true, 24));
-                     clicked = l.WindowSwitch("menu", 1, "Contracts", false, 24);
-                 });
+        CHECK_FALSE(l.WindowSwitch("status", "Status", false, false, { 64, 24 }));
+        const bool clicked = flying
+                                 ? l.WindowSwitch("flight", "Flight", true, true, { 64, 24 })
+                                 : l.WindowSwitch("station", "Station", false, false, { 64, 24 });
         l.End();
         return clicked;
     };
-    CHECK_FALSE(frame({}));
-    const Rectangle b = l.BoxOf("menu", 1);
-    CHECK(b.height == doctest::Approx(36));
-    Layout::Pointer p{ true, { b.x + b.width / 2, b.y + b.height / 2 }, true, true };
-    CHECK(frame(p));
+    CHECK_FALSE(frame(true, {}));
+    const Rectangle icon = l.BoxOf("flight", 1);
+    Layout::Pointer p{ true, { icon.x + icon.width / 2, icon.y + icon.height / 2 }, true, true };
+    CHECK(frame(true, p));
+    CHECK_FALSE(frame(false, p));  // the click was over Flight, not Station
+    CHECK(frame(false, p));
     p.owned = false;
-    CHECK_FALSE(frame(p));
+    CHECK_FALSE(frame(false, p));
 }
 
 TEST_CASE("a click lands on what the previous frame put under the mouse, and only if owned")

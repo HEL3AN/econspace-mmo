@@ -158,6 +158,10 @@ void Present(std::vector<Item> items, const Lighting& lighting, const Camera2D& 
 constexpr float MIN_SHIP_PIXELS = 10.0f;
 float           ShownSize(EntityKind kind, float size, float zoom);
 
+// Pick from the visible scene at a world point. The last object drawn there wins.
+// Zero means empty space. Items without an entity id are not targets.
+int Pick(const std::vector<Item>& items, Vector2 point, float zoom);
+
 // A guide circle -- an orbit, the edge of a system -- as a one-pixel line, drawn into the
 // current 2D mode (#426). Only the part of it on the target is traced, with as many corners
 // as its size on screen needs. raylib's circle has thirty-six whatever the size, and an orbit

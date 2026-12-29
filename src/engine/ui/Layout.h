@@ -13,6 +13,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -93,7 +94,8 @@ struct Box
     Color   glow{ 0, 0, 0, 0 };
     // The fill drawn as a standing's shape, fitted in the box (Ui::DrawMark): a chip that
     // says whose a row is by shape as well as colour (#362).
-    Ui::Mark mark = Ui::Mark::None;
+    Ui::Mark                mark = Ui::Mark::None;
+    std::optional<Ui::Icon> icon{};
 
     Box& Id(std::string_view s, uint32_t i = 0)
     {
@@ -170,6 +172,11 @@ struct Box
         mark = m;
         return *this;
     }
+    Box& Icon(Ui::Icon i)
+    {
+        icon = i;
+        return *this;
+    }
     // A widget's corners as the theme draws them (style.corner): rounded by metrics.radius,
     // cut by it, or square.
     Box& ThemeCorners()
@@ -233,17 +240,19 @@ struct TableColumn
     // Every cell of this column starts with a small square in the cell's `chip` colour: the
     // overview's standing (#361). The room is kept on every row, a cell with no chip (alpha
     // 0) included, so the text of the column still lines up.
-    bool chips = false;
+    bool  chips = false;
+    float chipSize = 9.0f;
 };
 
 // What a cell says, and in what colour.
 struct Cell
 {
-    std::string text;
-    Color       color{ 255, 255, 255, 255 };
-    Face        face = Face::Regular;
-    Color       chip{ 0, 0, 0, 0 };     // in a column with `chips`; alpha 0 for none
-    Mark        chipMark = Mark::None;  // its shape (#362); None for a square
+    std::string         text;
+    Color               color{ 255, 255, 255, 255 };
+    Face                face = Face::Regular;
+    Color               chip{ 0, 0, 0, 0 };     // in a column with `chips`; alpha 0 for none
+    Mark                chipMark = Mark::None;  // its shape (#362); None for a square
+    std::optional<Icon> chipIcon{};             // replaces the shape with an icon in the same slot
 };
 
 // Which column a table is sorted by. The table changes it when a heading is clicked; the
@@ -274,6 +283,8 @@ struct TableSpec
     // in what a drag from that row would carry and returns true, or false for a row that does
     // not drag. The press is still a click (TableEvents::clicked).
     std::function<bool(int row, DragPayload& out)> drag;
+    float rowHeight = 0.0f;                 // override the theme for a table with taller symbols
+    std::function<Color(int row)> rowMark;  // an optional colour for the lit row's leading edge
 };
 
 // What happened to a table this frame; -1 for nothing.
@@ -320,17 +331,18 @@ struct DrawCommand
         ClipBegin,
         ClipEnd,
     };
-    Kind             kind = Kind::Rect;
-    Rectangle        box{ 0.0f, 0.0f, 0.0f, 0.0f };
-    Color            color{ 0, 0, 0, 0 };
-    float            radius = 0.0f;
-    float            width = 0.0f;  // of an outline
-    std::string_view text;
-    Face             face = Face::Regular;
-    float            px = 0.0f;              // the font size, already scaled
-    uint8_t          paint = 0;              // Ui::PaintFlag bits, from the box
-    Color            glow{ 0, 0, 0, 0 };     // a glow's colour; alpha 0 for the fill's own
-    Ui::Mark         mark = Ui::Mark::None;  // the fill drawn as this shape instead (Box::Mark)
+    Kind                kind = Kind::Rect;
+    Rectangle           box{ 0.0f, 0.0f, 0.0f, 0.0f };
+    Color               color{ 0, 0, 0, 0 };
+    float               radius = 0.0f;
+    float               width = 0.0f;  // of an outline
+    std::string_view    text;
+    Face                face = Face::Regular;
+    float               px = 0.0f;              // the font size, already scaled
+    uint8_t             paint = 0;              // Ui::PaintFlag bits, from the box
+    Color               glow{ 0, 0, 0, 0 };     // a glow's colour; alpha 0 for the fill's own
+    Ui::Mark            mark = Ui::Mark::None;  // the fill drawn as this shape instead (Box::Mark)
+    std::optional<Icon> icon{};
 };
 
 // A selection describes state. A primary button commits the named action.
@@ -421,9 +433,10 @@ public:
     {
         return Button(id, label, selected ? ButtonRole::Selected : ButtonRole::Normal, enabled);
     }
-    // A window switch on the menu bar. The caller budgets the height for all visible slots.
-    bool WindowSwitch(std::string_view id, uint32_t index, std::string_view label, bool open,
-                      float height);
+    // One menu slot in layout units. Use the window's stable id, even when the order
+    // changes. Paint its icon in BoxOf(id, 1) after End().
+    bool WindowSwitch(std::string_view id, std::string_view label, bool open, bool shown,
+                      Vector2 size, std::string_view shortName = {});
     // A square of colour to pick, `selected` ringed. One that is not `enabled` is drawn faded and
     // never clicked (#552: a band too close to the hull in lightness). True on the click.
     bool Swatch(std::string_view id, uint32_t index, Color color, bool selected,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "raylib.h"  // Rectangle, Vector2: plain structs, nothing here draws
+#include "ui/Icon.h"
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -45,6 +46,14 @@ enum class EscRule
     Block,   // stops there and closes nothing: leaving a station is an order to the server
 };
 
+// The menu and the open window share their symbol. The game orders the groups.
+struct MenuStyle
+{
+    Icon        icon = Icon::Module;
+    int         group = 0;
+    std::string shortName{};
+};
+
 struct WindowSpec
 {
     std::string id;         // stable: the key for persistence and the menu bar
@@ -81,6 +90,16 @@ struct WindowSpec
     // default -- a saved layout that names the window decides, and the player can pull the
     // tab out. Either window may be registered first.
     std::string tabOf;
+    // At its default Bottom anchor, fit the gap left by other windows each frame.
+    // The fitted rectangle is temporary until the player places the window.
+    bool      fitBottom = false;
+    MenuStyle menu{};
+    // A standalone instrument leaves the world visible behind its controls. A stack
+    // or a collapsed window needs its usual frame to tell the pilot what is there.
+    bool instrument = false;
+    // A compact instrument that can open out into a regular window. Its saved size
+    // tells the two views apart, even after a change of screen or scale.
+    Vector2 expandedSize{};
 };
 
 // The smallest move, no longer than `reach` on either axis, that lays an edge of one of
@@ -119,7 +138,8 @@ public:
     bool IsOpen(int h) const { return entries_[h].open; }
     // Out of its context, opening a window only promises to open it when the context returns.
     void SetOpen(int h, bool open);
-    void Raise(int h);  // to the front of its layer
+    void Raise(int h);      // to the front of its layer
+    void SelectTab(int h);  // the player brings an open tab forward and keeps it there
 
     // Turns a context on or off (WindowSpec::context). Off, its open windows close and are
     // remembered; on, they open again where they were. Nothing saved changes either way: a
@@ -201,6 +221,9 @@ public:
     void SetPinned(int h, bool pinned);
     bool Collapsed(int h) const { return entries_[h].collapsed; }
     void SetCollapsed(int h, bool collapsed);
+    bool Instrument(int h) const;
+    bool CanToggleSize(int h) const;
+    void ToggleSize(int h);  // keep the anchor and remember a custom full size for this session
 
     // The windows of h's frame, in tab order, open or not; just {h} when it is on its own.
     std::vector<int> FrameOf(int h) const;
@@ -267,6 +290,7 @@ private:
         Anchor     anchor = Anchor::TopLeft;
         Vector2    offset{ 0.0f, 0.0f };
         Vector2    size{ 0.0f, 0.0f };
+        Vector2    lastFull{};  // the size before switching to the compact view
         Rectangle  rect{ 0.0f, 0.0f, 0.0f, 0.0f };
         int        stack = 0;  // 0: alone; otherwise every window with the same number
         int        tab = 0;    // its place in the stack's tab strip
@@ -277,7 +301,11 @@ private:
         bool       seek = false;  // has just opened: Arrange looks for room for it
     };
     bool AtDefault(const Entry& e) const;  // where its spec puts it, alone
-    void StackDefaults(int h);             // h's WindowSpec::tabOf, and any that name h
+    bool FitsBottom(const Entry& e) const;
+    bool FitsPreset(const Entry& e) const;
+    // With a trial window, only ask if its proposed place leaves the minimum width free.
+    bool FitBottom(int h, int trial = NONE, Rectangle proposed = {});
+    void StackDefaults(int h);  // h's WindowSpec::tabOf, and any that name h
 
     bool      Placed(const Entry& e) const { return e.spec.place.width > 0.0f; }
     void      Place(Entry& e) const;    // rect from anchor, offset and size, kept reachable

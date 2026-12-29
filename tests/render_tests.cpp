@@ -140,6 +140,33 @@ TEST_CASE("layers decide what covers what, in every backend at once")
     }
 }
 
+TEST_CASE("a ship over a station can be picked across its displayed radius")
+{
+    LoadRegistry();
+    const auto* hull = Archetypes::Find("ship.prowler");
+    REQUIRE(hull != nullptr);
+    Station hub({ 0.0f, 0.0f }, 90.0f, "Hub", Fac::TradersGuild(), StationRole::TradeHub);
+    hub.SetId(1);
+    const Render::Item station = hub.Describe();
+    Render::Item       ship = Render::FromArchetype(*hull, { 40.0f, 0.0f }, 10.0f);
+    ship.id = 2;
+    REQUIRE(ship.layer > station.layer);
+
+    // At this zoom ten pixels of ship cover 25 world units, including the edge.
+    constexpr float zoom = 0.4f;
+    CHECK(Render::Pick({ station, ship }, ship.pos, zoom) == ship.id);
+    CHECK(Render::Pick({ ship, station }, { 65.0f, 0.0f }, zoom) == ship.id);
+    CHECK(Render::Pick({ station, ship }, { 66.0f, 0.0f }, zoom) == station.id);
+    CHECK(Render::Pick({ station, ship }, { 65.0f, 0.0f }, 1.0f) == station.id);
+    CHECK(Render::Pick({ station, ship }, { 100.0f, 0.0f }, zoom) == 0);
+
+    Render::Item other = ship;
+    other.id = 3;
+    CHECK(Render::Pick({ ship, other }, ship.pos, zoom) == other.id);
+    other.id = 0;
+    CHECK(Render::Pick({ ship, other }, ship.pos, zoom) == ship.id);
+}
+
 // #127: the player's own ship shipped for months with no archetype at all, because the
 // client built it before Archetypes::Load ran. Nothing failed -- it simply drew as the
 // fallback glyph, and the one object affected was the one nobody inspects.

@@ -187,6 +187,22 @@ void Game::Run()
         // Which windows are there at all: the station's while docked, space's while flying
         // (#297). Then who the mouse belongs to this frame, decided once for everything: a
         // click reaches the window in front of it and nothing behind.
+        // A board opened at docking would otherwise displace the overview on departure.
+        // Leave the pilot's own mission window alone, including a tab they took out,
+        // pinned or closed and opened again here. Check before the station tabs go away.
+        if (stationBoard_)
+        {
+            const auto& layout = desk_.Layout();
+            const int   h = layout.Find(WIN_MISSIONS);
+            if (!desk_.IsOpen(WIN_MISSIONS) || layout.Pinned(h) ||
+                (layout.Moving() && layout.Owner() == h))
+                stationBoard_ = false;
+            else if (mode_ == GameMode::Flying)
+            {
+                desk_.SetOpen(WIN_MISSIONS, false);
+                stationBoard_ = false;
+            }
+        }
         desk_.SetContext(CTX_DOCKED, mode_ == GameMode::Docked);
         desk_.SetContext(CTX_SPACE, mode_ == GameMode::Flying);
         // Opened on docking for what there is to do, it is a tab of the market (#364): the
@@ -195,8 +211,9 @@ void Game::Run()
         {
             missionsForward_ = false;
             const int h = desk_.Layout().Find(WIN_MISSIONS);
-            if (h != Ui::DeskLayout::NONE && desk_.IsOpen(WIN_MISSIONS) && !desk_.Layout().Shown(h))
-                desk_.Toggle(WIN_MISSIONS);  // a hidden tab is brought to the front
+            if (h != Ui::DeskLayout::NONE && desk_.IsOpen(WIN_MISSIONS) &&
+                !desk_.Layout().Shown(h) && !desk_.Layout().Covered(h))
+                desk_.Raise(WIN_MISSIONS);
         }
         // --fit: after the missions, so the hangar is the tab in front of the docked stack.
         if (fitForward_ && mode_ == GameMode::Docked)
@@ -206,8 +223,9 @@ void Game::Run()
             const int h = desk_.Layout().Find(WIN_HANGAR);
             if (!desk_.IsOpen(WIN_HANGAR))
                 desk_.SetOpen(WIN_HANGAR, true);
-            else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h))
-                desk_.Toggle(WIN_HANGAR);
+            else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h) &&
+                     !desk_.Layout().Covered(h))
+                desk_.Raise(WIN_HANGAR);
         }
         if (marketForward_ && mode_ == GameMode::Docked)  // --market, the same way
         {
@@ -215,8 +233,9 @@ void Game::Run()
             const int h = desk_.Layout().Find(WIN_MARKET);
             if (!desk_.IsOpen(WIN_MARKET))
                 desk_.SetOpen(WIN_MARKET, true);
-            else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h))
-                desk_.Toggle(WIN_MARKET);
+            else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h) &&
+                     !desk_.Layout().Covered(h))
+                desk_.Raise(WIN_MARKET);
         }
         // What was open before docking stays in front of what docking opens (#555): after
         // every forward above, in the order it had.
@@ -226,6 +245,9 @@ void Game::Run()
                 desk_.Raise(id);
             openBeforeDock_.clear();
         }
+        // Last frame's menu press can change the area that takes the mouse this frame.
+        if (!choosingStart_ && !bench_)
+            HandleMenuBar();
         desk_.BeginFrame();
 
         // Debug commands (work in any mode).
@@ -678,10 +700,7 @@ void Game::PlayScriptedClicks()
         }
     for (int f : firesAt_)  // --fire: the key F's own steps
         if (frameIndex_ == f)
-        {
-            weaponOn_ = !weaponOn_;
-            SendAction(Proto::Act::Fire{ weaponOn_ });
-        }
+            SetWeapons(!weaponOn_);
     frameIndex_++;
 }
 
@@ -750,14 +769,10 @@ const Proto::LockedByView* Game::LockingMe(int id) const
     return nullptr;
 }
 
-float Game::AngularVelocityOf(const Proto::EntitySnapshot& e) const
+void Game::SetWeapons(bool on)
 {
-    if (!playerShip_)
-        return 0.0f;
-    const Vector2 own = playerShip_->GetVelocity();
-    return Ships::AngularVelocity(e.pos.x - snapshot_.player.pos.x,
-                                  e.pos.y - snapshot_.player.pos.y, e.vel.x - own.x,
-                                  e.vel.y - own.y);
+    weaponOn_ = on;  // optimistic until the next snapshot, as for the keyboard
+    SendAction(Proto::Act::Fire{ on });
 }
 
 void Game::LockSelected()
@@ -783,6 +798,21 @@ void Game::UnlockSelected()
                 SendAction(Proto::Act::Unlock{ l.id });
 }
 
+float Game::ShipBracketRadius(const Entity& ship) const
+{
+    const float shown = Render::ShownSize(ship.GetKind(), ship.GetSize(), camera_.zoom);
+    return std::max(shown * camera_.zoom + Ui::Px(3.0f), Ui::Px(7.0f));
+}
+
+void Game::ShowSelection()
+{
+    // Leave the pilot's windows alone when the ship can carry its own readout.
+    // T and Set range still open the full controls explicitly.
+    if (!selected_ || DrawAimHint(false))
+        return;
+    desk_.Reveal(WIN_TARGET);
+}
+
 void Game::CycleTarget(int dir)
 {
     // The overview's own order -- hostile first, then the nearest -- over the ships in sight.
@@ -799,8 +829,8 @@ void Game::CycleTarget(int dir)
             at = (int)i;
     const int n = (int)rows.size();
     const int next = at < 0 ? (dir > 0 ? 0 : n - 1) : ((at + dir) % n + n) % n;
-    if ((selected_ = FindEntityById(rows[(size_t)next].entity->id)) != nullptr)
-        desk_.SetOpen(WIN_TARGET, true);
+    selected_ = FindEntityById(rows[(size_t)next].entity->id);
+    ShowSelection();
 }
 
 void Game::HandleInput(float dt)
@@ -850,7 +880,6 @@ void Game::HandleInput(float dt)
         Ui::MouseScope scope(desk_.Owns(WIN_CONTEXT));
         contextMenu_.Update();  // a click elsewhere closes it, and still lands there
     }
-    HandleMenuBar();
     const bool toWorld = desk_.WorldOwnsMouse();
 
     // Combat/mining/docking intents go into the command (applied by the simulation
@@ -866,8 +895,7 @@ void Game::HandleInput(float dt)
     if (key(KEY_F))
     {
         const bool stop = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-        weaponOn_ = stop ? false : !weaponOn_;  // optimistic: the snapshot confirms it
-        SendAction(Proto::Act::Fire{ weaponOn_ });
+        SetWeapons(!stop && !weaponOn_);
     }
     // The module bar (#619 slice 3): 1-8 switch a slot, Space holds group 1 on for as long as it
     // is down. The same verb an agent sends with `module`.
@@ -899,7 +927,14 @@ void Game::HandleInput(float dt)
     }
 
     if (key(KEY_T))
-        desk_.Toggle(WIN_TARGET);
+    {
+        const auto& layout = desk_.Layout();
+        const int   h = layout.Find(WIN_TARGET);
+        if (h != Ui::DeskLayout::NONE && layout.Shown(h) && !layout.Collapsed(h))
+            desk_.SetOpen(WIN_TARGET, false);
+        else
+            desk_.Reveal(WIN_TARGET);
+    }
 
     if (key(KEY_O))
         desk_.Toggle(WIN_OVERVIEW);
@@ -995,39 +1030,30 @@ void Game::HandleInput(float dt)
         }
     }
 
-    // Left click — select the object under the cursor (unless over the UI). Search the
-    // snapshot (M4c); the action applies to the live entity by id.
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && toWorld)
+    // Both buttons pick what was drawn, including a moving ship's interpolated position.
+    // The visible proxies exclude hidden objects and the pilot's own ship.
+    const bool left = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    const bool right = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+    if (toWorld && (left || right))
     {
-        Vector2 worldMouse = GetScreenToWorld2D(GetMousePosition(), camera_);
-        selected_ = nullptr;
-        for (const auto& e : snapshot_.entities)
-            if (CheckCollisionPointCircle(worldMouse, e.pos, e.size))
-            {
-                selected_ = FindEntityById(e.id);
-                break;
-            }
-        // Selecting an object opens the target window.
-        if (selected_ != nullptr)
-            desk_.SetOpen(WIN_TARGET, true);
-    }
-
-    // Right click: on an object — context menu; on empty space — autopilot.
-    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && toWorld)
-    {
-        Vector2 worldMouse = GetScreenToWorld2D(GetMousePosition(), camera_);
-        int     hitId = 0;
-        for (const auto& e : snapshot_.entities)
-            if (CheckCollisionPointCircle(worldMouse, e.pos, e.size))
-            {
-                hitId = e.id;
-                break;
-            }
-        Entity* target = FindEntityById(hitId);
-        if (target != nullptr)
-            OpenContextMenu(target);
-        else
-            OpenContextMenuAt(worldMouse);
+        const Vector2             worldMouse = GetScreenToWorld2D(GetMousePosition(), camera_);
+        std::vector<Render::Item> scene;
+        scene.reserve(clientWorld_.size());
+        for (const auto& e : clientWorld_)
+            scene.push_back(e->Describe());
+        Entity* target = FindEntityById(Render::Pick(scene, worldMouse, camera_.zoom));
+        if (left)
+        {
+            selected_ = target;
+            ShowSelection();
+        }
+        if (right)
+        {
+            if (target)
+                OpenContextMenu(target);
+            else
+                OpenContextMenuAt(worldMouse);
+        }
     }
 
     // Nearest station within docking range; E — dock. Detection runs over the clientWorld_
@@ -1097,7 +1123,6 @@ void Game::HandleDockedInput()
         Ui::MouseScope scope(desk_.Owns(WIN_CONTEXT));
         contextMenu_.Update();
     }
-    HandleMenuBar();
     if (desk_.KeyboardTaken())  // a number being typed into the market is not a hotkey
         return;
     if (IsKeyPressed(KEY_J))
@@ -1218,6 +1243,7 @@ Actions::Target Game::ActionTarget(const Entity& e) const
     {
         t.locked = true;
         t.active = l->active;
+        t.held = l->held;
     }
     if (t.kind == EntityKind::Derelict)
         t.looted = static_cast<const Derelict&>(e).IsLooted();
@@ -1345,7 +1371,7 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
     {
         case Verb::Select:
             selected_ = target;
-            desk_.SetOpen(WIN_TARGET, true);
+            ShowSelection();
             break;
         case Verb::Approach: OrderAutopilot(target->GetPosition(), a.distance); break;
         case Verb::Orbit:
@@ -1357,7 +1383,7 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
             selected_ = target;
             holdRange_ = a.distance;
             holdRangeFor_ = target->GetId();
-            desk_.SetOpen(WIN_TARGET, true);
+            desk_.Reveal(WIN_TARGET);
             desk_.KeyboardFocus().Take(WIN_TARGET, "range");
             break;
         case Verb::Warp: OrderWarp(target->GetPosition(), a.distance); break;
@@ -1392,15 +1418,12 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
             desk_.SetOpen(WIN_TARGET, true);
             break;
         case Verb::Attack:
+            // A menu can outlive its lock. Fire has no target id, so check again on click.
+            if (const auto* lock = MyLock(targetId); !lock || !lock->active || !lock->held)
+                return;
             selected_ = target;
-            desk_.SetOpen(WIN_TARGET, true);
-            // Attack is a lock and the guns on (#619); the ship is not flown there. The order
-            // that flies, locks and fires is the agent's `attack`.
-            SendAction(Proto::Act::Lock{ target->GetId() });
-            SendAction(Proto::Act::SetActive{ target->GetId() });
-            if (!weaponOn_)
-                SendAction(Proto::Act::Fire{ true });
-            weaponOn_ = true;
+            ShowSelection();
+            SetWeapons(true);
             break;
         case Verb::Lock: SendAction(Proto::Act::Lock{ target->GetId() }); break;
         case Verb::Unlock: SendAction(Proto::Act::Unlock{ target->GetId() }); break;

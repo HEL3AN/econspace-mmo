@@ -19,6 +19,9 @@ Face FaceOf(uint16_t fontId)
     return fontId < FACE_COUNT ? (Face)fontId : Face::Regular;
 }
 
+// The high byte of Clay's paint word carries a standing mark or a window icon.
+constexpr uint32_t ICON_BIT = 0x80000000u;
+
 // Where a draw command falls against the clip it is in (Layout::Draw).
 enum class Place : uint8_t
 {
@@ -298,7 +301,10 @@ const std::vector<DrawCommand>& Layout::End()
         d.color = ToColor(c.color);
         d.radius = c.radius;
         d.paint = (uint8_t)(c.paint & 0xFF);
-        d.mark = (Mark)(c.paint >> 24);
+        if (c.paint & ICON_BIT)
+            d.icon = (Icon)((c.paint & ~ICON_BIT) >> 24);
+        else
+            d.mark = (Mark)(c.paint >> 24);
         const uint32_t glow = (c.paint >> 8) & 0xFFFF;
         if (glow > 0 && glow <= glows_.size())
             d.glow = glows_[glow - 1];
@@ -363,8 +369,8 @@ void Layout::Open(const Box& b)
     }
     e.scrollY = b.scrollY ? 1 : 0;
     // The paint flags in the low byte; above them, which glow colour, counted from 1; the
-    // mark in the top byte.
-    e.paint = b.paint | ((uint32_t)b.mark << 24);
+    // mark or icon in the top byte.
+    e.paint = b.paint | (b.icon ? ICON_BIT | ((uint32_t)*b.icon << 24) : (uint32_t)b.mark << 24);
     if ((b.paint & PAINT_GLOW) && b.glow.a > 0 && glows_.size() < 0xFFFF)
     {
         glows_.push_back(b.glow);
@@ -531,23 +537,30 @@ void Layout::Divider()
     Close();
 }
 
-bool Layout::WindowSwitch(std::string_view id, uint32_t index, std::string_view label, bool open,
-                          float height)
+bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open, bool shown,
+                          Vector2 size, std::string_view shortName)
 {
     const Theme& t = CurrentTheme();
-    const bool   hover = Hovered(id, index);
-    const float  mark = std::max(t.metrics.border, t.metrics.titleMark);
-    TextStyle    st = TextStyle::Caption().Tint(open || hover ? t.colors.accent : t.colors.text);
+    const auto&  m = t.metrics;
+    const bool   hover = Hovered(id);
+    TextStyle    st = TextStyle::Strong().Tint(shown || hover ? t.colors.accent : t.colors.text);
     st.size = t.fontSize.small;
-    const float width = BoxOf(id, index).width;
+    // Use the rounded lengths Clay receives. On a short screen the icon moves beside
+    // the label. With less than one line left the whole slot still takes the click.
+    const float height = U(size.y);
+    const float line = LinePx(st);
+    const bool  stacked = height >= line + U(t.fontSize.body) + U(m.rowGap);
+    const float icon = stacked ? std::min(U(m.titleHeight), height - line - U(m.rowGap))
+                               : std::min(U(t.fontSize.body), height);
+    const float mark = std::max(m.border, m.tabMark);
+    const float width = U(size.x) - 2 * U(mark) - (stacked ? 0 : icon + 2 * U(m.rowGap));
+    const bool  showLabel = height >= line && width > 0.0f;
     Row(Box()
-            .Id(id, index)
-            .GrowX()
-            .Height(Size::Fixed(height))
-            .Align(Align::Start, Align::Center)
-            .Fill(hover  ? t.colors.hover
-                  : open ? t.colors.selected
-                         : Color{}),
+            .Id(id)
+            .Width(Size::Fixed(size.x))
+            .Height(Size::Fixed(size.y))
+            .Pad(0, mark, 0, 0)
+            .Fill(shown ? t.colors.selected : Color{}),
         [&]
         {
             Open(Box()
@@ -555,14 +568,23 @@ bool Layout::WindowSwitch(std::string_view id, uint32_t index, std::string_view 
                      .Height(Size::Grow())
                      .Fill(open ? t.colors.accent : Color{}));
             Close();
-            Spacer();
-            if (width > 0.0f)
-                Text(Ellipsize(label, width - U(mark),
-                               [&](std::string_view x) { return TextWidthPx(st, x); }),
-                     st);
+            Box body = Box().Grow().Fill(hover ? t.colors.hover : Color{});
+            if (stacked || !showLabel)
+                body.Column().Align(Align::Center, Align::Center);
             else
-                Text(label, st);
-            Spacer();
+                body.Pad(m.rowGap, 0, 0, 0).Gap(m.rowGap).Align(Align::Start, Align::Center);
+            Open(body);
+            const Size side = Size::Fixed(icon / scale_);
+            Open(Box().Id(id, 1).Width(side).Height(side));
+            Close();
+            if (showLabel)
+            {
+                auto measure = [&](std::string_view text) { return TextWidthPx(st, text); };
+                if (!stacked && !shortName.empty() && measure(label) > width)
+                    label = shortName;
+                Text(Ellipsize(label, width, measure), st);
+            }
+            Close();
         });
     return hover && pointer_.pressed;
 }
@@ -768,7 +790,7 @@ void Layout::Draw() const
             // A plain rectangle and a run of letters are cut here instead, to the same pixels:
             // a row half scrolled out of a table is all this ever is.
             const bool plain = c.kind == DrawCommand::Kind::Rect && c.paint == 0 &&
-                               c.radius <= 0.0f && c.mark == Mark::None;
+                               c.radius <= 0.0f && c.mark == Mark::None && !c.icon;
             const bool letters = c.kind == DrawCommand::Kind::Text && FaceReady(c.face);
             place[i] = plain || letters ? Place::Cut : Place::Crossing;
             clipOf[i] = clips.back();
@@ -826,6 +848,11 @@ void Layout::Draw() const
             {
                 if (c.color.a == 0 || r.width <= 0.0f || r.height <= 0.0f)
                     break;
+                if (c.icon)
+                {
+                    DrawIcon(*c.icon, r, c.color);
+                    break;
+                }
                 if (c.mark != Mark::None)
                 {
                     DrawMark({ r.x + r.width * 0.5f, r.y + r.height * 0.5f },
@@ -1160,14 +1187,21 @@ TableEvents Layout::Table(const TableSpec& s)
     const int         cols = (int)s.columns.size();
     // A column's chip (#361): a mark about the height of a capital -- a square, or the
     // standing's shape (#362) -- and a gap after it.
-    constexpr float CHIP = 9.0f, CHIP_GAP = 5.0f;
+    const float     rowHeight = s.rowHeight > 0.0f ? s.rowHeight : t.metrics.rowHeight;
+    constexpr float CHIP_GAP = 5.0f;
     auto            chipRoom = [&](const TableColumn& col)
-    { return col.chips ? U(CHIP) + U(CHIP_GAP) : 0.0f; };
-    auto chip = [&](const TableColumn& col, Color c, Mark m)
+    { return col.chips ? U(col.chipSize) + U(CHIP_GAP) : 0.0f; };
+    auto chip = [&](const TableColumn& col, const Cell& cell)
     {
         if (!col.chips)
             return;
-        Open(Box().Width(Size::Fixed(CHIP)).Height(Size::Fixed(CHIP)).Fill(c).Mark(m));
+        Box b = Box()
+                    .Width(Size::Fixed(col.chipSize))
+                    .Height(Size::Fixed(col.chipSize))
+                    .Fill(cell.chip)
+                    .Mark(cell.chipMark);
+        b.icon = cell.chipIcon;
+        Open(b);
         Close();
     };
 
@@ -1213,7 +1247,7 @@ TableEvents Layout::Table(const TableSpec& s)
         if (col.width.kind != Size::Kind::Fit)
             continue;
         key.Add(c).Add(col.width.min).Add(col.width.max).Add(col.sortable ? 1 : 0);
-        key.Add(col.chips ? 1 : 0);  // a chip's room widens the column (#361)
+        key.Add(chipRoom(col));  // a chip's room widens the column (#361)
         key.Add(col.label).Add(TextStyle::Caption().size).Add((int)col.align);
         for (int r = 0; r < rows; r++)
         {
@@ -1298,8 +1332,7 @@ TableEvents Layout::Table(const TableSpec& s)
                                    .Align(col.align, Align::Center),
                                [&]
                                {
-                                   chip(col, CLEAR,
-                                        Mark::None);  // the heading over the text, not the chip
+                                   chip(col, none);  // the heading over the text, not the chip
                                    Text(label, hs);
                                });
                        }
@@ -1321,7 +1354,7 @@ TableEvents Layout::Table(const TableSpec& s)
                // is never cut in half by the bottom of the window. A notch of the wheel that
                // ended mid-row goes on to the next edge in the direction it was going.
                const std::string bodyRoom = s.id + "~room";
-               const float       rowPx = U(t.metrics.rowHeight);
+               const float       rowPx = U(rowHeight);
                const Rectangle   roomBox = BoxOf(bodyRoom);
                Box               bodyBox = Box().Id(body).Grow();
                if (rowPx > 0.0f && roomBox.height >= rowPx && scale_ > 0.0f)
@@ -1369,7 +1402,7 @@ TableEvents Layout::Table(const TableSpec& s)
                                          Row(Box()
                                                  .Id(row, (uint32_t)r)
                                                  .GrowX()
-                                                 .Height(Size::Fixed(t.metrics.rowHeight))
+                                                 .Height(Size::Fixed(rowHeight))
                                                  .Fill(fill)
                                                  // Glass lights a row from its mark, fading across.
                                                  .Paint(lit && t.style.panel == PanelStyle::Glass
@@ -1377,7 +1410,9 @@ TableEvents Layout::Table(const TableSpec& s)
                                                             : 0),
                                              [&]
                                              {
-                                                 markRoom(lit ? t.colors.accent : CLEAR);
+                                                 markRoom(!lit        ? CLEAR
+                                                          : s.rowMark ? s.rowMark(r)
+                                                                      : t.colors.accent);
                                                  for (int c = 0; c < cols; c++)
                                                  {
                                                      const TableColumn& col = s.columns[c];
@@ -1399,7 +1434,7 @@ TableEvents Layout::Table(const TableSpec& s)
                                                              .Align(col.align, Align::Center),
                                                          [&]
                                                          {
-                                                             chip(col, cell.chip, cell.chipMark);
+                                                             chip(col, cell);
                                                              Text(text, st);
                                                          });
                                                  }

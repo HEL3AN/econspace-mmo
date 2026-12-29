@@ -370,6 +370,83 @@ off until it is turned on. Opening a window out of its context (`--open market` 
 only promises to open it when the context returns. The rule is `DeskLayout`'s, and
 `desk_tests.cpp` holds it.
 
+## Finding a control
+
+Choose its place from the decision the pilot is making.
+
+| Question | Where to answer it | What to keep out |
+|---|---|---|
+| Can my ship keep flying and fighting? | The lower instruments, with condition, movement, modules and cease fire always in the same order | Lists, financial details and modal steps |
+| What is happening to that ship? | A short callout beside the selected ship, when clear of the pilot and other panels | A second permanent target window or an unlabelled percentage |
+| What can I do here? | A nearby command, such as Dock when in reach or Release during a manoeuvre | A command that silently changes its target under the cursor |
+| What will I commit? | A movable workspace with the items, quantities, terms and final command together | A one-click bulk operation in the flight controls |
+| How do I get back? | The switch for that task, the last window position and the same shortcut | A forced layout change when a different task ends |
+
+The menu groups ship and station controls, navigation, work and exchange, people, then
+settings. Context decides availability. In `SetupWindows`, give a switch a stable id, a
+short label and a tip explaining what it opens and the key when there is one. Set
+`spec.menu` to its `Ui::Icon`, group and optional compact label. The desk preserves
+registration order within a group. The open panel repeats the symbol in its title.
+A tab strip uses the available width for its names. Add a new symbol to `Icon.h` and
+`DrawIcon` in `Paint.cpp`. Use the same silhouette for the same action everywhere.
+
+`WindowSwitch` reserves space for the symbol above the label, beside it on shorter
+screens and alone at the smallest sizes. The entire switch is one target. Its id stays
+with the window when switching contexts. The position in the strip can change.
+
+## Flight controls
+
+Flight (#700) opens in space. Status keeps the pilot's detailed readings, individual
+module controls and saved placement. Both use the same layer values and thresholds.
+The lower instrument is a desk entry so scaling, focus, stacking, snapping and saved
+placements keep working. Esc passes over it.
+
+- In space the system name, security and cargo shortcut stand over the world.
+  Cargo (I) opens Inventory. Menu opens the full list of windows and settings.
+  Choosing a window or pressing Esc closes the list. Docking, the map and the sensor
+  screen keep the full menu bar.
+- Overview starts with a scrollable list of names and ranges. Full shows the filters,
+  sort options and extra columns. Compact restores the small view. A pilot's saved
+  placement takes precedence over the new default.
+- `WindowSpec::instrument` gives a standalone instrument the area below the drag strip.
+  Hover to see the pin, collapse, close and resize controls. Drag by the top strip.
+  A stack or a collapsed instrument gets the usual title bar.
+- `fitBottom` temporarily fits a default bottom anchor in the space other windows leave.
+  A newly displaced window, such as Cargo beside Overview, tries a clear spot above
+  the instrument if it cannot leave even the minimum width free. With no clear spot
+  the windows can overlap. Closing a neighbour restores the width. Moving, resizing,
+  pinning, grouping or stacking takes precedence over fitting.
+- The left gauges open Status. Each of the ten divisions on a full width gauge represents
+  ten percent. On a narrow deck, use the number beside the shorter gauge. The speed tape
+  shows the fraction of rated speed. The pointer shows the nose and the dot the actual course.
+  The numbered slots on the right switch individual modules as keys 1 to 8 do. A line
+  along the bottom of a slot shows the cycle finishing even after switching off. Hover a
+  slot for its state, cost, ammunition and reason for waiting when applicable. Where
+  the horizontal rack has room next to one or two modules, P opens the scanner.
+- The manoeuvre follows the ship's destination even if a different object is selected.
+  Hover over the speed to see the destination. Click Release there to leave an orbit,
+  hold or follow. With Flight put away, the manoeuvre stays in
+  the bottom prompt. When the station is in reach, Dock sends the same request as E.
+  On departure a mission board opened by docking goes away again. A pilot who had
+  Missions open before docking keeps it.
+- Hover over Flight to see its commands. Selecting a ship offers lock and fire controls.
+  Stop fire stays visible while the guns are on. The active line names the ship the guns
+  address. Clicking the line selects it again. Attack checks the latest snapshot for a
+  completed, active lock on that selection before switching the guns on. A menu opened
+  before a lock change checks again at the click. Stop fire applies to every gun
+  regardless of selection. The server still finishes cycles in progress.
+- Both mouse buttons pick the frontmost visible object at its rendered position and
+  size, including a small ship drawn over a station. With brackets and Flight enabled,
+  a selected ship can carry an estimate of effective
+  volley damage. It uses the same range, angular velocity and target size as Selected
+  Item. Both ships' positions and velocities come from the same snapshot. The value
+  estimates the fraction of full volley damage at that instant. The server resolves shots.
+  Press T for the full Selected Item controls. They open on selection automatically
+  if the reading would be off screen or obscured. When tracking limits fire on the
+  ship being orbited, Selected Item offers a shortcut
+  to leave orbit and hold at the shortest optimal range of the fitted guns. The regular
+  Hold button still uses the pilot's range field.
+
 ## Docked
 
 `DrawStationHall` frames the docked station or player structure above the default Station
@@ -404,7 +481,7 @@ Fleet console, takes precedence over the new default.
 
 | Id | Name | Faces | What it looks like |
 |---|---|---|---|
-| `shipyard` | Shipyard (**the default**) | Barlow Condensed, Barlow Semi Condensed | graphite panels, mint controls, gold prices, marked rows and segmented gauges |
+| `shipyard` | EconSpace (**the default**) | IBM Plex Sans, IBM Plex Mono | square graphite panels, warm white labels, cool highlights, amber flight readings and segmented gauges |
 | `fleet` | Fleet console | Barlow Condensed, Barlow Semi Condensed | dense, steel blue, square, 1 px frames, an accent stripe on each title |
 | `glass` | Glass HUD | Oxanium, Exo 2 | cyan on dark glass, chamfered corners, a soft glow on titles and the selection; blur behind windows as a setting |
 | `industrial` | Industrial | Chakra Petch, IBM Plex Mono for figures | amber, 2 px frames, solid chosen tabs, dashed dividers, striped bars, a hard shadow |
@@ -426,9 +503,11 @@ values were cut short and labels ran together until the window was reopened. A l
 compares `Ui::FontGeneration()` when it begins and makes Clay forget its measures when the
 fonts have changed (`layout_tests.cpp` holds it).
 
-A theme file is read strictly: an unknown field or a missing one is a load error (a theme
-that fails keeps the one in use; at start, the default, and failing that the built-in
-values in `Theme.h`, which are the same as `shipyard.json`). Colours are `"#RRGGBB"` or
+The theme loader rejects unknown fields and missing required fields. An optional
+`colors.instrument` sets the system symbol, charge, speed ticks and target guidance.
+It defaults to `colors.accent` for older themes. A failed load preserves the active
+theme. At startup the fallback is the default theme, then the built-in values in
+`Theme.h` matching `shipyard.json`. Colours are `"#RRGGBB"` or
 `"#RRGGBBAA"`, and a window's `panel` is opaque in every shipped theme but glass, whose
 panel lets a few percent through -- translucent, the text of the window behind ran into the
 one in front. The `standing` colours are allegiance

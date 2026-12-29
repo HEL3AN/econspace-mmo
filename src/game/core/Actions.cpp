@@ -50,6 +50,8 @@ Action Make(Verb verb, const std::string& detail = std::string(), float distance
 // guns address.
 void AddLock(std::vector<Action>& out, const Target& t)
 {
+    if (t.id == 0)
+        return;
     if (!t.locked)
     {
         out.push_back(Make(Verb::Lock));
@@ -58,6 +60,8 @@ void AddLock(std::vector<Action>& out, const Target& t)
     if (!t.active)
         out.push_back(Make(Verb::SetActive));
     out.push_back(Make(Verb::Unlock));
+    if (t.active && t.held)
+        out.push_back(Make(Verb::Attack));
 }
 }  // namespace
 
@@ -208,6 +212,14 @@ float DefaultRange(float size)
     return size * HOLD_RANGES[1];
 }
 
+std::optional<Action> CombatAction(const std::vector<Action>& actions)
+{
+    for (const Action& a : actions)
+        if (a.verb == Verb::Lock || a.verb == Verb::SetActive || a.verb == Verb::Attack)
+            return a;
+    return std::nullopt;
+}
+
 std::vector<Action> For(const Target& t, Vector2 from)
 {
     std::vector<Action> out;
@@ -247,10 +259,7 @@ std::vector<Action> For(const Target& t, Vector2 from)
     {
         case EntityKind::Station: out.push_back(Make(Verb::Dock)); break;
         case EntityKind::Field: out.push_back(Make(Verb::Mine)); break;
-        case EntityKind::Npc:
-            AddLock(out, t);
-            out.push_back(Make(Verb::Attack));
-            break;
+        case EntityKind::Npc: AddLock(out, t); break;
         case EntityKind::Derelict:
             if (!t.looted)
                 out.push_back(Make(Verb::Investigate));
@@ -292,17 +301,13 @@ std::vector<Action> For(const Target& t, Vector2 from)
                 if (t.abandoned)
                     out.push_back(Make(Verb::Take));
                 AddLock(out, t);
-                out.push_back(Make(Verb::Attack));
             }
             break;
         // Another pilot's ship may be shot at (#431 slice 10); the server decides whether
         // that is a crime. One's own is scenery here.
         case EntityKind::PlayerShip:
             if (!t.mine)
-            {
                 AddLock(out, t);
-                out.push_back(Make(Verb::Attack));
-            }
             break;
         // Scenery: going there is all there is to do with them.
         case EntityKind::Star:

@@ -54,6 +54,10 @@ struct View
 // should get a partial answer, not a failure.
 std::string Describe(const View& view, Detail detail);
 
+// Use both positions and velocities from the same snapshot. The pilot's
+// predicted velocity can already be several ticks ahead in a turn.
+float AngularVelocityOf(const Proto::PlayerView& pilot, const Proto::EntitySnapshot& target);
+
 // How much of a full volley would land, from the pilot's view (#619, #685).
 // The target card and the agent describe the same estimate. Only the server deals damage.
 struct VolleyEstimate
@@ -61,6 +65,7 @@ struct VolleyEstimate
     float       quality = 0.0f;
     std::string percent;
     bool        trackingLimited = false;
+    float       holdRange = 0.0f;  // furthest range before any damaging gun enters falloff
 };
 VolleyEstimate EstimateVolley(const std::vector<Ships::Gun>& guns, float distance, float omega,
                               float signature);
