@@ -77,31 +77,33 @@ enum class PanelStyle
     Glass,  // a sheen down from the top, and the cut corners drawn in the accent
 };
 
+constexpr const char* DEFAULT_THEME = "shipyard";
+
 struct Theme
 {
-    std::string id = "fleet";            // its file's name, without .json
-    std::string name = "Fleet console";  // what Settings calls it
+    std::string id = DEFAULT_THEME;  // its file's name, without .json
+    std::string name = "Shipyard";   // what Settings calls it
 
     struct Colors
     {
-        Color panel{ 13, 17, 23, 255 };         // a window's body: opaque, nothing shows through
-        Color border{ 43, 53, 66, 255 };        // its outline, and dividers
-        Color title{ 21, 28, 37, 255 };         // its title bar
-        Color titleText{ 174, 189, 204, 255 };  // the title written on it
-        Color accent{ 141, 178, 216, 255 };
-        Color text{ 201, 211, 222, 255 };
-        Color dim{ 125, 139, 155, 255 };      // labels, and whatever is off
-        Color good{ 111, 191, 138, 255 };     // healthy, complete
-        Color warn{ 217, 180, 90, 255 };      // attention
-        Color bad{ 212, 97, 79, 255 };        // damage, failure
-        Color money{ 227, 194, 107, 255 };    // credits, wherever they are shown
-        Color track{ 42, 51, 64, 90 };        // the empty part of a bar or slider
-        Color hover{ 141, 178, 216, 26 };     // under the cursor
-        Color selected{ 141, 178, 216, 46 };  // the chosen row of a table, the open tab
-        Color onAccent{ 11, 15, 20, 255 };    // text on a solid accent fill
-        Color backdrop{ 6, 8, 12, 255 };      // behind the windows where there is no world: docked
-        Color shade{ 6, 8, 14, 235 };         // over the world, under a screen drawn on it: the map
-        Color sensor{ 5, 10, 9, 255 };        // the sensor screen's ground: opaque, a readout
+        Color panel{ 21, 25, 30, 255 };         // a window's body: opaque, nothing shows through
+        Color border{ 58, 69, 80, 255 };        // its outline, and dividers
+        Color title{ 37, 45, 53, 255 };         // its title bar
+        Color titleText{ 248, 250, 252, 255 };  // the title written on it
+        Color accent{ 108, 227, 208, 255 };
+        Color text{ 221, 230, 238, 255 };
+        Color dim{ 164, 179, 190, 255 };      // labels, and whatever is off
+        Color good{ 137, 217, 162, 255 };     // healthy, complete
+        Color warn{ 255, 172, 117, 255 };     // attention
+        Color bad{ 255, 134, 127, 255 };      // damage, failure
+        Color money{ 248, 198, 96, 255 };     // credits, wherever they are shown
+        Color track{ 73, 88, 100, 136 };      // the empty part of a bar or slider
+        Color hover{ 108, 227, 208, 22 };     // under the cursor
+        Color selected{ 108, 227, 208, 44 };  // the chosen row of a table, the open tab
+        Color onAccent{ 10, 26, 26, 255 };    // text on a solid accent fill
+        Color backdrop{ 11, 15, 19, 255 };    // behind the windows where there is no world: docked
+        Color shade{ 9, 13, 18, 237 };        // over the world, under a screen drawn on it: the map
+        Color sensor{ 9, 15, 18, 255 };       // the sensor screen's ground: opaque, a readout
     } colors;
 
     // Allegiance, as the *instruments* say it (#117): the overview, the radar, the sensor
@@ -113,11 +115,11 @@ struct Theme
     // shape, and the player can swap these for an orange/blue palette (ColourBlindSetting).
     struct Standing
     {
-        Color own{ 103, 212, 224, 255 };
-        Color friendly{ 111, 168, 232, 255 };
-        Color neutral{ 201, 204, 196, 255 };
-        Color hostile{ 224, 96, 79, 255 };
-        Color unowned{ 118, 128, 143, 255 };
+        Color own{ 114, 217, 245, 255 };
+        Color friendly{ 142, 184, 255, 255 };
+        Color neutral{ 206, 213, 217, 255 };
+        Color hostile{ 255, 128, 109, 255 };
+        Color unowned{ 154, 167, 177, 255 };
     } standing;
 
     struct Metrics
@@ -141,7 +143,7 @@ struct Theme
         float titleMark = 2.0f;     // an accent stripe down the left of a title bar; 0 for none
         float tabMark = 2.0f;       // the line under the chosen tab, in the underline style
         float windowRadius = 0.0f;  // a window's corners, rounded or cut (style.corner)
-        float rowMark = 0.0f;       // an accent bar down the left of a table's lit row
+        float rowMark = 2.0f;       // an accent bar down the left of a table's lit row
     } metrics;
 
     // In pixels of em at a scale of 1, as CSS means a font size (Ui::Fonts).
@@ -150,7 +152,7 @@ struct Theme
         float small = 11.0f;
         float label = 12.0f;  // what a value is
         float body = 13.0f;   // the value itself, and running text
-        float title = 13.0f;  // a window's title
+        float title = 14.0f;  // a window's title
         float heading = 21.0f;
     } fontSize;
 
@@ -161,7 +163,7 @@ struct Theme
     {
         FaceSpec regular{ "fonts/BarlowSemiCondensed-Regular.ttf" };
         FaceSpec strong{ "fonts/BarlowSemiCondensed-SemiBold.ttf" };
-        FaceSpec heading{ "fonts/BarlowCondensed-SemiBold.ttf", TextCase::Upper, 0.1f };
+        FaceSpec heading{ "fonts/BarlowCondensed-SemiBold.ttf", TextCase::Upper, 0.06f };
         FaceSpec numbers{ "fonts/BarlowSemiCondensedTnum-Regular.ttf" };
     } fonts;
 
@@ -179,9 +181,9 @@ struct Theme
     {
         Corner     corner = Corner::Square;
         TitleBar   titleBar = TitleBar::Solid;
-        TabStyle   tabs = TabStyle::Underline;
+        TabStyle   tabs = TabStyle::Filled;
         LineStyle  divider = LineStyle::Solid;
-        BarStyle   bar = BarStyle::Solid;
+        BarStyle   bar = BarStyle::Striped;
         Shadow     shadow = Shadow::None;
         PanelStyle panel = PanelStyle::Flat;
         // 0..1: how strongly titles, the chosen tab, the lit row and bars glow in their own
@@ -218,7 +220,6 @@ struct ThemeEntry
     std::string id, name;
 };
 std::vector<ThemeEntry> ListThemes(const std::string& dir, std::string* problems = nullptr);
-constexpr const char*   DEFAULT_THEME = "fleet";
 
 // "#RRGGBB" or "#RRGGBBAA".
 bool ParseColor(const std::string& text, Color& out);
@@ -272,7 +273,7 @@ void UseAutoUserScale(float s);  // SetUserScale, as the machine's default: not 
 constexpr float MIN_USER_SCALE = 0.75f;
 constexpr float MAX_USER_SCALE = 2.5f;
 
-// This machine's interface settings: { "version": 2, "scale": 1.25, "theme": "fleet",
+// This machine's interface settings: { "version": 2, "scale": 1.25, "theme": "shipyard",
 // "blur": false, "colourBlind": false }. "scale" is written only when the player chose one;
 // version 1 wrote it always, so a version-1 file's 1.0 is read as no choice at all.
 // Next to the executable like the window layout, because they belong to the display, not

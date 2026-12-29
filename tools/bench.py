@@ -64,6 +64,10 @@ def run_scene(bin_dir, port, scene, args, account):
     if out.returncode or not lines:
         sys.stderr.write(out.stderr[-2000:])
         sys.exit("scene %s failed (exit %d, %d results)" % (scene, out.returncode, len(lines)))
+    for row in lines:
+        if args.theme and row["settings"]["theme"] != args.theme:
+            sys.exit("scene %s used theme %s, expected %s"
+                     % (scene, row["settings"]["theme"], args.theme))
     return lines
 
 

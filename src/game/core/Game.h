@@ -267,7 +267,7 @@ private:
     // Docked (#297): the station's hall where the world would be, and its windows on the desk
     // -- the station itself, its market and its hangar -- with the missions window beside
     // them. GameStation.cpp.
-    void DrawStationHall();
+    bool DrawStationHall();                       // true if a berth was presented to the renderer
     void DrawStationContent(const Ui::Frame& f);  // who runs it, the account, undock
     void DrawMarketContent(const Ui::Frame& f);   // what it pays for what is in the hold
     void DrawHangarContent(const Ui::Frame& f);   // the hulls: fly, switch, buy
@@ -456,6 +456,9 @@ private:
             MakeProxyFromLayout(const Proto::EntityLayout& el);  // proxy from layout
     Entity* FindEntityById(int id) const;  // live entity in the active system by id
     void ReconcileClientWorld();  // builds/updates the client's proxy entities from layout+snapshot
+    // Both flight and docked views draw two snapshot intervals behind the world clock.
+    Interpolation::Bracket SceneAt(double now) const { return interpolation_.Around(now - 0.1); }
+    bool ScenePose(const Interpolation::Bracket& around, int id, Interpolation::Pose& pose) const;
     void
     ApplyTradeAcks(const Proto::Snapshot& s);  // net: credit revenue from the server's sale acks
     void BuildNetworkBeams();  // net: combat beams from the snapshot (server computes combat)
@@ -743,7 +746,6 @@ private:
     std::string boardDest_;
     float       boardCollateral_ = 0.0f;
     int         lossSeen_ = 0;  // the last loss (Proto::LossView::seq) already shown (#344)
-    Ui::Layout  hallLayout_;
     // The inventory window (#472): the container shown, the good chosen in it, how many of it a
     // move carries (a new choice starts at all of it), and the filter typed.
     Ui::Layout  inventoryLayout_;

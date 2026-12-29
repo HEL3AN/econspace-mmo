@@ -188,8 +188,7 @@ bool Game::BenchAfterFrame()
             { "builtLook", graphics.builtLook },
             { "builtLookName", Render::BuiltLook::Name(graphics.builtLook) },
             { "treatment", graphics.treatment && treatment_.Available() },
-            { "theme",
-              Ui::ThemeSetting().empty() ? std::string(Ui::DEFAULT_THEME) : Ui::ThemeSetting() },
+            { "theme", Ui::CurrentTheme().id },  // includes --theme and fallback after a load error
         };
         j["frames"] = n;
         j["warmup"] = b.warm;
@@ -342,7 +341,7 @@ void Game::TelemetryAfterFrame()
         const GraphicsSettings graphics = CurrentGraphics(treatment_.Config());
         r.builtLook = graphics.builtLook;
         r.treatment = graphics.treatment && treatment_.Available();
-        r.theme = Ui::ThemeSetting();
+        r.theme = Ui::CurrentTheme().id;
         if (r.frames >= WINDOW / 2)
             clientLink_->Send(Proto::EncodePerfReport(r));
         Render::Perf::RecordSamples(false);

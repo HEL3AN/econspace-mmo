@@ -582,13 +582,19 @@ std::unique_ptr<Entity> Game::MakeProxyFromLayout(const Proto::EntityLayout& el)
     return e;
 }
 
-// Find a snapshot entity by id.
-static const Proto::EntitySnapshot* FindEnt(const std::vector<Proto::EntitySnapshot>& v, int id)
+bool Game::ScenePose(const Interpolation::Bracket& around, int id, Interpolation::Pose& pose) const
 {
-    for (const Proto::EntitySnapshot& e : v)
+    if (Interpolation::PoseOf(around, id, pose))
+        return true;
+    // A newly created object may only be in the fresh snapshot.
+    for (const Proto::EntitySnapshot& e : snapshot_.entities)
         if (e.id == id)
-            return &e;
-    return nullptr;
+        {
+            pose.pos = e.pos;
+            pose.heading = e.heading;
+            return true;
+        }
+    return false;
 }
 
 // Reconciles the client's proxy world from the received data: statics are built from the layout
@@ -688,22 +694,12 @@ void Game::ReconcileClientWorld()
     // buffer snapshots around renderTime. Smooths out snapshot jitter (the own
     // ship runs on prediction — it's not in clientWorld_).
     {
-        // Two snapshot intervals in the past, on the server's clock (#192), eased so it
-        // never runs backwards or jumps with one late packet.
-        const Interpolation::Bracket around =
-            interpolation_.Around(worldClock_.Now(GetTime()) - 0.1);
+        const Interpolation::Bracket around = SceneAt(worldClock_.Now(GetTime()));
         for (auto& e : clientWorld_)
         {
             Interpolation::Pose pose;
-            if (!Interpolation::PoseOf(around, e->GetId(), pose))
-            {
-                // Not in the buffer (just created): take it from the fresh snapshot.
-                const Proto::EntitySnapshot* cur = FindEnt(snapshot_.entities, e->GetId());
-                if (cur == nullptr)
-                    continue;
-                pose.pos = cur->pos;
-                pose.heading = cur->heading;
-            }
+            if (!ScenePose(around, e->GetId(), pose))
+                continue;
             e->SetPosition(pose.pos);
             if (e->GetKind() == EntityKind::Npc)
                 static_cast<NpcShip*>(e.get())->SetHeading(pose.heading);

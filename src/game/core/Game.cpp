@@ -163,6 +163,7 @@ Game::~Game()
 }
 void Game::Run()
 {
+    bool drewScene = false;
     while (!WindowShouldClose())
     {
         Render::Perf::BeginFrame();
@@ -171,7 +172,11 @@ void Game::Run()
         // down a step if solids in view are what the frame cannot afford. Not while a picture
         // or a measurement is being taken, which a slow machine would otherwise change.
         shapeBackend_.SetGovernor(shotPath_.empty() && perfFrames_ < 0 && !bench_);
-        shapeBackend_.NoteFrame(dt);
+        // A map covering the dock has no new counts from the backend. Do not charge
+        // that frame to the last visible station.
+        if (drewScene)
+            shapeBackend_.NoteFrame(dt);
+        drewScene = false;
         PlayScriptedClicks();
 
         // Pick up the current window size (it may have been resized with the mouse).
@@ -393,10 +398,8 @@ void Game::Run()
         const bool treatment = graphics.treatment && treatment_.Available();
         const bool treatHud = treatment && treatment_.Config().treatHud;
         const bool flying = (mode_ == GameMode::Flying);
-        // Docked, the station's hall and its windows are interface, not world, so they go
-        // through the chain only if the player asked for the interface to be treated.
-        // Otherwise the chain would be running over an empty scene and laying grain behind
-        // a menu.
+        // Keep the docked view and its windows together. Pay for a full-screen treatment
+        // over the berth only when the player asked for it on the interface.
         const bool useChain = treatment && (flying || treatHud) && (!shooting || shotTreated_);
 
         if (choosingStart_)
@@ -405,12 +408,13 @@ void Game::Run()
         {
             if (useChain)
                 treatment_.Begin(screenWidth_, screenHeight_, shooting ? &shotTarget_ : nullptr);
+            drewScene = flying;
             if (flying && blur)
                 backdrop_.Present();
             else if (flying)
                 DrawWorld();
             else
-                DrawStationHall();
+                drewScene = DrawStationHall();
             if (treatHud)
                 DrawHud();
             if (useChain)

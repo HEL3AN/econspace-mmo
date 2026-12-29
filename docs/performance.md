@@ -144,7 +144,9 @@ The separate **Software rendering** workflow compares graphics pull requests wit
 base on the same Linux runner. A manual run compares the selected commit with its first
 parent. Both Release builds finish before measurement. Each runs the six scenes with its
 own data under Xvfb at 1920×1080 with Mesa llvmpipe, two rendering threads, 30 warm-up
-frames and 90 measured frames per scene.
+frames and 90 measured frames per scene. Both runs explicitly select Fleet so a change
+to the default theme still gives a like-for-like comparison. To test another theme
+locally, pass its id to `tools/bench.py` with `--theme`.
 
 The job summary shows median frame time on the CPU clock, including presentation.
 Presentation is also listed separately so a wait at the swap is visible. A scene that

@@ -436,6 +436,46 @@ void Layout::Spacer(float units)
     Close();
 }
 
+void Layout::Subject(std::string_view name, std::string_view context)
+{
+    const Theme& t = CurrentTheme();
+    Column(Box().GrowX(),
+           [&]
+           {
+               if (!context.empty())
+                   Text(context, TextStyle::Caption().Tint(t.colors.accent).Wrap());
+               Text(name, TextStyle::Heading().Tint(t.colors.text).Wrap());
+           });
+}
+
+void Layout::Gauge(std::string_view label, float fraction, Color color, std::string_view note,
+                   bool stacked)
+{
+    const Theme& t = CurrentTheme();
+    const float  f = std::clamp(fraction, 0.0f, 1.0f);
+    char         value[8];
+    std::snprintf(value, sizeof(value), "%.0f%%", f * 100.0f);
+    Column(Box().GrowX().Gap(t.metrics.rowGap),
+           [&]
+           {
+               if (stacked)
+                   Text(label, TextStyle::Label().Wrap());
+               Row(Box().GrowX().Gap(t.metrics.rowGap).Align(Align::Start, Align::End),
+                   [&]
+                   {
+                       if (!stacked)
+                       {
+                           Text(label, TextStyle::Label().Wrap());
+                           Spacer();
+                       }
+                       if (!note.empty())
+                           Text(note, TextStyle::Label().Wrap());
+                       Text(value, { Face::Numbers, t.fontSize.body, t.colors.text });
+                   });
+               Bar(f, color);
+           });
+}
+
 void Layout::Bar(float fraction, Color color)
 {
     const Theme& t = CurrentTheme();
@@ -491,11 +531,49 @@ void Layout::Divider()
     Close();
 }
 
-bool Layout::Button(std::string_view id, std::string_view label, bool highlighted, bool enabled)
+bool Layout::WindowSwitch(std::string_view id, uint32_t index, std::string_view label, bool open,
+                          float height)
+{
+    const Theme& t = CurrentTheme();
+    const bool   hover = Hovered(id, index);
+    const float  mark = std::max(t.metrics.border, t.metrics.titleMark);
+    TextStyle    st = TextStyle::Caption().Tint(open || hover ? t.colors.accent : t.colors.text);
+    st.size = t.fontSize.small;
+    const float width = BoxOf(id, index).width;
+    Row(Box()
+            .Id(id, index)
+            .GrowX()
+            .Height(Size::Fixed(height))
+            .Align(Align::Start, Align::Center)
+            .Fill(hover  ? t.colors.hover
+                  : open ? t.colors.selected
+                         : Color{}),
+        [&]
+        {
+            Open(Box()
+                     .Width(Size::Fixed(mark))
+                     .Height(Size::Grow())
+                     .Fill(open ? t.colors.accent : Color{}));
+            Close();
+            Spacer();
+            if (width > 0.0f)
+                Text(Ellipsize(label, width - U(mark),
+                               [&](std::string_view x) { return TextWidthPx(st, x); }),
+                     st);
+            else
+                Text(label, st);
+            Spacer();
+        });
+    return hover && pointer_.pressed;
+}
+
+bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled)
 {
     const Theme& t = CurrentTheme();
     const bool   hover = enabled && Hovered(id);
-    highlighted = highlighted && enabled;
+    const bool   primary = enabled && role == ButtonRole::Primary;
+    const bool   selected = enabled && role == ButtonRole::Selected;
+    const Color  face = primary ? t.colors.accent : selected ? t.colors.selected : t.colors.title;
     // A label too long for the room wraps and the button grows taller, rather than holding
     // the row wider than its window and being cut off at the edge.
     Row(Box()
@@ -506,23 +584,25 @@ bool Layout::Button(std::string_view id, std::string_view label, bool highlighte
             .Align(Align::Center, Align::Center)
             // A button that cannot be pressed is dimmed through: fill, edge and text, so it
             // never reads as an ordinary one that merely does nothing (#648).
-            .Fill(!enabled ? Fade(t.colors.title, 0.45f)
-                  : hover  ? t.colors.hover
-                           : t.colors.title)
-            .Border(!enabled               ? Fade(t.colors.border, 0.45f)
-                    : highlighted || hover ? t.colors.accent
-                                           : t.colors.border,
+            .Fill(!enabled            ? Fade(t.colors.title, 0.45f)
+                  : hover && !primary ? t.colors.hover
+                                      : face)
+            .Border(!enabled                       ? Fade(t.colors.border, 0.45f)
+                    : primary && hover             ? t.colors.text
+                    : primary || selected || hover ? t.colors.accent
+                                                   : t.colors.border,
                     t.metrics.border)
             .ThemeCorners()
             // The lit one glows in a glowing theme: what is on stands out of the row.
-            .Paint(highlighted && t.style.glow > 0.0f ? PAINT_GLOW : 0)
+            .Paint((primary || selected) && t.style.glow > 0.0f ? PAINT_GLOW : 0)
             .Glow(t.colors.accent),
         [&]
         {
             Text(label, TextStyle::Caption()
-                            .Tint(!enabled ? Fade(t.colors.dim, 0.6f)
-                                  : hover  ? t.colors.accent
-                                           : t.colors.text)
+                            .Tint(!enabled            ? Fade(t.colors.dim, 0.6f)
+                                  : primary           ? t.colors.onAccent
+                                  : hover || selected ? t.colors.accent
+                                                      : t.colors.text)
                             .Wrap());
         });
     return hover && pointer_.pressed;

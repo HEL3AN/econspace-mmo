@@ -94,41 +94,62 @@ const Entity* Game::DockedStructure() const
     return e != nullptr && e->GetKind() == EntityKind::Structure ? e : nullptr;
 }
 
-// Where the world would be: the hall the windows stand in. A picture, not a window -- the
-// station's name, large and quiet, under whatever the player has open.
-void Game::DrawStationHall()
+// The berth behind the windows. The station window already names it and its owner.
+bool Game::DrawStationHall()
 {
-    using Ui::Box;
-    const Ui::Theme& t = Ui::CurrentTheme();
-    DrawRectangle(0, 0, screenWidth_, screenHeight_, t.colors.backdrop);
-    const Entity* structure = DockedStructure();
-    if ((dockedStation_ == nullptr && structure == nullptr) || hudHidden_)
-        return;
-    Ui::Layout& L = hallLayout_;
-    L.Begin({ 0.0f, 0.0f, (float)screenWidth_, (float)screenHeight_ }, Ui::Scale());
-    L.Column(Box()
-                 .Grow()
-                 .Pad(t.metrics.padding * 1.5f)
-                 .Gap(t.metrics.rowGap)
-                 .Align(Ui::Align::Center, Ui::Align::End),
-             [&]
-             {
-                 if (dockedStation_ == nullptr)  // a player's structure (#433)
-                 {
-                     L.Text(structure->GetName(), Ui::TextStyle::Heading().Tint(t.colors.dim));
-                     const auto el = layout_.byId.find(structure->GetId());
-                     L.Text(el != layout_.byId.end() ? OwnerLabel(el->second)
-                                                     : structure->GetOwner(),
-                            Ui::TextStyle::Label());
-                     return;
-                 }
-                 L.Text(dockedStation_->GetName(), Ui::TextStyle::Heading().Tint(t.colors.dim));
-                 L.Text(StationRoleName(dockedStation_->GetRole()) + "  ·  " +
-                            FactionName(dockedStation_->GetFaction()),
-                        Ui::TextStyle::Label());
-             });
-    L.End();
-    L.Draw();
+    DrawRectangle(0, 0, screenWidth_, screenHeight_, Ui::CurrentTheme().colors.backdrop);
+    const Entity* berth = dockedStation_ != nullptr ? dockedStation_ : DockedStructure();
+    if (berth == nullptr || screenWidth_ <= 0 || screenHeight_ <= 0)
+        return false;
+
+    // Frame it above Station beside the stack of tabs. Use the defaults so moving a
+    // window never moves the picture under it. With the HUD hidden the whole view is free.
+    Rectangle frame{ 0.0f, 0.0f, (float)screenWidth_, (float)screenHeight_ };
+    if (!hudHidden_)
+    {
+        const Ui::DeskLayout& desk = desk_.Layout();
+        const int             station = desk.Find(WIN_STATION);
+        const int             market = desk.Find(WIN_MARKET);
+        if (station == Ui::DeskLayout::NONE || market == Ui::DeskLayout::NONE ||
+            desk.Covered(station))
+            return false;
+        const Rectangle panel = desk.Spec(station).place;
+        const Rectangle stack = desk.Spec(market).place;
+        const float     scale = std::min({ Ui::Scale(), frame.width / std::max(1.0f, stack.x),
+                                           frame.height / std::max(1.0f, panel.y) });
+        if (panel.y > stack.y)
+            frame = { panel.x * scale, stack.y * scale, panel.width * scale,
+                      (panel.y - stack.y) * scale };
+    }
+
+    // In dock the flight proxies stop updating. Sample just the berth and the system's
+    // lights on the same clock as in flight, so an orbiting station still turns in the light.
+    const double                 now = WorldNow();
+    const Interpolation::Bracket around = SceneAt(now);
+    auto                         describe = [&](const Entity& e)
+    {
+        Render::Item        item = e.Describe();
+        Interpolation::Pose pose;
+        if (ScenePose(around, item.id, pose))
+            item.pos = pose.pos;
+        return item;
+    };
+    std::vector<Render::Item> lights;
+    for (const auto& e : clientWorld_)
+        if (const Archetype* a = e->GetArchetype(); a != nullptr && a->visual.lightRadius > 0.0f)
+            lights.push_back(describe(*e));
+
+    const Render::Item item = describe(*berth);
+    const float        reach = item.shape != nullptr ? Render::Reach(*item.shape, item.id) : 1.0f;
+    Camera2D           view{};
+    view.target = item.pos;
+    view.offset = { frame.x + frame.width * 0.5f, frame.y + frame.height * 0.5f };
+    view.zoom = 0.47f * std::min(frame.width, frame.height) / std::max(0.001f, item.size * reach);
+    DrawStarfield();
+    BeginMode2D(view);
+    Render::Present({ item }, Render::LightsFrom(lights), view, shapeBackend_, now);
+    EndMode2D();
+    return true;
 }
 
 // The station's own window: whose it is and what they think of this pilot, the account,
@@ -158,7 +179,7 @@ void Game::DrawStationContent(const Ui::Frame& f)
                     Box().Grow().Id("info").Gap(t.metrics.rowGap),
                     [&]
                     {
-                        L.Text(structure->GetName(), TextStyle::Title());
+                        L.Subject(structure->GetName(), "Structure");
                         const auto el = layout_.byId.find(structure->GetId());
                         L.Field("Owner",
                                 el != layout_.byId.end() ? OwnerLabel(el->second)
@@ -178,7 +199,7 @@ void Game::DrawStationContent(const Ui::Frame& f)
                         DrawLicenceOffer(L);
                         DrawTransfer(L, *structure);
                     });
-                if (L.Button("undock", "Undock", true))
+                if (L.Button("undock", "Undock"))
                     Undock();
                 return;
             }
@@ -189,8 +210,8 @@ void Game::DrawStationContent(const Ui::Frame& f)
                 Box().Grow().Id("info").Gap(t.metrics.rowGap),
                 [&]
                 {
-                    L.Text(dockedStation_->GetName(), TextStyle::Title());
-                    L.Text(StationRoleName(dockedStation_->GetRole()), TextStyle::Label());
+                    L.Subject(dockedStation_->GetName(),
+                              StationRoleName(dockedStation_->GetRole()));
                     // Who runs it, as this pilot sees them (#117).
                     L.Field("Owner", FactionName(sf), StandingColor(sf));
                     L.Field("Standing",
@@ -230,7 +251,7 @@ void Game::DrawStationContent(const Ui::Frame& f)
                     }
                     DrawLicenceOffer(L);  // building in this system (#431 slice 6, #509)
                 });
-            if (L.Button("undock", "Undock", true))
+            if (L.Button("undock", "Undock"))
                 Undock();
         });
     L.End();
@@ -307,13 +328,13 @@ void Game::DrawMarketContent(const Ui::Frame& f)
         if (marketSel_ < 0)
             return;
         const StationList::MarketRow& m = rows[marketSel_];
-        L.Text(m.name, TextStyle::Title());
-        L.Text(TIERS[std::clamp(m.tier, 0, 2)], TextStyle::Label());
-        L.Field("Pays you", TextFormat("%.1f cr a unit", m.perUnit), t.colors.money);
-        L.Field("Costs you", TextFormat("%.1f cr a unit", m.buyUnit), t.colors.money);
+        L.Subject(m.name, TIERS[std::clamp(m.tier, 0, 2)]);
+        L.Field("Fee included", TextFormat("%.1f%%", in.fee * 100.0), t.colors.dim);
+        L.Field("Sell one", TextFormat("%.1f cr", m.perUnit), t.colors.money);
+        L.Field("Buy one", TextFormat("%.1f cr", m.buyUnit), t.colors.money);
         const int volume = Goods::Volume(m.type);
-        L.Field("Room a unit takes", TextFormat("%d m3", volume), t.colors.text);
-        L.Field("Costs you per room", TextFormat("%.1f cr", m.buyUnit / volume), t.colors.money);
+        L.Field("Volume per unit", TextFormat("%d m3", volume), t.colors.text);
+        L.Field("Cost per m3", TextFormat("%.1f cr", m.buyUnit / volume), t.colors.money);
         L.Field("In the hold", m.hold > 0 ? InventoryList::Units(m.type, m.hold) : "none",
                 t.colors.text);
         const InventoryList::Reserved reserved = InventoryList::ReservedFor(snapshot_);
@@ -341,7 +362,7 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                   {
                       if (L.Button("sell", TextFormat("Sell %d", amount)))
                           RequestSell(m.type, amount);
-                      if (L.Button("sellall", "Sell all", true))
+                      if (L.Button("sellall", "Sell all"))
                           RequestSell(m.type, m.hold);
                   });
             // The units a mission needs are only sold on a second click (#650).
@@ -358,7 +379,8 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                     pendingSell_ = {};
                 }
                 if (freeHere > 0 &&
-                    L.Button("sellfree", TextFormat("Sell only the free %d", freeHere), true))
+                    L.Button("sellfree", TextFormat("Sell only the free %d", freeHere),
+                             Ui::ButtonRole::Primary))
                 {
                     SellCargo(m.type, freeHere);
                     pendingSell_ = {};
@@ -382,22 +404,23 @@ void Game::DrawMarketContent(const Ui::Frame& f)
             L.Row(Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
                   [&]
                   {
-                      L.Text("Buy", TextStyle::Label());
+                      L.Text("Units", TextStyle::Label());
                       L.NumberField("buyamount", buyAmount_, 1.0f, (float)m.canBuy);
                   });
             const int amount = std::clamp((int)buyAmount_, 1, m.canBuy);
-            L.Row(
-                Box().GrowX().Gap(t.metrics.rowGap),
-                [&]
-                {
-                    if (L.Button("buy", TextFormat("Buy %d  ~%.0f cr", amount, m.buyUnit * amount)))
-                        BuyCargo(m.type, amount);
-                    // The most there is room and money for -- only when it is more than the
-                    // amount above, or the two buttons say the same thing (#427).
-                    if (m.canBuy > amount &&
-                        L.Button("buymax", TextFormat("Buy most: %d", m.canBuy), true))
-                        BuyCargo(m.type, m.canBuy);
-                });
+            L.Field("To hold", TextFormat("%d m3", amount * volume), t.colors.text);
+            L.Field("Est. cost", TextFormat("~%.0f cr", m.buyUnit * amount), t.colors.money);
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                  [&]
+                  {
+                      if (L.Button("buy", TextFormat("Buy %d", amount), Ui::ButtonRole::Primary))
+                          BuyCargo(m.type, amount);
+                      // The most there is room and money for -- only when it is more than the
+                      // amount above, or the two buttons say the same thing (#427).
+                      if (m.canBuy > amount &&
+                          L.Button("buymax", TextFormat("Buy most: %d", m.canBuy)))
+                          BuyCargo(m.type, m.canBuy);
+                  });
         }
         // The hangar here (#472): sold from and bought into as the hold is.
         const Proto::HangarView& hg = snapshot_.player.hangar;
@@ -438,9 +461,7 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                         BuyCargo(m.type, n, "hangar");
                 });
         }
-        L.Text(TextFormat("Every unit traded moves the price of the next. A fee of %.1f%% is "
-                          "paid on every trade.",
-                          MarketFeeHere() * 100.0),
+        L.Text("Each unit traded moves the price of the next.",
                TextStyle::Small().Tint(t.colors.dim).Wrap());
     };
 
@@ -449,45 +470,48 @@ void Game::DrawMarketContent(const Ui::Frame& f)
     TakeMarketDrop(L);
     // A good dragged over the market (#472) lights the whole window: it is the target.
     const bool lit = L.DropHover("marketdrop", 0, "goods");
-    L.Column(
-        Box()
-            .Grow()
-            .Gap(t.metrics.gap)
-            .Id("marketdrop")
-            .Border(lit ? t.colors.accent : Color{}, lit ? 1.0f : 0.0f),
-        [&]
-        {
-            L.Row(Box().GrowX().Gap(t.metrics.padding),
-                  [&]
-                  {
-                      L.Field("Hold",
-                              InventoryList::Room(snapshot_.player.cargoUsed,
-                                                  snapshot_.player.cargoCap),
-                              t.colors.text);
-                      L.Field("Money", TextFormat("%.0f cr", player_.GetMoney()), t.colors.money);
-                  });
-            auto list = [&]
-            {
-                const Ui::TableEvents ev = L.Table(table);
-                if (ev.clicked >= 0)
-                    marketSel_ = ev.clicked;
-            };
-            auto pane = [&](Box box)
-            { L.Scroll(box.Id("details").Gap(t.metrics.rowGap), details); };
-            if (wide)
-                L.Row(Box().Grow().Gap(t.metrics.padding),
-                      [&]
-                      {
-                          L.Column(Box().Width(Size::Percent(0.58f)).Height(Size::Grow()), list);
-                          pane(Box().Grow());
-                      });
-            else
-            {
-                L.Column(Box().GrowX().Height(Size::Percent(0.42f)), list);
-                L.Divider();
-                pane(Box().Grow());
-            }
-        });
+    L.Column(Box()
+                 .Grow()
+                 .Gap(t.metrics.gap)
+                 .Id("marketdrop")
+                 .Border(lit ? t.colors.accent : Color{}, lit ? 1.0f : 0.0f),
+             [&]
+             {
+                 L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                       [&]
+                       {
+                           L.Text("Hold", TextStyle::Label());
+                           L.Text(InventoryList::Room(snapshot_.player.cargoUsed,
+                                                      snapshot_.player.cargoCap),
+                                  TextStyle::Body().Wrap());
+                           L.Spacer();
+                           L.Text("Money", TextStyle::Label());
+                           L.Text(TextFormat("%.0f cr", player_.GetMoney()),
+                                  TextStyle::Strong().Tint(t.colors.money));
+                       });
+                 auto list = [&]
+                 {
+                     const Ui::TableEvents ev = L.Table(table);
+                     if (ev.clicked >= 0)
+                         marketSel_ = ev.clicked;
+                 };
+                 auto pane = [&](Box box)
+                 { L.Scroll(box.Id("details").Gap(t.metrics.rowGap), details); };
+                 if (wide)
+                     L.Row(Box().Grow().Gap(t.metrics.padding),
+                           [&]
+                           {
+                               L.Column(Box().Width(Size::Percent(0.58f)).Height(Size::Grow()),
+                                        list);
+                               pane(Box().Grow());
+                           });
+                 else
+                 {
+                     L.Column(Box().GrowX().Height(Size::Percent(0.42f)), list);
+                     L.Divider();
+                     pane(Box().Grow());
+                 }
+             });
     L.End();
     L.Draw();
 }
@@ -625,7 +649,7 @@ void Game::DrawHangarContent(const Ui::Frame& f)
         if (hangarSel_ < 0)
             return;
         const StationList::HangarRow& h = rows[hangarSel_];
-        L.Text(h.name, TextStyle::Title());
+        L.Subject(h.name, h.berth == StationList::Berth::ForSale ? "For sale" : state(h));
         // Read off the hull's design (#279 step 5), as the server flies it.
         L.Field("Top speed", TextFormat("%.0f u/s", h.speed), t.colors.text);
         L.Field("Turn", TextFormat("%.1f rad/s", h.turn), t.colors.text);
@@ -1098,21 +1122,16 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
         {
             const std::vector<std::string>& types = Archetypes::ShipCatalogue().damageTypes;
             float                           typed = 0.0f;
-            auto                            share = [&](const std::string& what, float f)
-            {
-                L.Field(what, std::string(TextFormat("%.0f%%", f * 100.0f)), t.colors.text);
-                L.Bar(f, t.colors.accent);
-            };
             if (q.after.damage > 0.0f)
                 L.Text("Damage mix", TextStyle::Small().Tint(t.colors.dim));
             for (size_t k = 0; k < types.size() && k < q.after.mix.size(); k++)
                 if (q.after.mix[k] > 0.005f)
                 {
                     typed += q.after.mix[k];
-                    share(types[k], q.after.mix[k]);
+                    L.Gauge(types[k], q.after.mix[k], t.colors.accent);
                 }
             if (q.after.damage > 0.0f && typed < 0.995f)
-                share("untyped", 1.0f - typed);
+                L.Gauge("untyped", 1.0f - typed, t.colors.accent);
         }
         // Weapon groups (#619 slice 3): every weapon of the ship as it flies now, with a group to
         // pick for it (1-4). Group 1 is what Space fires; the module bar's digits and the `module`
@@ -1195,7 +1214,7 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
                           label += "  " + Credits(q.price) + " cr";
                       const std::vector<Actions::Action> apply =
                           Actions::ForRefit(fitDraft_, q.ok, q.changed);
-                      if (L.Button("apply", label, !apply.empty(), !apply.empty()))
+                      if (L.Button("apply", label, Ui::ButtonRole::Primary, !apply.empty()))
                           Perform(apply.front(), 0, { 0.0f, 0.0f });
                   }
                   if (L.Button("reset", "Reset"))
