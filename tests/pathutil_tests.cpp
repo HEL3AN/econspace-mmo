@@ -74,8 +74,8 @@ TEST_CASE("the client's file lookups survive a folder with Cyrillic in its name"
     // The shipped theme, copied in, and a json file beside it.
     std::error_code ec;
     fs::create_directories(dir.path / "ui_themes", ec);
-    fs::copy_file(fs::path(TEST_DATA_DIR) / "ui_themes" / "fleet.json",
-                  dir.path / "ui_themes" / "fleet.json", ec);
+    const auto theme = fs::path("ui_themes") / (std::string(Ui::DEFAULT_THEME) + ".json");
+    fs::copy_file(fs::path(TEST_DATA_DIR) / theme, dir.path / theme, ec);
     REQUIRE_FALSE(ec);
     {
         std::ofstream out(narrow + "factions.json");

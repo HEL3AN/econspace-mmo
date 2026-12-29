@@ -4,11 +4,9 @@ How a window is declared, laid out, themed and given the mouse. The design and i
 reasons are in issue #297; this is the part a new screen needs. Everything named here
 lives in `src/engine/ui/`.
 
-Status (revised 2026-10-23): **a current reference for what is built.** The framework of
-#297 is complete and that issue is closed; what is left is polish from the 0.1 playtest
-(#427). Since this file was last rewritten (2026-10-11) the scanner (#414), chat (#410) and
-corporation (#416) windows were added the same way, `Game::SetupWindows`, and nothing about
-the framework changed.
+The design system (#697) extends the window framework (#297). A screen supplies content
+and actions, the widget library decides how to present them, and a theme supplies the
+visual values. They all use the same desk, including after a theme or scale change.
 
 ## The pieces
 
@@ -21,6 +19,52 @@ the framework changed.
 | Desk | `Desk.h`, `DeskLayout.h` | which windows exist, where, which is in front, who has the mouse, Esc |
 | Window | `Window.h` | the frame: title bar or tab strip, pin, collapse and close buttons, resize grip |
 | Layout | `Layout.h` | rows, columns, text and widgets inside a window, solved by Clay |
+
+## Choosing components
+
+Start with what a pilot is doing. In a dense list, keep rows short and numbers aligned.
+Give the selected object room to explain itself in the details pane. A change of selection
+should leave the controls for acting on it in reach.
+
+| Intent | Component | Example in the client |
+|---|---|---|
+| Identify what the details describe | `Subject(name, context)` sets the context in the caption face above a wrapping name in the heading face | Station and role, good and tier, hull and berth, mission and board |
+| Read a value | `Field(label, value, color)` puts the value at the far edge | Volume, fee, estimated cost |
+| Read a fraction | `Gauge(label, fraction, color, note)` pairs tabular digits with a bar, with an optional short note | The same shield reading on Status and Selected Item |
+| Switch windows | `WindowSwitch` marks open windows with a leading stripe and tint | The menu uses the desk's slots and fits them to the screen |
+| Choose one view | `Tabs` inside a window, or a stack on the desk | Active missions and offers, or the windows at a station |
+| Reflect a continuing state | `ButtonRole::Selected` lights the outline and caption. The boolean button overload selects this role when true | The manoeuvre the ship is flying |
+| Commit a choice | `ButtonRole::Primary` uses `accent` with `onAccent` text | Dock, accept a mission, buy the specified quantity, apply a fit |
+| Offer another action | `ButtonRole::Normal`, the default | Undock or buy the maximum instead of the chosen amount |
+
+Use one primary action per decision. Keep bulk operations, destructive alternatives
+and overrides secondary. A disabled command loses its emphasis and cannot report a click.
+Every role uses the same wrapping, input gate and theme corners. Use a word or shape
+alongside colour so a setting or status remains legible without distinguishing hues.
+
+When shields, armour and hull share one row in the target window, pass `stacked = true`
+to `Gauge` to put the percentages below the labels. Two readings fit side by side
+with each percentage beside its label.
+
+For example, the market separates public bid and ask from what this pilot pays or
+receives. The selected good shows the fee, unit prices, volume and the estimated cost
+of the quantity beside the purchase control. The server settles the trade. A price
+that can move as units trade is an estimate.
+
+### Extending the system
+
+1. Reuse an existing model, action and window where they fit. Keep window and control ids
+   stable when restyling. Leave context, tab membership, focus, shortcuts and persisted
+   geometry with the desk.
+2. Choose the shared role first. If two views need the same new behaviour, put it on
+   `Ui::Layout` and pass in the data. A change to a gauge should reach both ships.
+3. Use current theme metrics and colours. To change one look, edit its JSON. For a new
+   required token, update the parser, built-in fallback, every theme and the theme tests
+   together. Keep the treatment and the low graphics override independent of the theme.
+4. Exercise narrow and wide layouts, scale changes, wrapping, pointer ownership and the
+   disabled state in headless tests. Inspect real frames with the default and another
+   theme. In the dock, move and restack windows, reopen the layout and undock. A background
+   picture has no hit target.
 
 ## Declaring a window
 
@@ -328,10 +372,11 @@ only promises to open it when the context returns. The rule is `DeskLayout`'s, a
 
 ## Docked
 
-Docked, there is no world to draw: the station's hall stands in for it (`DrawStationHall`,
-`colors.backdrop`, the station's name large and quiet), and the windows stand in the hall.
-The station is not a screen any more but windows in the `docked` context, each resizable, and
-grouped or stacked as tabs like any other:
+`DrawStationHall` frames the docked station or player structure above the default Station
+window. The entity describes itself for the same renderer as in flight, with the system's
+lights, graphics budgets and 2D fallback. No other world geometry is drawn. Moving a window
+leaves the picture in place. Hiding the HUD centres it. A covering screen skips the picture.
+The windows in the `docked` context resize, group and stack as tabs like any other.
 
 | Window | Id | What it is for |
 |---|---|---|
@@ -354,12 +399,13 @@ more than the account holds, says so instead of offering a button the server wou
 
 A theme is one whole file in `data/ui_themes/`, named by its id: colours, metrics, font
 sizes, the four faces and how text is set. The player picks one in Settings (Interface,
-Theme), and the choice is kept in `ui_settings.json`. Five ship, the four styles the owner
-chose from (#297) and the earlier look:
+Theme), and the choice is kept in `ui_settings.json`. Six themes ship. A saved choice, including
+Fleet console, takes precedence over the new default.
 
 | Id | Name | Faces | What it looks like |
 |---|---|---|---|
-| `fleet` | Fleet console (**the default**) | Barlow Condensed, Barlow Semi Condensed | dense, steel blue, square, 1 px frames, an accent stripe on each title |
+| `shipyard` | Shipyard (**the default**) | Barlow Condensed, Barlow Semi Condensed | graphite panels, mint controls, gold prices, marked rows and segmented gauges |
+| `fleet` | Fleet console | Barlow Condensed, Barlow Semi Condensed | dense, steel blue, square, 1 px frames, an accent stripe on each title |
 | `glass` | Glass HUD | Oxanium, Exo 2 | cyan on dark glass, chamfered corners, a soft glow on titles and the selection; blur behind windows as a setting |
 | `industrial` | Industrial | Chakra Petch, IBM Plex Mono for figures | amber, 2 px frames, solid chosen tabs, dashed dividers, striped bars, a hard shadow |
 | `clean` | Clean modern | IBM Plex Sans | rounded, a soft shadow, segmented tabs, titles in sentence case |
@@ -382,7 +428,7 @@ fonts have changed (`layout_tests.cpp` holds it).
 
 A theme file is read strictly: an unknown field or a missing one is a load error (a theme
 that fails keeps the one in use; at start, the default, and failing that the built-in
-values in `Theme.h`, which are the same as `fleet.json`). Colours are `"#RRGGBB"` or
+values in `Theme.h`, which are the same as `shipyard.json`). Colours are `"#RRGGBB"` or
 `"#RRGGBBAA"`, and a window's `panel` is opaque in every shipped theme but glass, whose
 panel lets a few percent through -- translucent, the text of the window behind ran into the
 one in front. The `standing` colours are allegiance
@@ -448,7 +494,8 @@ fails the build (#362):
 
 - **Contrast.** Every colour text is written in -- `text`, `dim`, `accent`, `good`, `warn`,
   `bad`, `money`, each `standing` -- is at least 4.5:1 (WCAG AA) against the panel laid over
-  the backdrop, and `titleText` and `dim` against the title bar. `Ui::Contrast` computes it.
+  the backdrop, `titleText` and `dim` against the title bar, and `onAccent` against
+  `accent` for primary commands and filled tabs. `Ui::Contrast` computes it.
 - **Size.** `fontSize.body` and `fontSize.title` are at least 13 px at a scale of 1.
 - **Standing is never colour alone.** "Own" is cyan in every theme, not the green that a
   deuteranope cannot tell from hostile red, and each standing is a shape as well

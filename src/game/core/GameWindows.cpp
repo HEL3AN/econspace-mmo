@@ -208,7 +208,7 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
         if (sel < 0)
             return;
         const MissionList::Row& m = rows[sel];
-        L.Text(m.title, TextStyle::Title());
+        L.Subject(m.title, offers ? "Mission offer" : "Active mission");
         L.Text(m.description, TextStyle::Body().Wrap());
         // Who gave it, in the instruments' colours: allegiance is the viewer's (#117).
         L.Field("Issuer", FactionName(m.faction), StandingColor(m.faction));
@@ -315,7 +315,8 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
                           const std::string id = "act" + std::to_string(k);
                           const bool        mission = acts[k].verb == Actions::Verb::Accept ||
                                                       acts[k].verb == Actions::Verb::HandIn;
-                          if (L.Button(id, acts[k].label, mission))
+                          if (L.Button(id, acts[k].label,
+                                       mission ? Ui::ButtonRole::Primary : Ui::ButtonRole::Normal))
                               Perform(acts[k], mission ? 0 : stationId, { 0.0f, 0.0f });
                       }
                   });

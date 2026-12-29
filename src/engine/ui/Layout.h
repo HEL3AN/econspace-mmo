@@ -333,6 +333,14 @@ struct DrawCommand
     Ui::Mark         mark = Ui::Mark::None;  // the fill drawn as this shape instead (Box::Mark)
 };
 
+// A selection describes state. A primary button commits the named action.
+enum class ButtonRole
+{
+    Normal,
+    Selected,
+    Primary,
+};
+
 class Layout
 {
 public:
@@ -394,15 +402,28 @@ public:
     // follows to the far end of a row).
     void Spacer(float units = 0.0f);
 
-    // --- Widgets: the beginning of the library --------------------------------------
+    // --- Instruments and controls --------------------------------------------------
+    // A name and its context, for example a station and its role.
+    void Subject(std::string_view name, std::string_view context);
+    // A labelled reading, with its fraction in digits as well as a bar.
+    // Stack the reading under its label for narrow columns of instruments.
+    void Gauge(std::string_view label, float fraction, Color color, std::string_view note = {},
+               bool stacked = false);
     void Bar(float fraction, Color color);  // a progress bar the width of its parent
     // A label on the left and its value on the right, on one line.
     void Field(std::string_view label, std::string_view value, Color valueColor);
     void Divider();
     // Returns true on the frame it was clicked. One that is not `enabled` is drawn dimmed, does
     // not light up under the cursor and is never clicked: there, saying what cannot be done.
-    bool Button(std::string_view id, std::string_view label, bool highlighted = false,
-                bool enabled = true);
+    bool Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled = true);
+    bool Button(std::string_view id, std::string_view label, bool selected = false,
+                bool enabled = true)
+    {
+        return Button(id, label, selected ? ButtonRole::Selected : ButtonRole::Normal, enabled);
+    }
+    // A window switch on the menu bar. The caller budgets the height for all visible slots.
+    bool WindowSwitch(std::string_view id, uint32_t index, std::string_view label, bool open,
+                      float height);
     // A square of colour to pick, `selected` ringed. One that is not `enabled` is drawn faded and
     // never clicked (#552: a band too close to the hull in lightness). True on the click.
     bool Swatch(std::string_view id, uint32_t index, Color color, bool selected,

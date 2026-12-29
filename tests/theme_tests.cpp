@@ -60,25 +60,52 @@ TEST_CASE("the default theme loads, and says what the built-in one says")
     CHECK(t.id == d.id);
     CHECK(t.name == d.name);
     CHECK(Same(t.colors.panel, d.colors.panel));
+    CHECK(Same(t.colors.border, d.colors.border));
+    CHECK(Same(t.colors.title, d.colors.title));
     CHECK(Same(t.colors.titleText, d.colors.titleText));
     CHECK(Same(t.colors.accent, d.colors.accent));
+    CHECK(Same(t.colors.text, d.colors.text));
     CHECK(Same(t.colors.dim, d.colors.dim));
+    CHECK(Same(t.colors.good, d.colors.good));
+    CHECK(Same(t.colors.warn, d.colors.warn));
+    CHECK(Same(t.colors.bad, d.colors.bad));
+    CHECK(Same(t.colors.money, d.colors.money));
+    CHECK(Same(t.colors.track, d.colors.track));
     CHECK(Same(t.colors.hover, d.colors.hover));
-    CHECK(Same(t.standing.hostile, d.standing.hostile));
-    CHECK(Same(t.standing.friendly, d.standing.friendly));
     CHECK(Same(t.colors.selected, d.colors.selected));
+    CHECK(Same(t.colors.onAccent, d.colors.onAccent));
     CHECK(Same(t.colors.backdrop, d.colors.backdrop));
     CHECK(Same(t.colors.shade, d.colors.shade));
     CHECK(Same(t.colors.sensor, d.colors.sensor));
+    CHECK(Same(t.standing.own, d.standing.own));
+    CHECK(Same(t.standing.friendly, d.standing.friendly));
+    CHECK(Same(t.standing.neutral, d.standing.neutral));
+    CHECK(Same(t.standing.hostile, d.standing.hostile));
+    CHECK(Same(t.standing.unowned, d.standing.unowned));
     CHECK(t.metrics.titleHeight == d.metrics.titleHeight);
-    CHECK(t.metrics.rowHeight == d.metrics.rowHeight);
-    CHECK(t.metrics.buttonHeight == d.metrics.buttonHeight);
+    CHECK(t.metrics.padding == d.metrics.padding);
+    CHECK(t.metrics.gap == d.metrics.gap);
+    CHECK(t.metrics.rowGap == d.metrics.rowGap);
     CHECK(t.metrics.radius == d.metrics.radius);
+    CHECK(t.metrics.border == d.metrics.border);
+    CHECK(t.metrics.barHeight == d.metrics.barHeight);
+    CHECK(t.metrics.buttonHeight == d.metrics.buttonHeight);
+    CHECK(t.metrics.resizeGrip == d.metrics.resizeGrip);
+    CHECK(t.metrics.rowHeight == d.metrics.rowHeight);
+    CHECK(t.metrics.scrollbar == d.metrics.scrollbar);
+    CHECK(t.metrics.snap == d.metrics.snap);
+    CHECK(t.metrics.tabWidth == d.metrics.tabWidth);
+    CHECK(t.metrics.sidePanel == d.metrics.sidePanel);
     CHECK(t.metrics.menuBar == d.metrics.menuBar);
     CHECK(t.metrics.formLabel == d.metrics.formLabel);
     CHECK(t.metrics.titleMark == d.metrics.titleMark);
     CHECK(t.metrics.tabMark == d.metrics.tabMark);
+    CHECK(t.metrics.windowRadius == d.metrics.windowRadius);
+    CHECK(t.metrics.rowMark == d.metrics.rowMark);
+    CHECK(t.fontSize.small == d.fontSize.small);
+    CHECK(t.fontSize.label == d.fontSize.label);
     CHECK(t.fontSize.body == d.fontSize.body);
+    CHECK(t.fontSize.title == d.fontSize.title);
     CHECK(t.fontSize.heading == d.fontSize.heading);
     CHECK(Same(t.fonts.regular, d.fonts.regular));
     CHECK(Same(t.fonts.strong, d.fonts.strong));
@@ -86,9 +113,6 @@ TEST_CASE("the default theme loads, and says what the built-in one says")
     CHECK(Same(t.fonts.numbers, d.fonts.numbers));
     CHECK(t.text.lineHeight == d.text.lineHeight);
     CHECK(t.text.gamma == d.text.gamma);
-    CHECK(Same(t.colors.onAccent, d.colors.onAccent));
-    CHECK(t.metrics.windowRadius == d.metrics.windowRadius);
-    CHECK(t.metrics.rowMark == d.metrics.rowMark);
     CHECK(t.style.corner == d.style.corner);
     CHECK(t.style.titleBar == d.style.titleBar);
     CHECK(t.style.tabs == d.style.tabs);
@@ -98,6 +122,7 @@ TEST_CASE("the default theme loads, and says what the built-in one says")
     CHECK(t.style.panel == d.style.panel);
     CHECK(t.style.glow == d.style.glow);
     CHECK(t.style.blurs == d.style.blurs);
+    CHECK(Same(t.style.blurPanel, d.style.blurPanel));
 }
 
 TEST_CASE("every shipped theme loads, is offered, and names fonts that are in the repository")
@@ -105,12 +130,10 @@ TEST_CASE("every shipped theme loads, is offered, and names fonts that are in th
     std::string                       problems;
     const std::vector<Ui::ThemeEntry> themes = Ui::ListThemes(ThemeDir(), &problems);
     CHECK_MESSAGE(problems.empty(), problems);
-    // The four the owner chose from (#297), and the earlier look.
-    REQUIRE(themes.size() >= 5);
-    bool hasDefault = false;
+    REQUIRE(themes.size() >= 6);
+    CHECK(themes.front().id == Ui::DEFAULT_THEME);  // Settings offers the default first
     for (const Ui::ThemeEntry& e : themes)
     {
-        hasDefault = hasDefault || e.id == Ui::DEFAULT_THEME;
         Ui::Theme   t;
         std::string error;
         REQUIRE(Ui::LoadTheme(ThemeDir() + e.id + ".json", t, error));
@@ -132,8 +155,21 @@ TEST_CASE("every shipped theme loads, is offered, and names fonts that are in th
             CHECK_MESSAGE(in.good(), (e.id + ": " + f->file));
         }
     }
-    CHECK(hasDefault);
-    CHECK(themes.front().id == Ui::DEFAULT_THEME);  // Settings offers the default first
+}
+
+TEST_CASE("a saved Fleet console choice survives the change of default to Shipyard")
+{
+    TempDir           dir;
+    const std::string path = dir.Path("ui_settings.json");
+    const std::string saved = Ui::ThemeSetting();
+    std::string       error;
+    Ui::SetThemeSetting("");
+    CHECK(Ui::ThemeSetting() == "shipyard");
+    std::ofstream(path) << R"({ "version": 2, "theme": "fleet" })";
+    REQUIRE(Ui::LoadUiSettings(path, error));
+    CHECK(Ui::ThemeSetting() == "fleet");
+    CHECK(Load(Ui::ThemeSetting()).name == "Fleet console");
+    Ui::SetThemeSetting(saved);
 }
 
 TEST_CASE("an unknown field is a load error, wherever it is")
@@ -186,10 +222,16 @@ TEST_CASE("a missing field is a load error too")
     CHECK(error.find("blurPanel") != std::string::npos);
 }
 
-TEST_CASE("the four styles and the earlier look say what they draw, in tokens")
+TEST_CASE("the shipped themes say what they draw, in tokens")
 {
-    // The defaults are Fleet console's, and Plain keeps the look it had before the tokens:
-    // switches that change nothing about either.
+    const Ui::Theme shipyard = Load("shipyard");
+    CHECK(shipyard.style.corner == Ui::Corner::Square);
+    CHECK(shipyard.style.tabs == Ui::TabStyle::Filled);
+    CHECK(shipyard.style.bar == Ui::BarStyle::Striped);
+    CHECK(shipyard.style.shadow == Ui::Shadow::None);
+    CHECK(shipyard.style.glow == 0.0f);
+    CHECK_FALSE(shipyard.style.blurs);
+
     const Ui::Theme fleet = Load("fleet");
     CHECK(fleet.style.corner == Ui::Corner::Square);
     CHECK(fleet.style.tabs == Ui::TabStyle::Underline);
@@ -367,10 +409,10 @@ TEST_CASE("contrast is WCAG's ratio, and a translucent colour is laid over its g
     CHECK(half.a == 255);
 }
 
-TEST_CASE("every shipped theme's text is readable: 4.5:1 on its panel, and body text 13 px")
+TEST_CASE("every shipped theme has 4.5:1 text contrast and body text of at least 13 px")
 {
     const std::vector<Ui::ThemeEntry> themes = Ui::ListThemes(ThemeDir());
-    REQUIRE(themes.size() >= 5);
+    REQUIRE(themes.size() >= 6);
     for (const Ui::ThemeEntry& e : themes)
     {
         const Ui::Theme t = Load(e.id);
@@ -387,6 +429,7 @@ TEST_CASE("every shipped theme's text is readable: 4.5:1 on its panel, and body 
             { "text", t.colors.text, panel },
             { "dim", t.colors.dim, panel },  // the secondary text the review found grey (#362)
             { "accent", t.colors.accent, panel },
+            { "onAccent", t.colors.onAccent, t.colors.accent },
             { "good", t.colors.good, panel },
             { "warn", t.colors.warn, panel },
             { "bad", t.colors.bad, panel },

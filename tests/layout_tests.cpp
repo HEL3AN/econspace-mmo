@@ -141,6 +141,132 @@ TEST_CASE("a field puts its value at the far end of the row")
     CHECK(valueRight == doctest::Approx(AREA.x + AREA.width));
 }
 
+TEST_CASE("a primary action, a selection and a disabled command have distinct surfaces")
+{
+    Layout l;
+    Monospaced(l);
+    const Ui::Theme& t = Ui::CurrentTheme();
+    const auto       same = [](Color a, Color b)
+    { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; };
+    auto frame = [&](Layout::Pointer pointer)
+    {
+        l.Begin(AREA, 1.0f, pointer);
+        l.Column(Box().Grow(),
+                 [&]
+                 {
+                     l.Button("keep", "Hold", true);
+                     l.Button("apply", "Apply", Ui::ButtonRole::Primary);
+                     CHECK_FALSE(l.Button("buy", "Buy", Ui::ButtonRole::Primary, false));
+                 });
+        return l.End();
+    };
+    const auto cmds = frame({});
+    int        actions = 0, selections = 0, labels = 0;
+    for (const DrawCommand& c : cmds)
+    {
+        if (c.kind == DrawCommand::Kind::Rect)
+        {
+            actions += same(c.color, t.colors.accent);
+            selections += same(c.color, t.colors.selected);
+        }
+        if (c.kind == DrawCommand::Kind::Text && c.text == "Apply")
+        {
+            CHECK(same(c.color, t.colors.onAccent));
+            labels++;
+        }
+    }
+    CHECK(actions == 1);
+    CHECK(selections == 1);
+    CHECK(labels == 1);
+    const Rectangle b = l.BoxOf("buy");
+    frame({ true, { b.x + b.width * 0.5f, b.y + b.height * 0.5f }, true, true });
+}
+
+TEST_CASE("instrument labels reflow and a gauge keeps tabular digits at either scale")
+{
+    Layout l;
+    Monospaced(l);
+    for (float scale : { 1.0f, 1.5f })
+    {
+        l.Begin({ 0, 0, 155 * scale, 400 * scale }, scale);
+        l.Column(Box().Grow(),
+                 [&]
+                 {
+                     l.Subject("Sola Deep Space Shipyard", "Trade hub");
+                     l.Gauge("Shields", 0.375f, WHITE, "waits 5s");
+                     l.Gauge("Hull", 1.1f, WHITE);
+                 });
+        int  readings = 0;
+        bool note = false;
+        for (const DrawCommand& c : l.End())
+        {
+            if (c.kind != DrawCommand::Kind::Text)
+                continue;
+            CHECK(c.box.x + c.box.width <= 155 * scale + 1);
+            if (c.text == "38%" || c.text == "100%")
+            {
+                CHECK(c.face == Ui::Face::Numbers);
+                readings++;
+            }
+            note = note || c.text == "waits 5s";
+        }
+        CHECK(note);
+        CHECK(readings == 2);
+        CHECK(l.LastError().empty());
+    }
+}
+
+TEST_CASE("three defensive layers fit in a narrow target window")
+{
+    Layout l;
+    l.SetMeasure([](Ui::Face, float px, std::string_view text)
+                 { return Vector2{ 0.7f * px * (float)text.size(), px }; });
+    for (float scale : { 1.0f, 1.5f })
+    {
+        l.Begin({ 0, 0, 205 * scale, 120 * scale }, scale);
+        l.Row(Box().GrowX().Gap(8),
+              [&]
+              {
+                  for (const char* label : { "Shield", "Armour", "Hull" })
+                      l.Gauge(label, 1, WHITE, {}, true);
+              });
+        int readings = 0;
+        for (const DrawCommand& c : l.End())
+        {
+            CHECK(c.box.x + c.box.width <= 205 * scale + 1);
+            if (c.kind == DrawCommand::Kind::Text && c.text == "100%")
+                readings++;
+        }
+        CHECK(readings == 3);
+    }
+}
+
+TEST_CASE("the window strip keeps each switch clickable at its scaled slot and honours ownership")
+{
+    Layout l;
+    Monospaced(l);
+    auto frame = [&](Layout::Pointer p)
+    {
+        l.Begin(AREA, 1.5f, p);
+        bool clicked = false;
+        l.Column(Box().Width(Size::Fixed(64)).Height(Size::Grow()),
+                 [&]
+                 {
+                     CHECK_FALSE(l.WindowSwitch("menu", 0, "Cargo", true, 24));
+                     clicked = l.WindowSwitch("menu", 1, "Contracts", false, 24);
+                 });
+        l.End();
+        return clicked;
+    };
+    CHECK_FALSE(frame({}));
+    const Rectangle b = l.BoxOf("menu", 1);
+    CHECK(b.height == doctest::Approx(36));
+    Layout::Pointer p{ true, { b.x + b.width / 2, b.y + b.height / 2 }, true, true };
+    CHECK(frame(p));
+    p.owned = false;
+    CHECK_FALSE(frame(p));
+}
+
 TEST_CASE("a click lands on what the previous frame put under the mouse, and only if owned")
 {
     Layout l;

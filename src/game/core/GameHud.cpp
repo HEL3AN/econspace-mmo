@@ -726,7 +726,9 @@ void Game::DrawTargetContent(const Ui::Frame& f)
                       for (size_t k = i; k < std::min(list.size(), i + columns); k++)
                       {
                           const Action& a = *list[k];
-                          if (L.Button("act/" + a.label, a.label))
+                          const auto    role = a.verb == Verb::Dock ? Ui::ButtonRole::Primary
+                                                                    : Ui::ButtonRole::Normal;
+                          if (L.Button("act/" + a.label, a.label, role))
                               Perform(a, e->id, { 0.0f, 0.0f });
                       }
                   });
@@ -755,26 +757,21 @@ void Game::DrawTargetContent(const Ui::Frame& f)
             e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::PlayerShip;
         if (ship)
         {
-            // One row, from the outside in. Ships without a layer leave its space to the others.
-            auto layer = [&](const char* label, float fraction, Color color)
-            {
-                L.Column(Box().GrowX().Gap(t.metrics.rowGap),
-                         [&]
-                         {
-                             L.Text(TextFormat("%s %.0f%%", label, fraction * 100.0f),
-                                    TextStyle::Body().Wrap());
-                             L.Bar(fraction, color);
-                         });
-            };
+            // Three layers split the width of even the narrowest target window. Put the
+            // figures under the labels in that case, keeping the bars on one baseline.
+            ShipStats  shipStats;
+            const bool shield = e->kind == Proto::EntityKind::PlayerShip;
+            const bool armour = StatsOfDesign(e->design, shipStats) && shipStats.armour > 0.0f;
+            const bool stacked = shield && armour;
             L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::End),
                   [&]
                   {
-                      if (e->kind == Proto::EntityKind::PlayerShip)
-                          layer("Shield", e->shieldFrac, t.colors.accent);
-                      ShipStats shipStats;
-                      if (StatsOfDesign(e->design, shipStats) && shipStats.armour > 0.0f)
-                          layer("Armour", e->armourFrac, t.colors.warn);
-                      layer("Hull", e->hullFrac, e->hullFrac > 0.3f ? t.colors.good : t.colors.bad);
+                      if (shield)
+                          L.Gauge("Shield", e->shieldFrac, t.colors.accent, {}, stacked);
+                      if (armour)
+                          L.Gauge("Armour", e->armourFrac, t.colors.warn, {}, stacked);
+                      L.Gauge("Hull", e->hullFrac,
+                              e->hullFrac > 0.3f ? t.colors.good : t.colors.bad, {}, stacked);
                   });
         }
 
@@ -1188,7 +1185,6 @@ void Game::HandleMenuBar()
 void Game::DrawMenuBar()
 {
     using Ui::Box;
-    using Ui::Size;
     const Ui::Theme& t = Ui::CurrentTheme();
     Ui::Layout&      L = menuLayout_;
     const Rectangle  area{ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ };
@@ -1201,43 +1197,21 @@ void Game::DrawMenuBar()
     const float each = room / (float)std::max<size_t>(1, slots.size()) - t.metrics.rowGap;
     const float buttonH = std::min(t.metrics.buttonHeight + t.metrics.gap, std::max(8.0f, each));
     L.Begin(desk_.SurfaceFrame(WIN_MENUBAR, area));
-    L.Column(Box()
-                 .Grow()
-                 .Pad(t.metrics.rowGap, t.metrics.gap)
-                 .Gap(t.metrics.rowGap)
-                 .Fill(t.colors.title),
-             [&]
-             {
-                 for (size_t i = 0; i < slots.size(); i++)
-                 {
-                     const bool open = slots[i].open;
-                     const bool hover = L.Hovered("menu", (uint32_t)i);
-                     if (L.Clicked("menu", (uint32_t)i))
-                         menuToggle_ = slots[i].id;
-                     L.Row(Box()
-                               .Id("menu", (uint32_t)i)
-                               .GrowX()
-                               .Height(Size::Fixed(buttonH))
-                               .Align(Ui::Align::Center, Ui::Align::Center)
-                               .Fill(open    ? t.colors.selected
-                                     : hover ? t.colors.hover
-                                             : t.colors.panel)
-                               .Border(open || hover ? t.colors.accent : t.colors.border,
-                                       t.metrics.border)
-                               .ThemeCorners(),
-                           [&]
-                           {
-                               Ui::TextStyle st = Ui::TextStyle::Caption().Tint(
-                                   open || hover ? t.colors.accent : t.colors.text);
-                               st.size = t.fontSize.small;
-                               L.Text(slots[i].label, st);
-                           });
-                     L.Tooltip("menu", slots[i].tip, (uint32_t)i);
-                 }
-             });
+    L.Column(
+        Box().Grow().Pad(0, t.metrics.gap).Gap(t.metrics.rowGap).Fill(t.colors.panel),
+        [&]
+        {
+            for (size_t i = 0; i < slots.size(); i++)
+            {
+                if (L.WindowSwitch("menu", (uint32_t)i, slots[i].label, slots[i].open, buttonH))
+                    menuToggle_ = slots[i].id;
+                L.Tooltip("menu", slots[i].tip, (uint32_t)i);
+            }
+        });
     L.End();
     L.Draw();
-    DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, 1.0f, t.colors.border);
+    DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, Ui::Px(t.metrics.border),
+               t.colors.border);
 }
 
 // The module bar (#619 slice 3, documents/combat_and_flight.md 3.5): the status window's WPN chip
@@ -1355,20 +1329,6 @@ void Game::DrawStatusContent(const Ui::Frame& f)
     const bool stab = snapshot_.player.stabilizer;
     const bool mine = snapshot_.player.mining;
 
-    // A labelled bar: what it measures, how much, and the bar itself.
-    auto gauge = [&](const char* label, float frac, Color c, const std::string& note = "")
-    {
-        L.Column(Box().GrowX().Gap(t.metrics.rowGap),
-                 [&]
-                 {
-                     L.Field(label,
-                             note.empty()
-                                 ? std::string(TextFormat("%.0f%%", frac * 100.0f))
-                                 : std::string(TextFormat("%.0f%%  ", frac * 100.0f)) + note,
-                             t.colors.text);
-                     L.Bar(frac, c);
-                 });
-    };
     // The capacitor every active module draws on (#619 slice 4): a share of what the ship holds,
     // in the instruments' own colour, and red when the next cycle may not be paid for.
     const Proto::PlayerView& pv = snapshot_.player;
@@ -1383,12 +1343,12 @@ void Game::DrawStatusContent(const Ui::Frame& f)
         L.Column(Box().GrowX().Gap(t.metrics.gap),
                  [&]
                  {
-                     gauge("Shields", shFrac, t.colors.accent, shieldNote);
+                     L.Gauge("Shields", shFrac, t.colors.accent, shieldNote);
                      if (armoured)
-                         gauge("Armour", aFrac, t.colors.warn);
-                     gauge("Hull", hFrac, hFrac > 0.3f ? t.colors.good : t.colors.bad);
+                         L.Gauge("Armour", aFrac, t.colors.warn);
+                     L.Gauge("Hull", hFrac, hFrac > 0.3f ? t.colors.good : t.colors.bad);
                      if (hasCap)
-                         gauge("Capacitor", eFrac, eFrac > 0.2f ? t.colors.money : t.colors.bad);
+                         L.Gauge("Capacitor", eFrac, eFrac > 0.2f ? t.colors.money : t.colors.bad);
                      L.Divider();
                      L.Field("Speed", TextFormat("%.0f", playerShip_->GetSpeed()), t.colors.text);
                      L.Field("Money", TextFormat("%.0f", player_.GetMoney()), t.colors.money);
@@ -1956,7 +1916,7 @@ void Game::DrawCentreColumn(bool flying, bool dockHintShown)
     if (flashTimer_ > 0.0f)
     {
         const int maxW = std::max(160, std::min(760, screenWidth_ - 2 * pad - 2 * (int)MenuBarW()));
-        Line      l{ {}, FONT, LIME, true };
+        Line      l{ {}, FONT, Ui::CurrentTheme().colors.text, true };
         std::string        cur;
         std::istringstream words(flashMsg_);
         for (std::string w; words >> w;)
@@ -1997,9 +1957,8 @@ void Game::DrawCentreColumn(bool flying, bool dockHintShown)
 
     // The free place, from what the desk shows: the bottom centre if it is free, else the
     // nearest place that is. A screen that covers the view (map, sensor) is not an obstacle;
-    // the column is drawn over it as the flash always was. Docked, the station's name plate
-    // is where the column would go (#427): above it then.
-    const float     bottomMargin = flying ? Ui::Px(24.0f) : Ui::Px(100.0f);
+    // the column is drawn over it as the flash always was. The station name lives in its window.
+    const float     bottomMargin = Ui::Px(24.0f);
     const Rectangle want{ ((float)screenWidth_ - (float)colW) * 0.5f,
                           (float)screenHeight_ - bottomMargin - (float)colH, (float)colW,
                           (float)colH };
