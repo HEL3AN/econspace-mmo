@@ -29,6 +29,16 @@ WindowSpec Panel(const char* id, Anchor anchor, Rectangle place)
     return s;
 }
 
+WindowSpec Flight()
+{
+    WindowSpec s = Panel("flight", Anchor::Bottom, { -122, 8, 408, 146 });
+    s.context = "space";
+    s.resizable = true;
+    s.minSize = { 240, 100 };
+    s.fitBottom = true;
+    return s;
+}
+
 WindowSpec Surface(const char* id, Layer layer, EscRule esc = EscRule::Close)
 {
     WindowSpec s;
@@ -373,6 +383,118 @@ TEST_CASE("Desk: the default overview leaves room for the selection above it (#6
     CHECK(d.Rect(overview).height == 510);
     d.SetScreen(1440, 600);
     CHECK(d.Rect(overview).height == 510);
+}
+
+TEST_CASE("Desk: the flight panel fits last without moving an existing account's windows (#700)")
+{
+    const WindowSpec overview = Panel("overview", Anchor::TopRight, { 8, 316, 300, 396 });
+    const WindowSpec chat = Panel("chat", Anchor::BottomLeft, { 72, 8, 440, 210 });
+    DeskLayout       old;
+    old.Add(overview, true);
+    old.Add(chat, true);
+    const auto saved = old.Save();
+
+    DeskLayout d;
+    const int  flight = d.Add(Flight(), true);
+    d.Add(overview, true);
+    const int left = d.Add(chat, true);
+    d.Load(saved);
+    d.SetContext("space", true);
+    const auto initial = d.Save();
+    d.Arrange();
+    CHECK(d.Shown(flight));
+    CHECK(Equal(d.Rect(flight), { 520, 566, 408, 146 }));
+    CHECK(d.Save() == initial);
+    CHECK_FALSE(d.TakeChanged());
+
+    d.SetOpen(left, false);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), { 314, 566, 408, 146 }));
+    d.SetOpen(left, true);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), { 520, 566, 408, 146 }));
+    CHECK(d.Save() == initial);
+    d.SetContext("space", false);
+    CHECK_FALSE(d.Shown(flight));
+    CHECK(d.Save() == initial);
+}
+
+TEST_CASE("Desk: a narrow bottom gap shrinks the flight panel but never lifts it (#700)")
+{
+    DeskLayout d;
+    d.SetScreen(960, 600);
+    d.SetContext("space", true);
+    WindowSpec menu = Surface("menu", Layer::Modal);
+    menu.snapTarget = true;
+    const int bar = d.Add(menu, true);
+    d.Add(Panel("overview", Anchor::BottomRight, { 8, 8, 300, 160 }), true);
+    const int  flight = d.Add(Flight(), true);
+    const auto initial = d.Save()["flight"];
+    auto       scale = [&](float unit)
+    {
+        d.SetUnit(unit);
+        d.SetRect(bar, { 0, 0, 64 * unit, 600 });
+        d.Arrange();
+        CHECK(d.Save()["flight"] == initial);
+    };
+    scale(1.5f);
+    CHECK(Equal(d.Rect(flight), { 108, 369, 378, 219 }));
+    scale(2.5f);  // not even the minimum fits beside the overview
+    CHECK(Equal(d.Rect(flight), { 180, 215, 600, 365 }));
+    scale(1.0f);
+    CHECK(Equal(d.Rect(flight), { 154, 446, 408, 146 }));
+}
+
+TEST_CASE("Desk: dragging, pinning and placing a flight panel take precedence over fitting (#700)")
+{
+    DeskLayout d;
+    d.SetContext("space", true);
+    const int  flight = d.Add(Flight(), true);
+    WindowSpec panel = Panel("chat", Anchor::BottomLeft, { 72, 8, 440, 210 });
+    panel.resizable = true;
+    const int chat = d.Add(panel, true);
+    d.Arrange();
+    const Rectangle fitted = d.Rect(flight);
+    REQUIRE(d.BeginMove(chat, true));
+    d.MoveTo({ 72, 40 });
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), fitted));
+    d.EndMove({ 72, 40 });
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), { 314, 566, 408, 146 }));
+
+    d.Reset();
+    d.Arrange();
+    d.UpdateOwner({ 510, 710 }, true);  // the chat's resize grip has the mouse
+    d.Resize(chat, 180, 210);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), fitted));
+    d.UpdateOwner({ 250, 710 }, false);
+    d.Settle(chat);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), { 314, 566, 408, 146 }));
+
+    d.Reset();
+    d.Arrange();
+    d.SetPinned(flight, true);
+    d.SetOpen(chat, false);
+    d.SetScreen(1280, 721);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), { fitted.x, fitted.y + 1, fitted.width, fitted.height }));
+    d.SetPinned(flight, false);
+    d.SetRect(flight, { 110, 40, 390, 160 });
+    d.Settle(flight);
+    d.SetOpen(chat, true);
+    d.Arrange();
+    CHECK(Equal(d.Rect(flight), { 110, 40, 390, 160 }));
+
+    d.Reset();
+    d.Arrange();
+    REQUIRE(d.Stack(chat, flight));
+    d.SetScreen(1280, 720);
+    d.Arrange();
+    CHECK(Equal(d.Rect(chat), fitted));
+    CHECK(Equal(d.Rect(flight), fitted));
 }
 
 TEST_CASE("Desk: at a larger UI scale the windows are larger, and the layout is kept in units")

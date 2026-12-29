@@ -272,9 +272,18 @@ void Game::SetupWindows()
                               Anchor::TopLeft, { 72.0f, 8.0f, 272.0f, 452.0f });
     status.resizable = true;
     status.minSize = { 200.0f, 150.0f };
-    // Shut at a first launch (#649): the first screen is the overview and the goal line, and
-    // the ship's gauges are one click on the menu bar away.
+    // Ship details and individual module slots remain one click away.
     desk_.AddWindow(status, "STATUS", false, [this](Ui::Frame& f) { DrawStatusContent(f); });
+    // Flight stays on the lower edge when there is room. A separate id keeps every
+    // existing Status placement and lets pilots close or move the controls independently.
+    WindowSpec flight = panel(WIN_FLIGHT, "Flight", "Flight: condition, manoeuvre and guns",
+                              Anchor::Bottom, { -122.0f, 8.0f, 408.0f, 166.0f });
+    flight.context = CTX_SPACE;
+    flight.esc = Ui::EscRule::Ignore;
+    flight.resizable = true;
+    flight.minSize = { 240.0f, 146.0f };
+    flight.fitBottom = true;
+    desk_.AddWindow(flight, "FLIGHT", true, [this](Ui::Frame& f) { DrawFlightContent(f); });
     // The selected item and the overview, one above the other on the right, as EVE has them:
     // pick from the list, act from the window above it (#297). Both are laid out by
     // Ui::Layout, so both can be any size.
@@ -1303,12 +1312,236 @@ void Game::DrawModuleBar(Ui::Layout& L)
              });
 }
 
-// The status window, declared with Ui::Layout (#297) -- the first window that is, and the
-// pattern for the rest: no coordinates, every size and colour from the theme, and a layout
-// that follows the window. Narrow, it is one column; wide enough, the ship's condition and
-// its systems sit side by side. Too short for its content, it scrolls rather than clipping.
-//
-// Everything is read from the snapshot or the account mirror; nothing here gives an order.
+// The same instruments in a row in flight and in a column in Status. Status has
+// room for the full capacitor label and the shield's recovery time.
+void Game::DrawShipGauges(Ui::Layout& L, float stripWidth)
+{
+    const Ui::Theme&         t = Ui::CurrentTheme();
+    const Proto::PlayerView& pv = snapshot_.player;
+    const bool               armoured = playerShip_->GetMaxArmour() > 0.0f;
+    const bool               hasCap = pv.maxEnergy > 0.0f;
+    const float              shield = playerShip_->GetShields() / playerShip_->GetMaxShields();
+    const float              hull = playerShip_->GetHull() / playerShip_->GetMaxHull();
+    const bool               strip = stripWidth > 0.0f;
+    const bool stacked = strip && stripWidth < Ui::Px(98.0f * (2 + (int)armoured + (int)hasCap));
+    const std::string delay = !strip && pv.shieldWait > 0.05f && shield < 0.999f
+                                  ? TextFormat("waits %.0fs", std::ceil(pv.shieldWait))
+                                  : "";
+    auto              gauges = [&]
+    {
+        L.Gauge(strip ? "Shield" : "Shields", shield, t.colors.accent, delay, stacked);
+        if (armoured)
+            L.Gauge("Armour", playerShip_->GetArmour() / playerShip_->GetMaxArmour(), t.colors.warn,
+                    {}, stacked);
+        L.Gauge("Hull", hull, hull > 0.3f ? t.colors.good : t.colors.bad, {}, stacked);
+        if (hasCap)
+        {
+            const float energy = pv.energy / pv.maxEnergy;
+            L.Gauge(strip ? "Cap" : "Capacitor", energy,
+                    energy > 0.2f ? t.colors.money : t.colors.bad, {}, stacked);
+        }
+    };
+    if (strip)
+        L.Row(Ui::Box().GrowX().Gap(t.metrics.gap), gauges);
+    else
+        gauges();
+}
+
+bool Game::BusyFlying() const
+{
+    return desk_.KeyboardTaken() || playerShip_->IsWarping() ||
+           playerShip_->GetHoldMode() != HoldMode::None || snapshot_.player.mining ||
+           !snapshot_.player.locks.empty() || weaponOn_;
+}
+
+std::string Game::Manoeuvre() const
+{
+    // Said as what it does (#309): a keep holds a distance from the target, and "keeping
+    // at range" left the player to guess which distance and why the ship moved.
+    const HoldMode    hm = playerShip_->GetHoldMode();
+    const Entity*     t = FindEntityById(playerShip_->GetHoldTargetId());
+    const std::string name = t ? t->GetName() : std::string("?");
+    const float       range = playerShip_->GetHoldRange();
+    // Every distance the HUD states is said one way (#427): Ui::Distance, as the overview.
+    const std::string at = Ui::Distance(range);
+    std::string       line =
+        hm == HoldMode::Orbit  ? TextFormat("ORBITING %s  at %s", name.c_str(), at.c_str())
+        : hm == HoldMode::Keep ? TextFormat("HOLDING %s FROM %s", at.c_str(), name.c_str())
+                               : TextFormat("FOLLOWING %s  at %s", name.c_str(), at.c_str());
+    if (t != nullptr)
+        line += "  (now " +
+                Ui::Distance(Vector2Distance(t->GetPosition(), playerShip_->GetPosition())) + ")";
+    return line;
+}
+
+// The pilot can change selection without moving the guns. The active readout always follows
+// the lock in the snapshot. Its button returns to that ship without changing the lock.
+void Game::DrawFlightContent(const Ui::Frame& f)
+{
+    using Actions::Verb;
+    using Ui::Box;
+    using Ui::ButtonRole;
+    using Ui::TextStyle;
+    if (mode_ != GameMode::Flying || !playerShip_)
+        return;
+
+    Ui::Layout&              L = flightLayout_;
+    const Ui::Theme&         t = Ui::CurrentTheme();
+    const Proto::PlayerView& pv = snapshot_.player;
+    const Proto::LockView*   active = nullptr;
+    for (const Proto::LockView& lock : pv.locks)
+        if (lock.active)
+            active = &lock;
+    const int   chosen = selected_ ? selected_->GetId() : 0;
+    const auto  action = selected_ ? Actions::CombatAction(Actions::For(ActionTarget(*selected_),
+                                                                        playerShip_->GetPosition()))
+                                   : std::nullopt;
+    const bool  combat = action || !pv.locks.empty() || weaponOn_;
+    const bool  ready = action && action->verb == Verb::Attack;
+    const bool  switchLock = action && action->verb == Verb::SetActive;
+    const bool  holding = playerShip_->GetHoldMode() != HoldMode::None;
+    const float gap = t.metrics.rowGap;
+    const float room = f.Area().width - Ui::Px(L.ScrollGutter());
+    const bool  small = room < Ui::Px(318.0f);
+
+    L.Begin(f);
+    // Share the two lines with the detail or release button. The active lock can
+    // differ from both the object being followed and the new selection.
+    const float side = small ? 60.0f : 78.0f;
+    auto        reading = [&](const char* id, const std::string& value, Color ink)
+    {
+        const auto style = TextStyle::Body().Tint(ink);
+        const auto width = [&](std::string_view s)
+        { return Ui::MeasureString(style.face, Ui::Px(style.size), s).x; };
+        const float available = std::max(0.0f, room - Ui::Px(side + gap + 2.0f));
+        L.Row(Box().Id(id).GrowX(), [&] { L.Text(Ui::Ellipsize(value, available, width), style); });
+        L.Tooltip(id, value);
+    };
+
+    auto readings = [&]
+    {
+        const std::string mode = holding                        ? Manoeuvre()
+                                 : playerShip_->IsWarping()     ? "Warp"
+                                 : playerShip_->IsAutopilotOn() ? "Autopilot"
+                                 : pv.mining                    ? "Mining"
+                                                                : "Manual flight";
+        reading("mode", TextFormat("%.0f u/s   ", playerShip_->GetSpeed()) + mode,
+                holding ? t.colors.accent : t.colors.text);
+        if (combat)
+        {
+            std::string target = weaponOn_ ? "Guns on   " : "Guns off   ";
+            Entity*     ship = active ? FindEntityById(active->id) : nullptr;
+            if (active)
+            {
+                target += active->held ? "Active: "
+                                       : TextFormat("Locking %.0f%%: ", active->progress * 100.0f);
+                target += ship ? ship->GetName() : "(out of sight)";
+            }
+            else
+                target += "No active lock";
+            reading("active", target,
+                    weaponOn_ ? t.colors.warn
+                    : active  ? t.colors.accent
+                              : t.colors.dim);
+            if (ship && L.Clicked("active"))
+            {
+                selected_ = ship;
+                desk_.SetOpen(WIN_TARGET, true);
+            }
+        }
+        else
+            reading("cargoReading",
+                    "Cargo " + InventoryList::Room(pv.cargoUsed, pv.cargoCap) +
+                        TextFormat("   %.0f cr", player_.GetMoney()),
+                    t.colors.dim);
+    };
+    auto details = [&]
+    {
+        if (holding)
+        {
+            if (L.Button("release", "Release"))
+                ReleaseHold();
+            L.Tooltip("release", "Leave orbit, hold or follow and brake here");
+        }
+        else
+        {
+            if (L.Button("modules", small ? "Ship" : "Modules", desk_.IsOpen(WIN_STATUS)))
+                desk_.Toggle(WIN_STATUS);
+            L.Tooltip("modules", "Ship details and individual module slots (1-8)");
+        }
+    };
+    auto commands = [&]
+    {
+        if (L.Button("next", small ? "Next" : "Next ship"))
+            CycleTarget(1);
+        L.Tooltip("next", "Select the next ship (Tab), hostile first");
+        if (combat)
+        {
+            const bool unlock = chosen != 0 && active && active->id == chosen;
+            // Hover ownership is from the preceding frame. A completed lock can change
+            // the action under a stationary pointer between frames.
+            const std::string lockId = (unlock       ? "unlock/"
+                                        : switchLock ? "activate/"
+                                                     : "lock/") +
+                                       std::to_string(chosen);
+            if (unlock)
+            {
+                if (L.Button(lockId, small ? "Drop" : "Unlock"))
+                    UnlockSelected();
+                L.Tooltip(lockId, "Release this lock (Shift+L). Another lock can become active.");
+            }
+            else
+            {
+                if (L.Button(lockId, switchLock ? (small ? "Aim" : "Activate") : "Lock",
+                             ButtonRole::Primary, action && !ready))
+                    Perform(*action, chosen, {});
+                L.Tooltip(lockId, "Lock the selection or make its lock active (L)");
+            }
+            const std::string fireId = "fire/" + std::to_string(chosen);
+            if (L.Button(fireId, "Fire", ButtonRole::Normal, ready && !weaponOn_))
+                Perform(*action, chosen, {});
+            L.Tooltip(fireId, "Fire when the selected target has an active, completed lock");
+            if (L.Button("cease", small ? "Cease" : "Stop fire",
+                         weaponOn_ ? ButtonRole::Primary : ButtonRole::Normal))
+                SetWeapons(false);
+            L.Tooltip("cease", "Stop all guns after their current cycles (Shift+F)");
+        }
+        else
+        {
+            if (L.Button("stab", small ? "Stab" : "Stabiliser", pv.stabilizer))
+                cmd_.toggleStabilizer = true;
+            L.Tooltip("stab", "Toggle the stabiliser (X)");
+            if (L.Button("cargo", "Cargo", desk_.IsOpen(WIN_INVENTORY)))
+                desk_.Toggle(WIN_INVENTORY);
+            if (L.Button("scan", small ? "Scan" : "Scanner", desk_.IsOpen(WIN_SCANNER)))
+                desk_.Toggle(WIN_SCANNER);
+        }
+    };
+
+    // Keep the command row within reach even if the player puts Flight in a short stack.
+    L.Column(Box().Grow().Gap(gap),
+             [&]
+             {
+                 L.Scroll(Box().Grow().Id("flight").Gap(gap),
+                          [&]
+                          {
+                              DrawShipGauges(L, room);
+                              L.Row(
+                                  Box().GrowX().Gap(gap).Align(Ui::Align::Start, Ui::Align::Center),
+                                  [&]
+                                  {
+                                      L.Column(Box().GrowX().Gap(gap), readings);
+                                      L.Column(Box().Width(Ui::Size::Fixed(side)), details);
+                                  });
+                          });
+                 L.Row(Box().GrowX().Gap(gap), commands);
+             });
+    L.End();
+    L.Draw();
+}
+
+// The detailed Status window keeps its gauges and individual module controls in space
+// and in dock. Wide layouts put the ship and its systems side by side.
 void Game::DrawStatusContent(const Ui::Frame& f)
 {
     using Ui::Box;
@@ -1317,38 +1550,15 @@ void Game::DrawStatusContent(const Ui::Frame& f)
     const Ui::Theme& t = Ui::CurrentTheme();
     Ui::Layout&      L = statusLayout_;
 
-    const float   shFrac = playerShip_->GetShields() / playerShip_->GetMaxShields();
-    const float   hFrac = playerShip_->GetHull() / playerShip_->GetMaxHull();
-    const float   aFrac = playerShip_->GetMaxArmour() > 0.0f
-                              ? playerShip_->GetArmour() / playerShip_->GetMaxArmour()
-                              : 0.0f;
-    const bool    armoured = playerShip_->GetMaxArmour() > 0.0f;
     const Skills& sk = player_.GetSkills();
-    // Toggles from the snapshot (server-authoritative; the predicted playerShip_ would
-    // flicker over the network due to replaying one-shot commands).
-    const bool stab = snapshot_.player.stabilizer;
-    const bool mine = snapshot_.player.mining;
-
-    // The capacitor every active module draws on (#619 slice 4): a share of what the ship holds,
-    // in the instruments' own colour, and red when the next cycle may not be paid for.
-    const Proto::PlayerView& pv = snapshot_.player;
-    const bool               hasCap = pv.maxEnergy > 0.0f;
-    const float eFrac = hasCap ? std::clamp(pv.energy / pv.maxEnergy, 0.0f, 1.0f) : 0.0f;
-    // The shield waits after a hit, and the gauge says for how long.
-    const std::string shieldNote = pv.shieldWait > 0.05f && shFrac < 0.999f
-                                       ? TextFormat("waits %.0fs", std::ceil(pv.shieldWait))
-                                       : "";
-    auto              condition = [&]
+    const bool    stab = snapshot_.player.stabilizer;
+    const bool    mine = snapshot_.player.mining;
+    auto          condition = [&]
     {
         L.Column(Box().GrowX().Gap(t.metrics.gap),
                  [&]
                  {
-                     L.Gauge("Shields", shFrac, t.colors.accent, shieldNote);
-                     if (armoured)
-                         L.Gauge("Armour", aFrac, t.colors.warn);
-                     L.Gauge("Hull", hFrac, hFrac > 0.3f ? t.colors.good : t.colors.bad);
-                     if (hasCap)
-                         L.Gauge("Capacitor", eFrac, eFrac > 0.2f ? t.colors.money : t.colors.bad);
+                     DrawShipGauges(L, 0.0f);
                      L.Divider();
                      L.Field("Speed", TextFormat("%.0f", playerShip_->GetSpeed()), t.colors.text);
                      L.Field("Money", TextFormat("%.0f", player_.GetMoney()), t.colors.money);
@@ -1879,7 +2089,7 @@ void Game::DrawCentreColumn(bool flying, bool dockHintShown)
 
     // Docking prompt: a line about the world view, never on the sensor screen or the map,
     // which cover it (#427).
-    if (flying && nearbyStation_ != nullptr && !dockHintShown && !desk_.KeyboardTaken() &&
+    if (flying && nearbyStation_ != nullptr && !dockHintShown && !BusyFlying() &&
         !desk_.IsOpen(WIN_MAP) && !desk_.IsOpen(WIN_SENSOR))
         items.push_back(
             { { TextFormat("Press E to dock at %s", nearbyStation_->GetName().c_str()) },
@@ -1887,28 +2097,12 @@ void Game::DrawCentreColumn(bool flying, bool dockHintShown)
               Ui::ACCENT,
               false });
 
-    // What the ship is holding station on, and how well (#157, #298). A standing behaviour
-    // runs until something releases it, so it has to be visible the whole time it does.
-    if (flying && playerShip_->GetHoldMode() != HoldMode::None)
-    {
-        // Said as what it does (#309): a keep holds a distance from the target, and "keeping
-        // at range" left the player to guess which distance and why the ship moved.
-        const HoldMode    hm = playerShip_->GetHoldMode();
-        const Entity*     t = FindEntityById(playerShip_->GetHoldTargetId());
-        const std::string name = t ? t->GetName() : std::string("?");
-        const float       range = playerShip_->GetHoldRange();
-        // Every distance the HUD states is said one way (#427): Ui::Distance, as the overview.
-        const std::string at = Ui::Distance(range);
-        std::string       line =
-            hm == HoldMode::Orbit  ? TextFormat("ORBITING %s  at %s", name.c_str(), at.c_str())
-            : hm == HoldMode::Keep ? TextFormat("HOLDING %s FROM %s", at.c_str(), name.c_str())
-                                   : TextFormat("FOLLOWING %s  at %s", name.c_str(), at.c_str());
-        if (t != nullptr)
-            line += "  (now " +
-                    Ui::Distance(Vector2Distance(t->GetPosition(), playerShip_->GetPosition())) +
-                    ")";
-        items.push_back({ { line }, 16, Ui::ACCENT, false });
-    }
+    // Keep the manoeuvre visible if the pilot put Flight away.
+    const Ui::DeskLayout& layout = desk_.Layout();
+    const int             flight = layout.Find(WIN_FLIGHT);
+    if (flying && playerShip_->GetHoldMode() != HoldMode::None &&
+        (flight == Ui::DeskLayout::NONE || !layout.Shown(flight) || layout.Collapsed(flight)))
+        items.push_back({ { Manoeuvre() }, 16, Ui::ACCENT, false });
 
     // Short notification (saved/loaded, a criminal flag), on a plate of its own and wrapped to
     // the screen (#649): text laid straight over a window's text reads as both mixed together.

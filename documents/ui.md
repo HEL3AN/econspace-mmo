@@ -370,6 +370,27 @@ off until it is turned on. Opening a window out of its context (`--open market` 
 only promises to open it when the context returns. The rule is `DeskLayout`'s, and
 `desk_tests.cpp` holds it.
 
+## Flight controls
+
+The Flight window (#700) opens in space. Status keeps the pilot's detailed readings,
+individual module slots and saved placement. Both use the same gauges. Flight is a
+separate window so the instruments can stay open while Status is shut or used in the
+dock. Its title bar, close button and menu switch work like any panel. Esc passes over it.
+
+- A bottom-anchored window with `fitBottom` gets the remaining horizontal space after the
+  other windows are placed. This is a temporary fit at the default position. Closing a
+  neighbour restores the width. If there is less than the minimum, the panel can overlap
+  its neighbour. Moving, resizing, pinning, grouping or stacking takes precedence over
+  fitting. Saved offsets and sizes belong to the pilot.
+- The manoeuvre follows the ship's actual destination even if a different object is
+  selected. Release leaves an orbit, hold or follow. With Flight put away, the manoeuvre
+  stays in the bottom prompt. Docking reminders yield to the current operation.
+- Selecting a ship offers lock and fire controls. The active line names the ship the guns
+  address. Clicking the line selects it again. The Attack action checks the latest snapshot
+  for a completed, active lock on that selection before switching the guns on. A menu
+  opened before a lock change checks again at the click. Stop fire applies to every gun
+  regardless of selection. The server still finishes cycles in progress.
+
 ## Docked
 
 `DrawStationHall` frames the docked station or player structure above the default Station

@@ -678,10 +678,7 @@ void Game::PlayScriptedClicks()
         }
     for (int f : firesAt_)  // --fire: the key F's own steps
         if (frameIndex_ == f)
-        {
-            weaponOn_ = !weaponOn_;
-            SendAction(Proto::Act::Fire{ weaponOn_ });
-        }
+            SetWeapons(!weaponOn_);
     frameIndex_++;
 }
 
@@ -758,6 +755,12 @@ float Game::AngularVelocityOf(const Proto::EntitySnapshot& e) const
     return Ships::AngularVelocity(e.pos.x - snapshot_.player.pos.x,
                                   e.pos.y - snapshot_.player.pos.y, e.vel.x - own.x,
                                   e.vel.y - own.y);
+}
+
+void Game::SetWeapons(bool on)
+{
+    weaponOn_ = on;  // optimistic until the next snapshot, as for the keyboard
+    SendAction(Proto::Act::Fire{ on });
 }
 
 void Game::LockSelected()
@@ -866,8 +869,7 @@ void Game::HandleInput(float dt)
     if (key(KEY_F))
     {
         const bool stop = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-        weaponOn_ = stop ? false : !weaponOn_;  // optimistic: the snapshot confirms it
-        SendAction(Proto::Act::Fire{ weaponOn_ });
+        SetWeapons(!stop && !weaponOn_);
     }
     // The module bar (#619 slice 3): 1-8 switch a slot, Space holds group 1 on for as long as it
     // is down. The same verb an agent sends with `module`.
@@ -1218,6 +1220,7 @@ Actions::Target Game::ActionTarget(const Entity& e) const
     {
         t.locked = true;
         t.active = l->active;
+        t.held = l->held;
     }
     if (t.kind == EntityKind::Derelict)
         t.looted = static_cast<const Derelict&>(e).IsLooted();
@@ -1392,15 +1395,12 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
             desk_.SetOpen(WIN_TARGET, true);
             break;
         case Verb::Attack:
+            // A menu can outlive its lock. Fire has no target id, so check again on click.
+            if (const auto* lock = MyLock(targetId); !lock || !lock->active || !lock->held)
+                return;
             selected_ = target;
             desk_.SetOpen(WIN_TARGET, true);
-            // Attack is a lock and the guns on (#619); the ship is not flown there. The order
-            // that flies, locks and fires is the agent's `attack`.
-            SendAction(Proto::Act::Lock{ target->GetId() });
-            SendAction(Proto::Act::SetActive{ target->GetId() });
-            if (!weaponOn_)
-                SendAction(Proto::Act::Fire{ true });
-            weaponOn_ = true;
+            SetWeapons(true);
             break;
         case Verb::Lock: SendAction(Proto::Act::Lock{ target->GetId() }); break;
         case Verb::Unlock: SendAction(Proto::Act::Unlock{ target->GetId() }); break;

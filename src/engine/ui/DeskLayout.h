@@ -81,6 +81,9 @@ struct WindowSpec
     // default -- a saved layout that names the window decides, and the player can pull the
     // tab out. Either window may be registered first.
     std::string tabOf;
+    // At its default Bottom anchor, fit the gap left by other windows each frame.
+    // The fitted rectangle is temporary until the player places the window.
+    bool fitBottom = false;
 };
 
 // The smallest move, no longer than `reach` on either axis, that lays an edge of one of
@@ -277,7 +280,9 @@ private:
         bool       seek = false;  // has just opened: Arrange looks for room for it
     };
     bool AtDefault(const Entry& e) const;  // where its spec puts it, alone
-    void StackDefaults(int h);             // h's WindowSpec::tabOf, and any that name h
+    bool FitsBottom(const Entry& e) const;
+    void FitBottom(int h);
+    void StackDefaults(int h);  // h's WindowSpec::tabOf, and any that name h
 
     bool      Placed(const Entry& e) const { return e.spec.place.width > 0.0f; }
     void      Place(Entry& e) const;    // rect from anchor, offset and size, kept reachable

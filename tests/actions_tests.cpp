@@ -99,7 +99,7 @@ TEST_CASE("Actions: each kind offers what it is for")
 {
     const Vector2 from{ 0.0f, 0.0f };
     CHECK(Has(Actions::For(Thing(EntityKind::Field), from), Verb::Mine));
-    CHECK(Has(Actions::For(Thing(EntityKind::Npc), from), Verb::Attack));
+    CHECK(Has(Actions::For(Thing(EntityKind::Npc), from), Verb::Lock));
     Target wreck = Thing(EntityKind::Derelict);
     CHECK(Has(Actions::For(wreck, from), Verb::Investigate));
     wreck.looted = true;  // a wreck changes once (#38)
@@ -119,10 +119,41 @@ TEST_CASE("Actions: each kind offers what it is for")
     CHECK(jump->label == "Jump to Vela");
 }
 
+TEST_CASE("Actions: only a held active lock offers Attack (#700)")
+{
+    for (EntityKind kind : { EntityKind::Npc, EntityKind::PlayerShip, EntityKind::Structure })
+    {
+        Target t = Thing(kind);
+        auto   check = [&](Verb expected)
+        {
+            const auto actions = Actions::For(t, {});
+            const auto combat = Actions::CombatAction(actions);
+            REQUIRE(combat.has_value());
+            CHECK(combat->verb == expected);
+            CHECK(Has(actions, Verb::Attack) == (expected == Verb::Attack));
+            CHECK(Has(actions, Verb::Unlock) == t.locked);
+        };
+        check(Verb::Lock);
+        t.locked = t.active = true;
+        CHECK_FALSE(Actions::CombatAction(Actions::For(t, {})).has_value());  // still forming
+        t.held = true;
+        check(Verb::Attack);
+        t.active = false;
+        check(Verb::SetActive);
+        t.active = true;
+        t.id = 0;
+        CHECK_FALSE(Actions::CombatAction(Actions::For(t, {})).has_value());
+    }
+    Target own = Thing(EntityKind::PlayerShip);
+    own.mine = own.locked = own.active = own.held = true;
+    CHECK_FALSE(Actions::CombatAction(Actions::For(own, {})).has_value());
+}
+
 TEST_CASE("Actions: your own structure is taken apart, anyone else's is attacked (#39)")
 {
     const Vector2 from{ 0.0f, 0.0f };
     Target        t = Thing(EntityKind::Structure);
+    t.locked = t.active = t.held = true;
     t.mine = true;
     t.refund = "5 Iron";
     const std::vector<Action> own = Actions::For(t, from);
@@ -231,7 +262,7 @@ std::vector<Action> EveryAction()
         t.refund = "5 Iron";
         t.destinationName = "Vela";
         add(Actions::For(t, { 0.0f, 0.0f }));
-        t.locked = true;  // a lock held, but not the one the guns address, and then that one
+        t.locked = t.held = true;  // first held, then active
         add(Actions::For(t, { 0.0f, 0.0f }));
         t.active = true;
         add(Actions::For(t, { 0.0f, 0.0f }));

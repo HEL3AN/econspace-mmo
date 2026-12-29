@@ -544,6 +544,59 @@ bool DeskLayout::AtDefault(const Entry& e) const
            !e.pinned;
 }
 
+bool DeskLayout::FitsBottom(const Entry& e) const
+{
+    return e.spec.fitBottom && e.anchor == Anchor::Bottom && Placed(e) && AtDefault(e);
+}
+
+// Fit along the bottom edge only. The saved anchor and size stay intact so that closing
+// a neighbouring window or widening the screen gives the instrument its space back.
+void DeskLayout::FitBottom(int h)
+{
+    Entry& e = entries_[h];
+    Place(e);
+    Rectangle&             r = e.rect;
+    const float            gap = gapUnits_ * unit_;
+    float                  inset = 0.0f;
+    std::vector<Rectangle> blocked;
+    for (int i = 0; i < (int)entries_.size(); ++i)
+    {
+        const Entry&    other = entries_[i];
+        const Rectangle b = other.rect;
+        if (i == h || b.y >= r.y + r.height || b.y + b.height <= r.y || !Shown(i))
+            continue;
+        if (other.spec.snapTarget && b.x <= 0.0f)
+            inset = std::max(inset, b.x + b.width + gap);
+        else if (other.spec.layer == e.spec.layer && Placed(other))
+            blocked.push_back(b);
+    }
+    std::sort(blocked.begin(), blocked.end(), [](Rectangle a, Rectangle b) { return a.x < b.x; });
+    blocked.push_back({ screenW_ + gap, 0, 0, 0 });  // the gap after the last window
+
+    // Prefer full width, then the gap nearest the requested centre.
+    const float want = r.x + r.width * 0.5f;
+    float       left = inset, centre = want, best = 0.0f;
+    for (const Rectangle& b : blocked)
+    {
+        const float right = std::min(b.x - gap, screenW_);
+        const float width = std::min(r.width, right - left);
+        if (width > 0.0f)
+        {
+            const float x = std::max(left + width * 0.5f, std::min(want, right - width * 0.5f));
+            if (width > best || (width == best && std::fabs(x - want) < std::fabs(centre - want)))
+            {
+                best = width;
+                centre = x;
+            }
+        }
+        left = std::max(left, b.x + b.width + gap);
+    }
+    // Even the widest gap can be too narrow. Overlap a panel before hiding under the menu.
+    inset = std::min(inset, screenW_);
+    r.width = std::min(screenW_ - inset, std::max(best, e.spec.minSize.x * unit_));
+    r.x = std::max(inset, std::min(centre - r.width * 0.5f, screenW_ - r.width));
+}
+
 void DeskLayout::Arrange()
 {
     if (judge_ && screenW_ > 0.0f)
@@ -565,13 +618,13 @@ void DeskLayout::Arrange()
         if (!e.seek || !e.open || !Shown(h))
             continue;
         e.seek = false;
-        if (!Placed(e) || e.collapsed || !AtDefault(e))
+        if (!Placed(e) || e.collapsed || !AtDefault(e) || FitsBottom(e))
             continue;
         std::vector<Rectangle> others;
         for (int o = 0; o < (int)entries_.size(); o++)
         {
             const Entry& x = entries_[o];
-            if (o == h || !x.open)
+            if (o == h || !x.open || FitsBottom(x))
                 continue;
             // The windows of its own layer that are shown, and an edge such as the menu bar.
             if ((x.spec.layer == e.spec.layer && Placed(x) && Shown(o)) || x.spec.snapTarget)
@@ -598,6 +651,12 @@ void DeskLayout::Arrange()
         Unplace(e);
         Touched(e);
     }
+
+    // Other windows get their places first. Keep snap targets still during a drag or resize.
+    if (!Moving() && (!captured_ || owner_ == NONE))
+        for (int h : order)
+            if (FitsBottom(entries_[h]) && Shown(h))
+                FitBottom(h);
 }
 
 bool DeskLayout::Covered(int h) const
@@ -664,6 +723,8 @@ void DeskLayout::SetPinned(int h, bool pinned)
 {
     for (int m : FrameOf(h))
     {
+        if (pinned && FitsBottom(entries_[m]))
+            Unplace(entries_[m]);  // pin it where the player sees it
         entries_[m].pinned = pinned && Placed(entries_[m]);
         Touched(entries_[m]);
     }
@@ -777,6 +838,8 @@ bool DeskLayout::Stack(int h, int onto)
     const std::vector<int> moving = FrameOf(h);
     if (Contains(moving, onto))
         return false;
+    if (FitsBottom(target))
+        Unplace(entries_[onto]);  // the new stack takes the fitted window's place
     if (target.stack == 0)
     {
         entries_[onto].stack = ++nextStack_;

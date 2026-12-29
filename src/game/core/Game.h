@@ -340,10 +340,15 @@ private:
     Actions::Target ActionTarget(const Entity& e) const;
     void            Perform(const Actions::Action& a, int targetId, Vector2 point);
     // Navigation orders (client → command; applied by the server in StepPlayerShip).
-    void OrderAutopilot(Vector2 target, float stopDist);  // fly to a point
-    void OrderWarp(Vector2 target, float dropDist);       // warp to a point
-    void DrawStatusContent(const Ui::Frame& f);           // contents of the status window
-    void DrawTargetContent(const Ui::Frame& f);  // the selected item: what it is, what to do
+    void        OrderAutopilot(Vector2 target, float stopDist);  // fly to a point
+    void        OrderWarp(Vector2 target, float dropDist);       // warp to a point
+    void        DrawShipGauges(Ui::Layout& layout, float stripWidth);
+    void        DrawFlightContent(const Ui::Frame& f);
+    void        DrawStatusContent(const Ui::Frame& f);  // contents of the status window
+    std::string Manoeuvre() const;
+    bool        BusyFlying() const;
+    void        SetWeapons(bool on);
+    void        DrawTargetContent(const Ui::Frame& f);  // the selected item: what it is, what to do
     // ...and, for one's own armed structure, its rules of engagement and what they cost (#340)
     void DrawDefenceControls(Ui::Layout& L, const Proto::EntityLayout& el);
     void DrawOverviewContent(const Ui::Frame& f);  // list of objects in the system
@@ -667,6 +672,7 @@ private:
     // front, who the mouse belongs to this frame and what Esc closes. These are their ids;
     // the ones on the menu bar are registered in the bar's order.
     static constexpr const char* WIN_STATUS = "status";
+    static constexpr const char* WIN_FLIGHT = "flight";
     static constexpr const char* WIN_TARGET = "target";
     static constexpr const char* WIN_OVERVIEW = "overview";
     static constexpr const char* WIN_RADAR = "radar";
@@ -701,6 +707,7 @@ private:
     // The windows laid out by Ui::Layout rather than by hand (#297); each keeps its own,
     // because a layout remembers hover, scroll and what is being typed.
     Ui::Layout statusLayout_;
+    Ui::Layout flightLayout_;
     Ui::Layout overviewLayout_{ 8192 };  // a row is seven elements, and a system has many rows
     Ui::Layout targetLayout_;
     Ui::Layout mapNameLayout_;  // the map's name field

@@ -122,10 +122,7 @@ Goal::Prompt Game::CurrentGoal() const
     s.nearestStationName = station->GetName();
     Goal::Flight flight;
     flight.inReach = station == nearbyStation_;
-    flight.busy = desk_.KeyboardTaken() || playerShip_->IsWarping() ||
-                  playerShip_->GetHoldMode() != HoldMode::None ||
-                  (playerShip_->IsAutopilotOn() && !flight.inReach) || snapshot_.player.mining ||
-                  !snapshot_.player.locks.empty();
+    flight.busy = BusyFlying() || (playerShip_->IsAutopilotOn() && !flight.inReach);
     flight.selected = station == selected_;
     const Ui::DeskLayout& layout = desk_.Layout();
     const int             window = layout.Find(flight.selected ? WIN_TARGET : WIN_OVERVIEW);
@@ -653,7 +650,13 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
         { "E", "Dock, near a station" },
         { "X", "Stabiliser" },
         { "M", "Mining laser" },
-        { "F", "Weapon" },
+        { "Tab / Shift+Tab", "Select next or previous ship" },
+        { "L", "Lock selection or make its lock active" },
+        { "Shift+L", "Release selected lock or active lock" },
+        { "F / Shift+F", "Toggle guns / stop all guns" },
+        { "Space", "Hold to fire weapon group 1" },
+        { "1 - 8", "Toggle a module slot" },
+        { "P", "Scanner" },
         { "C", "Camera back to the ship" },
         { "Middle drag", "Look around" },
         { "Wheel", "Zoom" },
