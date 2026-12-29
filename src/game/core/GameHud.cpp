@@ -228,8 +228,17 @@ void Game::DrawWorld()
 void Game::SetupWindows()
 {
     using Ui::Anchor;
+    using Ui::Icon;
     using Ui::Layer;
     using Ui::WindowSpec;
+    enum MenuGroup
+    {
+        ShipControls,
+        NavigationTools,
+        Commerce,
+        Social,
+        Preferences
+    };
 
     // A window the player arranges: placed from a corner, kept per account.
     auto panel =
@@ -262,7 +271,7 @@ void Game::SetupWindows()
     auto                fullScreen = [this]()
     { return Rectangle{ 0.0f, 0.0f, (float)screenWidth_, (float)screenHeight_ }; };
 
-    // Registered in the menu bar's order. The places are the ones the windows have always
+    // The places are the ones the windows have always
     // had at 1280 x 720; anchored, they now keep to their side at any other size.
     // The status window is laid out by Ui::Layout (#297), so it can be any size: resizable,
     // and no smaller than two gauges and a field. As tall as what it holds (#427): it was
@@ -273,16 +282,19 @@ void Game::SetupWindows()
     status.resizable = true;
     status.minSize = { 200.0f, 150.0f };
     // Ship details and individual module slots remain one click away.
+    status.menu = { Icon::Ship, ShipControls };
     desk_.AddWindow(status, "STATUS", false, [this](Ui::Frame& f) { DrawStatusContent(f); });
     // Flight stays on the lower edge when there is room. A separate id keeps every
     // existing Status placement and lets pilots close or move the controls independently.
     WindowSpec flight = panel(WIN_FLIGHT, "Flight", "Flight: condition, manoeuvre and guns",
-                              Anchor::Bottom, { -122.0f, 8.0f, 408.0f, 166.0f });
+                              Anchor::Bottom, { -122.0f, 8.0f, 464.0f, 174.0f });
     flight.context = CTX_SPACE;
     flight.esc = Ui::EscRule::Ignore;
     flight.resizable = true;
-    flight.minSize = { 240.0f, 146.0f };
+    flight.minSize = { 240.0f, 160.0f };
+    flight.instrument = true;
     flight.fitBottom = true;
+    flight.menu = { Icon::Flight, ShipControls };
     desk_.AddWindow(flight, "FLIGHT", true, [this](Ui::Frame& f) { DrawFlightContent(f); });
     // The selected item and the overview, one above the other on the right, as EVE has them:
     // pick from the list, act from the window above it (#297). Both are laid out by
@@ -294,6 +306,7 @@ void Game::SetupWindows()
     // The windows that look at space are space's: docked, they are put away and come back
     // as they were on undocking (#297). The station's windows take their place.
     target.context = CTX_SPACE;
+    target.menu = { Icon::Target, ShipControls, "Target" };
     desk_.AddWindow(target, "SELECTED ITEM", false, [this](Ui::Frame& f) { DrawTargetContent(f); });
     // Open from the start: it is the instrument a player flies by (#157), and a player who
     // has to know a key exists before they can navigate has not been told how to play.
@@ -302,6 +315,7 @@ void Game::SetupWindows()
     overview.resizable = true;
     overview.minSize = { 260.0f, 160.0f };
     overview.context = CTX_SPACE;
+    overview.menu = { Icon::Overview, NavigationTools, "List" };
     desk_.AddWindow(overview, "OVERVIEW", true, [this](Ui::Frame& f) { DrawOverviewContent(f); });
     // The radar is a picture drawn by hand inside a layout (#297): its toolbar is laid out,
     // the scope takes whatever room is left, so it can be any size.
@@ -310,6 +324,7 @@ void Game::SetupWindows()
     radar.resizable = true;
     radar.minSize = { 180.0f, 180.0f };
     radar.context = CTX_SPACE;
+    radar.menu = { Icon::Radar, NavigationTools };
     desk_.AddWindow(radar, "RADAR", false, [this](Ui::Frame& f) { DrawRadarContent(f); });
     // A list of missions and the chosen one in full: one above the other when narrow, side
     // by side when wide. A tab of the station's market (below), so docked it is beside the
@@ -324,6 +339,7 @@ void Game::SetupWindows()
     // something -- take work, hand it in -- and an old one reopened over whatever the
     // pilot opens first is in the way. The goal line says when it is wanted.
     missions.reopen = false;
+    missions.menu = { Icon::Missions, Commerce, "Jobs" };
     desk_.AddWindow(missions, "MISSIONS", false, [this](Ui::Frame& f) { DrawMissionsContent(f); });
     // Chat (#347): the local channel and private lines. Two windows showing the one log, one
     // per context, because no place is free in both: in space it is bottom left, under the
@@ -336,12 +352,14 @@ void Game::SetupWindows()
     scanner.resizable = true;
     scanner.minSize = { 240.0f, 180.0f };
     scanner.context = CTX_SPACE;
+    scanner.menu = { Icon::Scanner, NavigationTools, "Scan" };
     desk_.AddWindow(scanner, "SCANNER", false, [this](Ui::Frame& f) { DrawScannerContent(f); });
     WindowSpec chat = panel(WIN_CHAT, "Chat", "Chat: local and private  (Enter)",
                             Anchor::BottomLeft, { 72.0f, 8.0f, 440.0f, 210.0f });
     chat.resizable = true;
     chat.minSize = { 280.0f, 130.0f };
     chat.context = CTX_SPACE;
+    chat.menu = { Icon::Chat, Social };
     desk_.AddWindow(chat, "CHAT", false, [this](Ui::Frame& f) { DrawChatContent(f); });
     WindowSpec chatDocked = chat;
     chatDocked.id = WIN_CHAT_DOCKED;
@@ -355,6 +373,7 @@ void Game::SetupWindows()
     corp.resizable = true;
     corp.minSize = { 280.0f, 220.0f };
     corp.reopen = false;  // as the missions: opened for a task (#427)
+    corp.menu = { Icon::Corp, Social };
     desk_.AddWindow(corp, "CORPORATION", false, [this](Ui::Frame& f) { DrawCorpContent(f); });
     // A direct trade with a pilot docked at the same station (#473): opened for the task and
     // not reopened at the next login.
@@ -365,6 +384,7 @@ void Game::SetupWindows()
     trade.minSize = { 300.0f, 260.0f };
     trade.context = CTX_DOCKED;
     trade.reopen = false;
+    trade.menu = { Icon::Trade, Commerce };
     desk_.AddWindow(trade, "TRADE", false, [this](Ui::Frame& f) { DrawTradeContent(f); });
     // The exchange contracts (#473): a tab of the station's market, like the missions.
     WindowSpec board = panel(WIN_BOARD, "Contracts", "Contracts: what pilots put up here",
@@ -373,6 +393,7 @@ void Game::SetupWindows()
     board.minSize = { 300.0f, 300.0f };
     board.tabOf = WIN_MARKET;
     board.reopen = false;
+    board.menu = { Icon::Contracts, Commerce, "Board" };
     desk_.AddWindow(board, "CONTRACTS", false, [this](Ui::Frame& f) { DrawBoardContent(f); });
     // The inventory (#472): the hold and whatever else holds goods here. In space and docked
     // alike, in the bottom right corner, which nothing else takes in either: beside the
@@ -383,6 +404,7 @@ void Game::SetupWindows()
               Anchor::BottomRight, { 8.0f, 8.0f, 520.0f, 340.0f });
     inventory.resizable = true;
     inventory.minSize = { 300.0f, 220.0f };
+    inventory.menu = { Icon::Cargo, Commerce };
     desk_.AddWindow(inventory, "INVENTORY", false,
                     [this](Ui::Frame& f) { DrawInventoryContent(f); });
 
@@ -399,13 +421,17 @@ void Game::SetupWindows()
     Ui::Desk::Surface map;
     map.bounds = fullScreen;
     map.draw = [this]() { DrawGalaxyMap(); };
-    desk_.AddSurface(screen(WIN_MAP, "Map", "Galaxy map  (G)", Ui::EscRule::Close), false, map);
+    auto mapSpec = screen(WIN_MAP, "Map", "Galaxy map and routes  (G)", Ui::EscRule::Close);
+    mapSpec.menu = { Icon::Map, NavigationTools };
+    desk_.AddSurface(mapSpec, false, map);
     Ui::Desk::Surface sensor;
     sensor.bounds = [this]()
     { return Rectangle{ MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ }; };
     sensor.draw = [this]() { DrawSensorScreen(); };
-    WindowSpec sensorSpec = screen(WIN_SENSOR, "Sensor", "Sensor screen  (V)", Ui::EscRule::Close);
+    WindowSpec sensorSpec =
+        screen(WIN_SENSOR, "Sensor", "Sensor grid around your ship  (V)", Ui::EscRule::Close);
     sensorSpec.context = CTX_SPACE;  // a readout of the space around the ship
+    sensorSpec.menu = { Icon::Sensor, NavigationTools };
     desk_.AddSurface(sensorSpec, false, sensor);
 
     WindowSpec settings = panel(WIN_SETTINGS, "Settings", "Settings: display, interface, keys",
@@ -413,6 +439,7 @@ void Game::SetupWindows()
     settings.resizable = true;
     settings.minSize = { 260.0f, 240.0f };
     settings.reopen = false;  // opened for a moment: never found open at the next login (#364)
+    settings.menu = { Icon::Settings, Preferences, "Setup" };
     desk_.AddWindow(settings, "SETTINGS", false, [this](Ui::Frame& f) { DrawSettingsContent(f); });
 
     // Docked (#297): the station is windows like any other, in the "docked" context -- there
@@ -426,6 +453,7 @@ void Game::SetupWindows()
     station.resizable = true;
     station.minSize = { 220.0f, 200.0f };
     station.context = CTX_DOCKED;
+    station.menu = { Icon::Station, ShipControls };
     desk_.AddWindow(station, "STATION", true, [this](Ui::Frame& f) { DrawStationContent(f); });
     // Docking used to put these on top of each other (#364): now they tile -- the station
     // on the left under the status window, and beside it one stack, the market with the
@@ -435,6 +463,7 @@ void Game::SetupWindows()
     market.resizable = true;
     market.minSize = { 240.0f, 220.0f };
     market.context = CTX_DOCKED;
+    market.menu = { Icon::Market, Commerce };
     desk_.AddWindow(market, "MARKET", true, [this](Ui::Frame& f) { DrawMarketContent(f); });
     WindowSpec hangar = panel(WIN_HANGAR, "Hangar", "Hangar: switch, buy or refit a ship",
                               Anchor::TopLeft, DOCKED_STACK);
@@ -442,6 +471,7 @@ void Game::SetupWindows()
     hangar.minSize = { 240.0f, 220.0f };
     hangar.context = CTX_DOCKED;
     hangar.tabOf = WIN_MARKET;
+    hangar.menu = { Icon::Hangar, ShipControls };
     desk_.AddWindow(hangar, "HANGAR", true, [this](Ui::Frame& f) { DrawHangarContent(f); });
 
     // A ship was lost (#344): what went, what insurance paid and where the pilot woke. Opened
@@ -1168,8 +1198,7 @@ void Game::DrawDefenceControls(Ui::Layout& L, const Proto::EntityLayout& el)
     }
 }
 
-// Menu bar input: clicking a button toggles the window or screen it stands for. The buttons
-// are the desk's registry in order (#297), so a window registered with a label has one.
+// A menu press takes effect between frames.
 void Game::HandleMenuBar()
 {
     // The bar is laid out while it is drawn, which is where a click on it is seen; the window
@@ -1191,36 +1220,65 @@ void Game::HandleMenuBar()
 // The menu bar down the left edge, laid out like a window (#297): one button per window,
 // named in a word rather than a three-letter code, the open ones lit, and the key that opens
 // each one said when the cursor rests on it.
+// The desk supplies availability, names, shortcuts and open state. Group its switches
+// by task without changing window registration, stacking or saved layouts.
 void Game::DrawMenuBar()
 {
+    using Ui::Align;
     using Ui::Box;
+    using Ui::Size;
+    const auto items = desk_.MenuSlots();
+
     const Ui::Theme& t = Ui::CurrentTheme();
+    const auto&      m = t.metrics;
     Ui::Layout&      L = menuLayout_;
     const Rectangle  area{ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ };
-
-    const std::vector<Ui::Desk::MenuSlot> slots = desk_.MenuSlots();
-    // Every button stays on the screen (#649): at a large UI scale or a short window the column
-    // was longer than the bar, and the last buttons -- Settings -- were cut off. They shrink
-    // to share what there is, down to a sliver, rather than leave.
-    const float room = (float)screenHeight_ / Ui::Scale() - 2.0f * t.metrics.gap;
-    const float each = room / (float)std::max<size_t>(1, slots.size()) - t.metrics.rowGap;
-    const float buttonH = std::min(t.metrics.buttonHeight + t.metrics.gap, std::max(8.0f, each));
     L.Begin(desk_.SurfaceFrame(WIN_MENUBAR, area));
-    L.Column(
-        Box().Grow().Pad(0, t.metrics.gap).Gap(t.metrics.rowGap).Fill(t.colors.panel),
-        [&]
-        {
-            for (size_t i = 0; i < slots.size(); i++)
-            {
-                if (L.WindowSwitch("menu", (uint32_t)i, slots[i].label, slots[i].open, buttonH))
-                    menuToggle_ = slots[i].id;
-                L.Tooltip("menu", slots[i].tip, (uint32_t)i);
-            }
-        });
+
+    // Clay rounds each length separately. Budget whole pixels so even the last
+    // switch fits at fractional scales. A short screen puts labels beside icons.
+    auto startsGroup = [&](size_t i)
+    { return i && items[i - 1].style.group != items[i].style.group; };
+    int gaps = 2;  // top and bottom
+    for (size_t i = 0; i < items.size(); ++i)
+        if (startsGroup(i))
+            ++gaps;
+    const float line = L.LinePx(Ui::TextStyle::Small());
+    const float count = (float)std::max<size_t>(1, items.size());
+    const float spare = std::floor((area.height - count * line) / gaps);
+    const float gap = std::max(L.U(m.border), std::min(L.U(m.gap), spare));
+    const float share = std::floor((area.height - gaps * gap) / count);
+    const float height = std::max(0.0f, std::min(L.U(m.titleHeight + m.rowHeight + m.gap), share));
+    const float scale = L.ScaleFactor();
+    const Vector2 size{ m.menuBar, height / scale };
+
+    L.Column(Box().Grow().Pad(0, gap / scale).Fill(t.colors.shade),
+             [&]
+             {
+                 for (size_t i = 0; i < items.size(); ++i)
+                 {
+                     const auto& slot = items[i];
+                     if (slot.id == WIN_SETTINGS)
+                         L.Spacer();  // Settings always lives at the foot of the bar
+                     if (startsGroup(i))
+                         L.Row(Box()
+                                   .GrowX()
+                                   .Height(Size::Fixed(gap / scale))
+                                   .Pad(m.gap, 0)
+                                   .Align(Align::Center, Align::Center),
+                               [&] { L.Divider(); });
+
+                     if (L.WindowSwitch(slot.id, slot.label, slot.open, size, slot.style.shortName))
+                         menuToggle_ = slot.id;
+                     L.Tooltip(slot.id, slot.tip);
+                 }
+             });
     L.End();
     L.Draw();
-    DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, Ui::Px(t.metrics.border),
-               t.colors.border);
+    for (const auto& slot : items)
+        Ui::DrawIcon(slot.style.icon, L.BoxOf(slot.id, 1),
+                     slot.open || L.Hovered(slot.id) ? t.colors.accent : t.colors.dim);
+    DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, L.U(m.border), t.colors.border);
 }
 
 // The module bar (#619 slice 3, documents/combat_and_flight.md 3.5): the status window's WPN chip
@@ -1296,55 +1354,11 @@ void Game::DrawModuleBar(Ui::Layout& L)
                                  L.Bar(std::clamp(1.0f - m.left / m.cycle, 0.0f, 1.0f),
                                        t.colors.accent);
                          });
-                     L.Tooltip(
-                         "slot",
-                         Obs::ModuleName(m.id) + (m.on ? ": on" : ": off") +
-                             (weapon ? ", group " + std::to_string(m.group) : std::string()) +
-                             (m.energy > 0.0f ? TextFormat(", %.1f energy a shot", m.energy) : "") +
-                             (m.ammo >= 0 ? ", " + std::to_string(m.ammo) + " rounds left"
-                                          : std::string()) +
-                             (m.why.empty() ? std::string() : " -- " + m.why) + "  (key " +
-                             std::to_string(i + 1) + ")",
-                         (uint32_t)i);
+                     L.Tooltip("slot", ModuleHint(m, (int)i + 1), (uint32_t)i);
                      if (L.Clicked("slot", (uint32_t)i))
                          SendAction(Proto::Act::Module{ (int)i + 1, 0, -1, false });
                  }
              });
-}
-
-// The same instruments in a row in flight and in a column in Status. Status has
-// room for the full capacitor label and the shield's recovery time.
-void Game::DrawShipGauges(Ui::Layout& L, float stripWidth)
-{
-    const Ui::Theme&         t = Ui::CurrentTheme();
-    const Proto::PlayerView& pv = snapshot_.player;
-    const bool               armoured = playerShip_->GetMaxArmour() > 0.0f;
-    const bool               hasCap = pv.maxEnergy > 0.0f;
-    const float              shield = playerShip_->GetShields() / playerShip_->GetMaxShields();
-    const float              hull = playerShip_->GetHull() / playerShip_->GetMaxHull();
-    const bool               strip = stripWidth > 0.0f;
-    const bool stacked = strip && stripWidth < Ui::Px(98.0f * (2 + (int)armoured + (int)hasCap));
-    const std::string delay = !strip && pv.shieldWait > 0.05f && shield < 0.999f
-                                  ? TextFormat("waits %.0fs", std::ceil(pv.shieldWait))
-                                  : "";
-    auto              gauges = [&]
-    {
-        L.Gauge(strip ? "Shield" : "Shields", shield, t.colors.accent, delay, stacked);
-        if (armoured)
-            L.Gauge("Armour", playerShip_->GetArmour() / playerShip_->GetMaxArmour(), t.colors.warn,
-                    {}, stacked);
-        L.Gauge("Hull", hull, hull > 0.3f ? t.colors.good : t.colors.bad, {}, stacked);
-        if (hasCap)
-        {
-            const float energy = pv.energy / pv.maxEnergy;
-            L.Gauge(strip ? "Cap" : "Capacitor", energy,
-                    energy > 0.2f ? t.colors.money : t.colors.bad, {}, stacked);
-        }
-    };
-    if (strip)
-        L.Row(Ui::Box().GrowX().Gap(t.metrics.gap), gauges);
-    else
-        gauges();
 }
 
 bool Game::BusyFlying() const
@@ -1374,172 +1388,6 @@ std::string Game::Manoeuvre() const
     return line;
 }
 
-// The pilot can change selection without moving the guns. The active readout always follows
-// the lock in the snapshot. Its button returns to that ship without changing the lock.
-void Game::DrawFlightContent(const Ui::Frame& f)
-{
-    using Actions::Verb;
-    using Ui::Box;
-    using Ui::ButtonRole;
-    using Ui::TextStyle;
-    if (mode_ != GameMode::Flying || !playerShip_)
-        return;
-
-    Ui::Layout&              L = flightLayout_;
-    const Ui::Theme&         t = Ui::CurrentTheme();
-    const Proto::PlayerView& pv = snapshot_.player;
-    const Proto::LockView*   active = nullptr;
-    for (const Proto::LockView& lock : pv.locks)
-        if (lock.active)
-            active = &lock;
-    const int   chosen = selected_ ? selected_->GetId() : 0;
-    const auto  action = selected_ ? Actions::CombatAction(Actions::For(ActionTarget(*selected_),
-                                                                        playerShip_->GetPosition()))
-                                   : std::nullopt;
-    const bool  combat = action || !pv.locks.empty() || weaponOn_;
-    const bool  ready = action && action->verb == Verb::Attack;
-    const bool  switchLock = action && action->verb == Verb::SetActive;
-    const bool  holding = playerShip_->GetHoldMode() != HoldMode::None;
-    const float gap = t.metrics.rowGap;
-    const float room = f.Area().width - Ui::Px(L.ScrollGutter());
-    const bool  small = room < Ui::Px(318.0f);
-
-    L.Begin(f);
-    // Share the two lines with the detail or release button. The active lock can
-    // differ from both the object being followed and the new selection.
-    const float side = small ? 60.0f : 78.0f;
-    auto        reading = [&](const char* id, const std::string& value, Color ink)
-    {
-        const auto style = TextStyle::Body().Tint(ink);
-        const auto width = [&](std::string_view s)
-        { return Ui::MeasureString(style.face, Ui::Px(style.size), s).x; };
-        const float available = std::max(0.0f, room - Ui::Px(side + gap + 2.0f));
-        L.Row(Box().Id(id).GrowX(), [&] { L.Text(Ui::Ellipsize(value, available, width), style); });
-        L.Tooltip(id, value);
-    };
-
-    auto readings = [&]
-    {
-        const std::string mode = holding                        ? Manoeuvre()
-                                 : playerShip_->IsWarping()     ? "Warp"
-                                 : playerShip_->IsAutopilotOn() ? "Autopilot"
-                                 : pv.mining                    ? "Mining"
-                                                                : "Manual flight";
-        reading("mode", TextFormat("%.0f u/s   ", playerShip_->GetSpeed()) + mode,
-                holding ? t.colors.accent : t.colors.text);
-        if (combat)
-        {
-            std::string target = weaponOn_ ? "Guns on   " : "Guns off   ";
-            Entity*     ship = active ? FindEntityById(active->id) : nullptr;
-            if (active)
-            {
-                target += active->held ? "Active: "
-                                       : TextFormat("Locking %.0f%%: ", active->progress * 100.0f);
-                target += ship ? ship->GetName() : "(out of sight)";
-            }
-            else
-                target += "No active lock";
-            reading("active", target,
-                    weaponOn_ ? t.colors.warn
-                    : active  ? t.colors.accent
-                              : t.colors.dim);
-            if (ship && L.Clicked("active"))
-            {
-                selected_ = ship;
-                desk_.SetOpen(WIN_TARGET, true);
-            }
-        }
-        else
-            reading("cargoReading",
-                    "Cargo " + InventoryList::Room(pv.cargoUsed, pv.cargoCap) +
-                        TextFormat("   %.0f cr", player_.GetMoney()),
-                    t.colors.dim);
-    };
-    auto details = [&]
-    {
-        if (holding)
-        {
-            if (L.Button("release", "Release"))
-                ReleaseHold();
-            L.Tooltip("release", "Leave orbit, hold or follow and brake here");
-        }
-        else
-        {
-            if (L.Button("modules", small ? "Ship" : "Modules", desk_.IsOpen(WIN_STATUS)))
-                desk_.Toggle(WIN_STATUS);
-            L.Tooltip("modules", "Ship details and individual module slots (1-8)");
-        }
-    };
-    auto commands = [&]
-    {
-        if (L.Button("next", small ? "Next" : "Next ship"))
-            CycleTarget(1);
-        L.Tooltip("next", "Select the next ship (Tab), hostile first");
-        if (combat)
-        {
-            const bool unlock = chosen != 0 && active && active->id == chosen;
-            // Hover ownership is from the preceding frame. A completed lock can change
-            // the action under a stationary pointer between frames.
-            const std::string lockId = (unlock       ? "unlock/"
-                                        : switchLock ? "activate/"
-                                                     : "lock/") +
-                                       std::to_string(chosen);
-            if (unlock)
-            {
-                if (L.Button(lockId, small ? "Drop" : "Unlock"))
-                    UnlockSelected();
-                L.Tooltip(lockId, "Release this lock (Shift+L). Another lock can become active.");
-            }
-            else
-            {
-                if (L.Button(lockId, switchLock ? (small ? "Aim" : "Activate") : "Lock",
-                             ButtonRole::Primary, action && !ready))
-                    Perform(*action, chosen, {});
-                L.Tooltip(lockId, "Lock the selection or make its lock active (L)");
-            }
-            const std::string fireId = "fire/" + std::to_string(chosen);
-            if (L.Button(fireId, "Fire", ButtonRole::Normal, ready && !weaponOn_))
-                Perform(*action, chosen, {});
-            L.Tooltip(fireId, "Fire when the selected target has an active, completed lock");
-            if (L.Button("cease", small ? "Cease" : "Stop fire",
-                         weaponOn_ ? ButtonRole::Primary : ButtonRole::Normal))
-                SetWeapons(false);
-            L.Tooltip("cease", "Stop all guns after their current cycles (Shift+F)");
-        }
-        else
-        {
-            if (L.Button("stab", small ? "Stab" : "Stabiliser", pv.stabilizer))
-                cmd_.toggleStabilizer = true;
-            L.Tooltip("stab", "Toggle the stabiliser (X)");
-            if (L.Button("cargo", "Cargo", desk_.IsOpen(WIN_INVENTORY)))
-                desk_.Toggle(WIN_INVENTORY);
-            if (L.Button("scan", small ? "Scan" : "Scanner", desk_.IsOpen(WIN_SCANNER)))
-                desk_.Toggle(WIN_SCANNER);
-        }
-    };
-
-    // Keep the command row within reach even if the player puts Flight in a short stack.
-    L.Column(Box().Grow().Gap(gap),
-             [&]
-             {
-                 L.Scroll(Box().Grow().Id("flight").Gap(gap),
-                          [&]
-                          {
-                              DrawShipGauges(L, room);
-                              L.Row(
-                                  Box().GrowX().Gap(gap).Align(Ui::Align::Start, Ui::Align::Center),
-                                  [&]
-                                  {
-                                      L.Column(Box().GrowX().Gap(gap), readings);
-                                      L.Column(Box().Width(Ui::Size::Fixed(side)), details);
-                                  });
-                          });
-                 L.Row(Box().GrowX().Gap(gap), commands);
-             });
-    L.End();
-    L.Draw();
-}
-
 // The detailed Status window keeps its gauges and individual module controls in space
 // and in dock. Wide layouts put the ship and its systems side by side.
 void Game::DrawStatusContent(const Ui::Frame& f)
@@ -1558,7 +1406,7 @@ void Game::DrawStatusContent(const Ui::Frame& f)
         L.Column(Box().GrowX().Gap(t.metrics.gap),
                  [&]
                  {
-                     DrawShipGauges(L, 0.0f);
+                     DrawShipGauges(L);
                      L.Divider();
                      L.Field("Speed", TextFormat("%.0f", playerShip_->GetSpeed()), t.colors.text);
                      L.Field("Money", TextFormat("%.0f", player_.GetMoney()), t.colors.money);
@@ -1952,6 +1800,8 @@ void Game::DrawSpaceBrackets()
         // A hostile bracket is notched (#362): its colour is not the only thing that says so.
         if (hostile)
             Ui::DrawNotch(sp, r, Ui::Px(4.0f), Fade(Sensor::ColorOf(a), alpha));
+        if (e.get() == selected_ && desk_.IsOpen(WIN_FLIGHT))
+            DrawAimHint(sp, r);
 
         // The pilot's own lock on it (#619): a ring that fills as the lock forms and is whole
         // once held, heavier and with a pip when the guns address it. These are the viewer's

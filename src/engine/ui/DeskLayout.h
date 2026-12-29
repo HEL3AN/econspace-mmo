@@ -1,6 +1,7 @@
 #pragma once
 
 #include "raylib.h"  // Rectangle, Vector2: plain structs, nothing here draws
+#include "ui/Icon.h"
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -45,6 +46,14 @@ enum class EscRule
     Block,   // stops there and closes nothing: leaving a station is an order to the server
 };
 
+// The menu and the open window share their symbol. The game orders the groups.
+struct MenuStyle
+{
+    Icon        icon = Icon::Module;
+    int         group = 0;
+    std::string shortName{};
+};
+
 struct WindowSpec
 {
     std::string id;         // stable: the key for persistence and the menu bar
@@ -83,7 +92,11 @@ struct WindowSpec
     std::string tabOf;
     // At its default Bottom anchor, fit the gap left by other windows each frame.
     // The fitted rectangle is temporary until the player places the window.
-    bool fitBottom = false;
+    bool      fitBottom = false;
+    MenuStyle menu{};
+    // A standalone instrument leaves the world visible behind its controls. A stack
+    // or a collapsed window needs its usual frame to tell the pilot what is there.
+    bool instrument = false;
 };
 
 // The smallest move, no longer than `reach` on either axis, that lays an edge of one of
@@ -204,6 +217,10 @@ public:
     void SetPinned(int h, bool pinned);
     bool Collapsed(int h) const { return entries_[h].collapsed; }
     void SetCollapsed(int h, bool collapsed);
+    bool Instrument(int h) const
+    {
+        return entries_[h].spec.instrument && entries_[h].stack == 0 && !Collapsed(h);
+    }
 
     // The windows of h's frame, in tab order, open or not; just {h} when it is on its own.
     std::vector<int> FrameOf(int h) const;
@@ -281,7 +298,8 @@ private:
     };
     bool AtDefault(const Entry& e) const;  // where its spec puts it, alone
     bool FitsBottom(const Entry& e) const;
-    void FitBottom(int h);
+    // With a trial window, only ask if its proposed place leaves the minimum width free.
+    bool FitBottom(int h, int trial = NONE, Rectangle proposed = {});
     void StackDefaults(int h);  // h's WindowSpec::tabOf, and any that name h
 
     bool      Placed(const Entry& e) const { return e.spec.place.width > 0.0f; }

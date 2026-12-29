@@ -85,14 +85,14 @@ public:
     bool   KeyboardTaken() const { return focus_.Taken(); }
     void   ResetLayout() { layout_.Reset(); }
 
-    // The menu bar's buttons, in the order they were registered: those in a context that
-    // is on, or in none.
+    // Available buttons, in registration order within each group.
     struct MenuSlot
     {
         std::string id;
         std::string label;
         std::string tip;
         bool        open;
+        MenuStyle   style;
     };
     std::vector<MenuSlot> MenuSlots() const;
 

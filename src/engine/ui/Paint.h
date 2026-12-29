@@ -2,6 +2,7 @@
 
 #include "raylib.h"
 #include "ui/Fonts.h"
+#include "ui/Icon.h"
 #include "ui/Theme.h"
 
 #include <cstdint>
@@ -65,6 +66,8 @@ void UnloadPaint();
 
 // A colour at a fraction of its alpha.
 Color Faded(Color c, float alpha);
+
+void DrawIcon(Icon icon, Rectangle bounds, Color color);
 
 // --- Standing as a shape (#362) ---------------------------------------------------------
 // An instrument never says whose a thing is by colour alone: a red "hostile" and a green

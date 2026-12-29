@@ -340,15 +340,17 @@ private:
     Actions::Target ActionTarget(const Entity& e) const;
     void            Perform(const Actions::Action& a, int targetId, Vector2 point);
     // Navigation orders (client → command; applied by the server in StepPlayerShip).
-    void        OrderAutopilot(Vector2 target, float stopDist);  // fly to a point
-    void        OrderWarp(Vector2 target, float dropDist);       // warp to a point
-    void        DrawShipGauges(Ui::Layout& layout, float stripWidth);
-    void        DrawFlightContent(const Ui::Frame& f);
-    void        DrawStatusContent(const Ui::Frame& f);  // contents of the status window
-    std::string Manoeuvre() const;
-    bool        BusyFlying() const;
-    void        SetWeapons(bool on);
-    void        DrawTargetContent(const Ui::Frame& f);  // the selected item: what it is, what to do
+    void               OrderAutopilot(Vector2 target, float stopDist);  // fly to a point
+    void               OrderWarp(Vector2 target, float dropDist);       // warp to a point
+    static std::string ModuleHint(const Proto::ModuleView& m, int key);
+    void               DrawShipGauges(Ui::Layout& layout);
+    void               DrawFlightContent(const Ui::Frame& f);
+    void               DrawAimHint(Vector2 centre, float radius) const;
+    void               DrawStatusContent(const Ui::Frame& f);  // contents of the status window
+    std::string        Manoeuvre() const;
+    bool               BusyFlying() const;
+    void               SetWeapons(bool on);
+    void DrawTargetContent(const Ui::Frame& f);  // the selected item: what it is, what to do
     // ...and, for one's own armed structure, its rules of engagement and what they cost (#340)
     void DrawDefenceControls(Ui::Layout& L, const Proto::EntityLayout& el);
     void DrawOverviewContent(const Ui::Frame& f);  // list of objects in the system
@@ -869,6 +871,7 @@ private:
     std::string     themeToUse_;  // chosen in Settings while it was drawn: switched to next frame
     int             missionsTab_ = 0;          // 0 the missions taken, 1 the docked station's board
     bool            missionsForward_ = false;  // opened on docking: to the front of its stack
+    bool            stationBoard_ = false;     // put away only what docking opened
     // The panels that were open when the ship docked, back to front: they stay in front of the
     // station's windows, which come in behind what the pilot already had out (#555).
     std::vector<std::string> openBeforeDock_;

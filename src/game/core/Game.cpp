@@ -187,6 +187,22 @@ void Game::Run()
         // Which windows are there at all: the station's while docked, space's while flying
         // (#297). Then who the mouse belongs to this frame, decided once for everything: a
         // click reaches the window in front of it and nothing behind.
+        // A board opened at docking would otherwise displace the overview on departure.
+        // Leave the pilot's own mission window alone, including a tab they took out,
+        // pinned or closed and opened again here. Check before the station tabs go away.
+        if (stationBoard_)
+        {
+            const auto& layout = desk_.Layout();
+            const int   h = layout.Find(WIN_MISSIONS);
+            if (!desk_.IsOpen(WIN_MISSIONS) || layout.Pinned(h) ||
+                (layout.Moving() && layout.Owner() == h))
+                stationBoard_ = false;
+            else if (mode_ == GameMode::Flying)
+            {
+                desk_.SetOpen(WIN_MISSIONS, false);
+                stationBoard_ = false;
+            }
+        }
         desk_.SetContext(CTX_DOCKED, mode_ == GameMode::Docked);
         desk_.SetContext(CTX_SPACE, mode_ == GameMode::Flying);
         // Opened on docking for what there is to do, it is a tab of the market (#364): the
@@ -803,7 +819,10 @@ void Game::CycleTarget(int dir)
     const int n = (int)rows.size();
     const int next = at < 0 ? (dir > 0 ? 0 : n - 1) : ((at + dir) % n + n) % n;
     if ((selected_ = FindEntityById(rows[(size_t)next].entity->id)) != nullptr)
+    {
         desk_.SetOpen(WIN_TARGET, true);
+        desk_.Raise(WIN_TARGET);
+    }
 }
 
 void Game::HandleInput(float dt)

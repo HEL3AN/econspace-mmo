@@ -2,6 +2,7 @@
 
 #include "ui/DeskLayout.h"
 #include "ui/Input.h"
+#include "ui/Window.h"
 
 #include <nlohmann/json.hpp>
 #include <string>
@@ -36,6 +37,7 @@ WindowSpec Flight()
     s.resizable = true;
     s.minSize = { 240, 100 };
     s.fitBottom = true;
+    s.instrument = true;
     return s;
 }
 
@@ -417,6 +419,96 @@ TEST_CASE("Desk: the flight panel fits last without moving an existing account's
     d.SetContext("space", false);
     CHECK_FALSE(d.Shown(flight));
     CHECK(d.Save() == initial);
+}
+
+TEST_CASE("Desk: Cargo leaves a working Flight panel when it moves beside Overview (#700)")
+{
+    for (Vector2 size : { Vector2{ 408, 166 }, Vector2{ 464, 174 } })
+    {
+        DeskLayout d;
+        d.SetScreen(1440, 900);
+        d.SetUnit(1.5f);
+        d.SetGap(7.0f);
+        d.SetContext("space", true);
+        WindowSpec menu = Surface("menu", Layer::Modal);
+        menu.snapTarget = true;
+        d.SetRect(d.Add(menu, true), { 0, 0, 96, 900 });
+        WindowSpec panel = Flight();
+        panel.place.width = size.x;
+        panel.place.height = size.y;
+        panel.minSize = { 240, 146 };
+        const int  flight = d.Add(panel, true);
+        const int  target = d.Add(Panel("target", Anchor::TopRight, { 8, 8, 300, 300 }), true);
+        WindowSpec list = Panel("overview", Anchor::TopRight, { 8, 316, 300, 396 });
+        list.resizable = true;
+        list.minSize = { 260, 160 };
+        const int  overview = d.Add(list, true);
+        WindowSpec hold = Panel("inventory", Anchor::BottomRight, { 8, 8, 520, 340 });
+        hold.resizable = true;
+        hold.minSize = { 300, 220 };
+        const int cargo = d.Add(hold, false);
+        d.Arrange();
+        const Rectangle before = d.Rect(flight);
+        const Rectangle upper = d.Rect(target), lower = d.Rect(overview);
+        d.SetOpen(cargo, true);
+        d.Arrange();
+        CHECK(d.Rect(cargo).y + d.Rect(cargo).height <= before.y);
+        CHECK_FALSE(Ui::Overlapping(upper, d.Rect(cargo)));
+        CHECK_FALSE(Ui::Overlapping(lower, d.Rect(cargo)));
+        CHECK(Equal(before, d.Rect(flight)));
+        CHECK(Equal(upper, d.Rect(target)));
+        CHECK(Equal(lower, d.Rect(overview)));
+
+        // A move by hand stays put, even if it leaves no room for Flight.
+        const Rectangle chosen{ 180, 378, 780, 510 };
+        d.SetRect(cargo, chosen);
+        d.Settle(cargo);
+        d.SetOpen(cargo, false);
+        d.SetOpen(cargo, true);
+        d.Arrange();
+        CHECK(Equal(chosen, d.Rect(cargo)));
+    }
+}
+
+TEST_CASE("Desk: an instrument keeps its drag strip and uses normal chrome in a stack (#700)")
+{
+    DeskLayout d;
+    d.SetContext("space", true);
+    const int flight = d.Add(Flight(), true);
+    const int other = d.Add(Panel("other", Anchor::TopLeft, { 20, 20, 400, 180 }), true);
+    d.Arrange();
+    const Rectangle r = d.Rect(flight);
+    const Rectangle bar = Window::TitleBar(r);
+    REQUIRE(d.Instrument(flight));
+    CHECK_FALSE(d.Instrument(other));
+    CHECK(Equal(Window::ContentArea(r, true),
+                { r.x, r.y + bar.height, r.width, r.height - bar.height }));
+    for (Rectangle button : { Window::PinButton(r), Window::CollapseButton(r),
+                              Window::CloseButton(r), Window::ResizeGrip(r) })
+        CHECK(d.HitTest({ button.x + button.width * 0.5f, button.y + button.height * 0.5f }) ==
+              flight);
+
+    Window::Chrome chrome;
+    CHECK(chrome.ShowControls());
+    chrome.instrument = true;
+    CHECK_FALSE(chrome.ShowControls());
+    chrome.owner = true;
+    CHECK(chrome.ShowControls());
+    chrome.owner = false;
+    chrome.dragging = true;
+    CHECK(chrome.ShowControls());
+    chrome.dragging = false;
+    chrome.dropTarget = true;
+    CHECK(chrome.ShowControls());
+
+    d.SetCollapsed(flight, true);
+    CHECK_FALSE(d.Instrument(flight));
+    d.SetCollapsed(flight, false);
+    CHECK(d.Instrument(flight));
+    REQUIRE(d.Stack(flight, other));
+    CHECK_FALSE(d.Instrument(flight));
+    d.Unstack(flight);
+    CHECK(d.Instrument(flight));
 }
 
 TEST_CASE("Desk: a narrow bottom gap shrinks the flight panel but never lifts it (#700)")

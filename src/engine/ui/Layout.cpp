@@ -531,23 +531,30 @@ void Layout::Divider()
     Close();
 }
 
-bool Layout::WindowSwitch(std::string_view id, uint32_t index, std::string_view label, bool open,
-                          float height)
+bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open, Vector2 size,
+                          std::string_view shortName)
 {
     const Theme& t = CurrentTheme();
-    const bool   hover = Hovered(id, index);
-    const float  mark = std::max(t.metrics.border, t.metrics.titleMark);
-    TextStyle    st = TextStyle::Caption().Tint(open || hover ? t.colors.accent : t.colors.text);
+    const auto&  m = t.metrics;
+    const bool   hover = Hovered(id);
+    TextStyle    st = TextStyle::Strong().Tint(open || hover ? t.colors.accent : t.colors.text);
     st.size = t.fontSize.small;
-    const float width = BoxOf(id, index).width;
+    // Use the rounded lengths Clay receives. On a short screen the icon moves beside
+    // the label. With less than one line left the whole slot still takes the click.
+    const float height = U(size.y);
+    const float line = LinePx(st);
+    const bool  stacked = height >= line + U(t.fontSize.body) + U(m.rowGap);
+    const float icon = stacked ? std::min(U(m.titleHeight), height - line - U(m.rowGap))
+                               : std::min(U(t.fontSize.body), height);
+    const float mark = std::max(m.border, m.tabMark);
+    const float width = U(size.x) - 2 * U(mark) - (stacked ? 0 : icon + 2 * U(m.rowGap));
+    const bool  showLabel = height >= line && width > 0.0f;
     Row(Box()
-            .Id(id, index)
-            .GrowX()
-            .Height(Size::Fixed(height))
-            .Align(Align::Start, Align::Center)
-            .Fill(hover  ? t.colors.hover
-                  : open ? t.colors.selected
-                         : Color{}),
+            .Id(id)
+            .Width(Size::Fixed(size.x))
+            .Height(Size::Fixed(size.y))
+            .Pad(0, mark, 0, 0)
+            .Fill(open ? t.colors.selected : Color{}),
         [&]
         {
             Open(Box()
@@ -555,14 +562,23 @@ bool Layout::WindowSwitch(std::string_view id, uint32_t index, std::string_view 
                      .Height(Size::Grow())
                      .Fill(open ? t.colors.accent : Color{}));
             Close();
-            Spacer();
-            if (width > 0.0f)
-                Text(Ellipsize(label, width - U(mark),
-                               [&](std::string_view x) { return TextWidthPx(st, x); }),
-                     st);
+            Box body = Box().Grow().Fill(hover ? t.colors.hover : Color{});
+            if (stacked || !showLabel)
+                body.Column().Align(Align::Center, Align::Center);
             else
-                Text(label, st);
-            Spacer();
+                body.Pad(m.rowGap, 0, 0, 0).Gap(m.rowGap).Align(Align::Start, Align::Center);
+            Open(body);
+            const Size side = Size::Fixed(icon / scale_);
+            Open(Box().Id(id, 1).Width(side).Height(side));
+            Close();
+            if (showLabel)
+            {
+                auto measure = [&](std::string_view text) { return TextWidthPx(st, text); };
+                if (!stacked && !shortName.empty() && measure(label) > width)
+                    label = shortName;
+                Text(Ellipsize(label, width, measure), st);
+            }
+            Close();
         });
     return hover && pointer_.pressed;
 }

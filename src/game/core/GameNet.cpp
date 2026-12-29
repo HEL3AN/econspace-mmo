@@ -485,6 +485,7 @@ void Game::BuildClientSnapshot()
                     ready = ready || m.completable;
                 if (ready || !snapshot_.missionOffers.empty())
                 {
+                    stationBoard_ = !desk_.IsOpen(WIN_MISSIONS);
                     missionsTab_ = ready ? 0 : 1;
                     desk_.SetOpen(WIN_MISSIONS, true);
                     missionsForward_ = true;  // in front of its stack, next frame (Run)

@@ -2,6 +2,7 @@
 #include "ui/Drag.h"
 #include "ui/Theme.h"
 
+#include <algorithm>
 #include <fstream>
 
 namespace Ui
@@ -244,6 +245,10 @@ void Desk::Draw(Layer layer)
             c.resizable = layout_.Spec(h).resizable;
             c.pinned = layout_.Pinned(h);
             c.collapsed = layout_.Collapsed(h);
+            c.instrument = layout_.Instrument(h);
+            if (!layout_.Spec(h).menuLabel.empty())
+                c.icon = layout_.Spec(h).menu.icon;
+            c.dragging = dragging_ == h;
             const std::vector<int> tabs = layout_.Tabs(h);
             if (tabs.size() >= 2)
                 for (int t : tabs)
@@ -310,7 +315,9 @@ std::vector<Desk::MenuSlot> Desk::MenuSlots() const
     for (int h = 0; h < layout_.Count(); h++)
         if (!layout_.Spec(h).menuLabel.empty() && layout_.Available(h))
             slots.push_back({ layout_.Spec(h).id, layout_.Spec(h).menuLabel,
-                              layout_.Spec(h).menuTip, layout_.IsOpen(h) });
+                              layout_.Spec(h).menuTip, layout_.IsOpen(h), layout_.Spec(h).menu });
+    std::stable_sort(slots.begin(), slots.end(), [](const MenuSlot& a, const MenuSlot& b)
+                     { return a.style.group < b.style.group; });
     return slots;
 }
 

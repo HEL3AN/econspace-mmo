@@ -225,8 +225,9 @@ TEST_CASE("a missing field is a load error too")
 TEST_CASE("the shipped themes say what they draw, in tokens")
 {
     const Ui::Theme shipyard = Load("shipyard");
-    CHECK(shipyard.style.corner == Ui::Corner::Square);
-    CHECK(shipyard.style.tabs == Ui::TabStyle::Filled);
+    CHECK(shipyard.style.corner == Ui::Corner::Chamfer);
+    CHECK(shipyard.style.tabs == Ui::TabStyle::Underline);
+    CHECK(shipyard.style.titleBar == Ui::TitleBar::Fade);
     CHECK(shipyard.style.bar == Ui::BarStyle::Striped);
     CHECK(shipyard.style.shadow == Ui::Shadow::None);
     CHECK(shipyard.style.glow == 0.0f);

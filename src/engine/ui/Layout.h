@@ -421,9 +421,10 @@ public:
     {
         return Button(id, label, selected ? ButtonRole::Selected : ButtonRole::Normal, enabled);
     }
-    // A window switch on the menu bar. The caller budgets the height for all visible slots.
-    bool WindowSwitch(std::string_view id, uint32_t index, std::string_view label, bool open,
-                      float height);
+    // One menu slot in layout units. Use the window's stable id, even when the order
+    // changes. Paint its icon in BoxOf(id, 1) after End().
+    bool WindowSwitch(std::string_view id, std::string_view label, bool open, Vector2 size,
+                      std::string_view shortName = {});
     // A square of colour to pick, `selected` ringed. One that is not `enabled` is drawn faded and
     // never clicked (#552: a band too close to the hull in lightness). True on the click.
     bool Swatch(std::string_view id, uint32_t index, Color color, bool selected,

@@ -471,7 +471,7 @@ carries allegiance.
 | Range bands | **World**, around the ship | optimal ring solid, `optimal+falloff` ring faint; one pair per *active group*, not per weapon |
 | Where the fight is | **Sensor screen** `V` and radar | engagement ranges as rings; locked targets marked; the instrument colours |
 | How a hit went | **Beam** | tint and thickness by quality; damage text off by default, a setting |
-| My shield/armour/hull/energy | **Flight** in space, **Status** for detail | the same gauges in both sizes (#700) |
+| My shield/armour/hull/energy | **Flight** in space, **Status** for detail | shared readings and thresholds (#700) |
 
 Flight (#700) keeps the active lock and the gun switch visible when the pilot looks
 at another ship or closes the target panel. Lock, activation and the command to fire

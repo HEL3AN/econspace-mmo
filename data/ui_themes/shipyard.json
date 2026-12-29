@@ -28,11 +28,11 @@
         "unowned": "#9AA7B1"
     },
     "metrics": {
-        "titleHeight": 22,
+        "titleHeight": 24,
         "padding": 8,
         "gap": 7,
         "rowGap": 3,
-        "radius": 0,
+        "radius": 4,
         "border": 1,
         "barHeight": 5,
         "buttonHeight": 22,
@@ -44,32 +44,32 @@
         "sidePanel": 260,
         "menuBar": 64,
         "formLabel": 104,
-        "titleMark": 2,
+        "titleMark": 0,
         "tabMark": 2,
-        "windowRadius": 0,
+        "windowRadius": 8,
         "rowMark": 2
     },
     "fontSize": {
         "small": 11,
         "label": 12,
         "body": 13,
-        "title": 14,
+        "title": 13,
         "heading": 21
     },
     "fonts": {
-        "regular": { "file": "fonts/BarlowSemiCondensed-Regular.ttf", "case": "as-written", "tracking": 0 },
-        "strong": { "file": "fonts/BarlowSemiCondensed-SemiBold.ttf", "case": "as-written", "tracking": 0 },
-        "heading": { "file": "fonts/BarlowCondensed-SemiBold.ttf", "case": "upper", "tracking": 0.06 },
-        "numbers": { "file": "fonts/BarlowSemiCondensedTnum-Regular.ttf", "case": "as-written", "tracking": 0 }
+        "regular": { "file": "fonts/Exo2-Regular.ttf", "case": "as-written", "tracking": 0 },
+        "strong": { "file": "fonts/Exo2-SemiBold.ttf", "case": "as-written", "tracking": 0 },
+        "heading": { "file": "fonts/Oxanium-SemiBold.ttf", "case": "upper", "tracking": 0.02 },
+        "numbers": { "file": "fonts/Exo2Tnum-Regular.ttf", "case": "as-written", "tracking": 0 }
     },
     "text": {
         "lineHeight": 1.35,
         "gamma": 1.2
     },
     "style": {
-        "corner": "square",
-        "titleBar": "solid",
-        "tabStyle": "filled",
+        "corner": "chamfer",
+        "titleBar": "fade",
+        "tabStyle": "underline",
         "divider": "solid",
         "barStyle": "striped",
         "shadow": "none",

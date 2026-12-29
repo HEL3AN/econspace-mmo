@@ -36,9 +36,9 @@ Rectangle Window::PinButton(Rectangle b)
     return r;
 }
 
-Rectangle Window::ContentArea(Rectangle b)
+Rectangle Window::ContentArea(Rectangle b, bool instrument)
 {
-    const float p = Ui::Px(Ui::CurrentTheme().metrics.padding);
+    const float p = instrument ? 0.0f : Ui::Px(Ui::CurrentTheme().metrics.padding);
     const float t = Ui::Px(Ui::CurrentTheme().metrics.titleHeight);
     return { b.x + p, b.y + t + p, b.width - 2 * p, b.height - t - 2 * p };
 }
@@ -57,8 +57,7 @@ Rectangle Window::TabRect(Rectangle b, int i, int n)
     return { b.x + w * (float)i, b.y, w, Ui::Px(Ui::CurrentTheme().metrics.titleHeight) };
 }
 
-void Window::Draw(Rectangle bounds, const Chrome& chrome, Ui::Focus* focus,
-                  std::string_view id) const
+void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
 {
     const Ui::Theme& t = Ui::CurrentTheme();
     const bool       owner = chrome.owner;
@@ -170,10 +169,17 @@ void Window::Draw(Rectangle bounds, const Chrome& chrome, Ui::Focus* focus,
     else
     {
         const std::string& title = chrome.tabs.size() == 1 ? chrome.tabs[0] : title_;
-        Ui::DrawGlowString(
-            Ui::Face::Heading, title,
-            { bounds.x + pad, Ui::CentredTop(Ui::Face::Heading, px, bar.y, bar.height) }, px,
-            t.colors.titleText, glow);
+        float              x = bounds.x + pad;
+        if (chrome.icon)
+        {
+            Ui::DrawIcon(*chrome.icon, { x, bar.y + (bar.height - px) * 0.5f, px, px },
+                         t.colors.accent);
+            x += px + Ui::Px(t.metrics.gap);
+        }
+        const float space = std::max(0.0f, PinButton(bounds).x - x);
+        Ui::DrawGlowString(Ui::Face::Heading, Ui::Ellipsize(title, space, width),
+                           { x, Ui::CentredTop(Ui::Face::Heading, px, bar.y, bar.height) }, px,
+                           t.colors.titleText, glow);
     }
     Ui::OutlineShape(bounds, corner, wr, line, t.colors.border);
     if (glass && cut > 0.0f)
@@ -185,69 +191,70 @@ void Window::Draw(Rectangle bounds, const Chrome& chrome, Ui::Focus* focus,
                    { bounds.x + bounds.width, bounds.y + bounds.height - cut }, line,
                    t.colors.accent);
     }
+}
+
+void Window::DrawButtons(Rectangle bounds, const Chrome& chrome) const
+{
+    const Ui::Theme& t = Ui::CurrentTheme();
+    const Vector2    mouse = GetMousePosition();
+    auto             button = [&](Rectangle r, Ui::Icon icon, bool lit = false)
+    {
+        const bool hot = chrome.owner && CheckCollisionPointRec(mouse, r);
+        if (hot || lit || chrome.instrument)
+            DrawRectangleRec(r, hot ? t.colors.border : lit ? t.colors.selected : t.colors.shade);
+        const float side = std::min(r.height, Ui::Px(t.fontSize.title));
+        Ui::DrawIcon(icon,
+                     { r.x + (r.width - side) * 0.5f, r.y + (r.height - side) * 0.5f, side, side },
+                     hot || lit ? t.colors.accent : t.colors.dim);
+    };
+    button(CloseButton(bounds), Ui::Icon::Close);
+    button(CollapseButton(bounds), chrome.collapsed ? Ui::Icon::Expand : Ui::Icon::Collapse);
+    button(PinButton(bounds), Ui::Icon::Pin, chrome.pinned);
+}
+
+void Window::Draw(Rectangle bounds, const Chrome& chrome, Ui::Focus* focus,
+                  std::string_view id) const
+{
+    const Ui::Theme& t = Ui::CurrentTheme();
+    const Rectangle  bar = TitleBar(bounds);
+    const bool       controls = chrome.ShowControls();
+    if (chrome.instrument)
+    {
+        // The entire strip still drags, even when only the grip is showing.
+        const float w = std::min(Ui::Px(36.0f), bar.width * 0.25f);
+        const float h = std::max(1.0f, Ui::Px(t.metrics.border));
+        DrawRectangleRec({ bar.x + (bar.width - w) * 0.5f, bar.y + (bar.height - h) * 0.5f, w, h },
+                         Ui::Faded(t.colors.dim, controls ? 1.0f : 0.6f));
+    }
+    else
+        DrawPanel(bounds, chrome);
     if (chrome.dropTarget)  // let go here and it becomes a tab of this
         DrawRectangleLinesEx(bar, Ui::Px(2.0f), t.colors.accent);
-
-    // The buttons are drawn, not written: a shape is the same at every size and in every font.
-    const float thick = Ui::Px(1.5f);
-    auto        button = [&](Rectangle r, bool lit)
-    {
-        const bool hover = owner && CheckCollisionPointRec(mouse, r);
-        return hover || lit ? t.colors.accent : t.colors.dim;
-    };
-    {
-        const Rectangle cb = CloseButton(bounds);
-        const float     arm = cb.height * 0.16f;
-        const Vector2   c{ cb.x + cb.width * 0.5f, cb.y + cb.height * 0.5f };
-        const Color     xc = button(cb, false);
-        DrawLineEx({ c.x - arm, c.y - arm }, { c.x + arm, c.y + arm }, thick, xc);
-        DrawLineEx({ c.x - arm, c.y + arm }, { c.x + arm, c.y - arm }, thick, xc);
-    }
-    {
-        // Open: a bar, to fold it to its title. Collapsed: a box, to open it out again.
-        const Rectangle cb = CollapseButton(bounds);
-        const float     arm = cb.height * 0.17f;
-        const Vector2   c{ cb.x + cb.width * 0.5f, cb.y + cb.height * 0.5f };
-        const Color     col = button(cb, false);
-        if (chrome.collapsed)
-            DrawRectangleLinesEx({ c.x - arm, c.y - arm, 2.0f * arm, 2.0f * arm }, thick, col);
-        else
-            DrawLineEx({ c.x - arm, c.y + arm * 0.6f }, { c.x + arm, c.y + arm * 0.6f }, thick,
-                       col);
-    }
-    {
-        // A pushpin seen from the side: a head, a collar and a needle. Filled while pinned.
-        const Rectangle pb = PinButton(bounds);
-        const float     s = pb.height * 0.12f;
-        const Vector2   c{ pb.x + pb.width * 0.5f, pb.y + pb.height * 0.5f };
-        const Color     col = button(pb, chrome.pinned);
-        const Rectangle head{ c.x - s * 0.9f, c.y - s * 2.2f, s * 1.8f, s * 1.8f };
-        if (chrome.pinned)
-            DrawRectangleRec(head, col);
-        else
-            DrawRectangleLinesEx(head, thick * 0.7f, col);
-        DrawLineEx({ c.x - s * 1.7f, c.y - s * 0.3f }, { c.x + s * 1.7f, c.y - s * 0.3f }, thick,
-                   col);
-        DrawLineEx({ c.x, c.y - s * 0.3f }, { c.x, c.y + s * 2.4f }, thick * 0.8f, col);
-    }
-
+    if (controls)
+        DrawButtons(bounds, chrome);
     if (chrome.collapsed)
         return;
 
+    const bool      resize = controls && chrome.resizable && !chrome.pinned;
+    const Rectangle g = ResizeGrip(bounds);
+    const bool      over = resize && chrome.owner && CheckCollisionPointRec(GetMousePosition(), g);
     if (content_)
     {
-        Ui::MouseScope scope(owner);  // the controls inside read the same answer
-        Ui::Frame      frame(ContentArea(bounds), owner, focus, id);
+        // The instrument's controls reach right to the corner. A press on the resize
+        // grip belongs to the desk alone, even if a button is underneath it.
+        const bool     owner = chrome.owner && !chrome.dragging && !over;
+        Ui::MouseScope scope(owner);
+        Ui::Frame      frame(ContentArea(bounds, chrome.instrument), owner, focus, id);
         content_(frame);
     }
 
-    if (chrome.resizable && !chrome.pinned)
+    if (resize)
     {
         // Three short diagonals in the corner, the grip every desktop draws.
-        const Rectangle g = ResizeGrip(bounds);
-        const bool      over = owner && CheckCollisionPointRec(mouse, g);
-        const Color     gc = over ? t.colors.accent : t.colors.border;
-        const float     x1 = g.x + g.width - 3.0f, y1 = g.y + g.height - 3.0f;
+        const Color gc = over                ? t.colors.accent
+                         : chrome.instrument ? t.colors.dim
+                                             : t.colors.border;
+        const float x1 = g.x + g.width - 3.0f, y1 = g.y + g.height - 3.0f;
         for (int i = 1; i <= 3; i++)
         {
             const float d = g.width * 0.25f * (float)i;

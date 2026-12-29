@@ -124,11 +124,11 @@ struct Theme
 
     struct Metrics
     {
-        float titleHeight = 22.0f;  // a window's title bar
+        float titleHeight = 24.0f;  // a window's title bar
         float padding = 8.0f;       // inside a window, around its content
         float gap = 7.0f;           // between the blocks of a window
         float rowGap = 3.0f;        // between the rows of one block
-        float radius = 0.0f;        // corners of buttons, chips and bars
+        float radius = 4.0f;        // corners of buttons, chips and bars
         float border = 1.0f;        // outlines
         float barHeight = 5.0f;     // a progress bar
         float buttonHeight = 22.0f;
@@ -140,9 +140,9 @@ struct Theme
         float sidePanel = 260.0f;   // a screen's column of legends and news beside its picture
         float menuBar = 64.0f;      // the strip of window buttons down the left edge
         float formLabel = 104.0f;   // the column of labels on the left of a form (FormRow)
-        float titleMark = 2.0f;     // an accent stripe down the left of a title bar; 0 for none
+        float titleMark = 0.0f;     // an accent stripe down the left of a title bar; 0 for none
         float tabMark = 2.0f;       // the line under the chosen tab, in the underline style
-        float windowRadius = 0.0f;  // a window's corners, rounded or cut (style.corner)
+        float windowRadius = 8.0f;  // a window's corners, rounded or cut (style.corner)
         float rowMark = 2.0f;       // an accent bar down the left of a table's lit row
     } metrics;
 
@@ -152,7 +152,7 @@ struct Theme
         float small = 11.0f;
         float label = 12.0f;  // what a value is
         float body = 13.0f;   // the value itself, and running text
-        float title = 14.0f;  // a window's title
+        float title = 13.0f;  // a window's title
         float heading = 21.0f;
     } fontSize;
 
@@ -161,10 +161,10 @@ struct Theme
     // for figures in columns and wants a font whose digits are all one width.
     struct Fonts
     {
-        FaceSpec regular{ "fonts/BarlowSemiCondensed-Regular.ttf" };
-        FaceSpec strong{ "fonts/BarlowSemiCondensed-SemiBold.ttf" };
-        FaceSpec heading{ "fonts/BarlowCondensed-SemiBold.ttf", TextCase::Upper, 0.06f };
-        FaceSpec numbers{ "fonts/BarlowSemiCondensedTnum-Regular.ttf" };
+        FaceSpec regular{ "fonts/Exo2-Regular.ttf" };
+        FaceSpec strong{ "fonts/Exo2-SemiBold.ttf" };
+        FaceSpec heading{ "fonts/Oxanium-SemiBold.ttf", TextCase::Upper, 0.02f };
+        FaceSpec numbers{ "fonts/Exo2Tnum-Regular.ttf" };
     } fonts;
 
     // How text is set, whatever the font.
@@ -179,9 +179,9 @@ struct Theme
 
     struct Style
     {
-        Corner     corner = Corner::Square;
-        TitleBar   titleBar = TitleBar::Solid;
-        TabStyle   tabs = TabStyle::Filled;
+        Corner     corner = Corner::Chamfer;
+        TitleBar   titleBar = TitleBar::Fade;
+        TabStyle   tabs = TabStyle::Underline;
         LineStyle  divider = LineStyle::Solid;
         BarStyle   bar = BarStyle::Striped;
         Shadow     shadow = Shadow::None;

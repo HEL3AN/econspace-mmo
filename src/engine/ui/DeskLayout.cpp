@@ -551,10 +551,11 @@ bool DeskLayout::FitsBottom(const Entry& e) const
 
 // Fit along the bottom edge only. The saved anchor and size stay intact so that closing
 // a neighbouring window or widening the screen gives the instrument its space back.
-void DeskLayout::FitBottom(int h)
+bool DeskLayout::FitBottom(int h, int trial, Rectangle proposed)
 {
     Entry& e = entries_[h];
-    Place(e);
+    if (trial == NONE)
+        Place(e);
     Rectangle&             r = e.rect;
     const float            gap = gapUnits_ * unit_;
     float                  inset = 0.0f;
@@ -562,7 +563,7 @@ void DeskLayout::FitBottom(int h)
     for (int i = 0; i < (int)entries_.size(); ++i)
     {
         const Entry&    other = entries_[i];
-        const Rectangle b = other.rect;
+        const Rectangle b = i == trial ? proposed : other.rect;
         if (i == h || b.y >= r.y + r.height || b.y + b.height <= r.y || !Shown(i))
             continue;
         if (other.spec.snapTarget && b.x <= 0.0f)
@@ -591,10 +592,15 @@ void DeskLayout::FitBottom(int h)
         }
         left = std::max(left, b.x + b.width + gap);
     }
-    // Even the widest gap can be too narrow. Overlap a panel before hiding under the menu.
-    inset = std::min(inset, screenW_);
-    r.width = std::min(screenW_ - inset, std::max(best, e.spec.minSize.x * unit_));
-    r.x = std::max(inset, std::min(centre - r.width * 0.5f, screenW_ - r.width));
+    const float minimum = e.spec.minSize.x * unit_;
+    if (trial == NONE)
+    {
+        // Even the widest gap can be too narrow. Overlap a panel before hiding under the menu.
+        inset = std::min(inset, screenW_);
+        r.width = std::min(screenW_ - inset, std::max(best, minimum));
+        r.x = std::max(inset, std::min(centre - r.width * 0.5f, screenW_ - r.width));
+    }
+    return best >= minimum;
 }
 
 void DeskLayout::Arrange()
@@ -643,7 +649,21 @@ void DeskLayout::Arrange()
                 want.width = std::max(std::min(want.width, screenW_ - want.x - gap),
                                       e.spec.minSize.x * unit_);
         }
-        const Rectangle spot = LeastCovering(want, others, screenW_, screenH_, gap);
+        Rectangle spot = LeastCovering(want, others, screenW_, screenH_, gap);
+        // A window displaced by another (cargo beside the overview) can leave no room
+        // for even the narrow instrument. Try again from that column, keeping it clear.
+        if (spot.x != want.x || spot.y != want.y)
+            for (int o : order)
+            {
+                const Entry& x = entries_[o];
+                if (!FitsBottom(x) || x.spec.layer != e.spec.layer || x.collapsed || !Shown(o) ||
+                    !Overlapping(spot, x.rect) || FitBottom(o, h, spot))
+                    continue;
+                others.push_back(x.rect);
+                Rectangle alternative{};
+                if (FreeSpot(spot, others, screenW_, screenH_, gap, alternative))
+                    spot = alternative;
+            }
         if (spot.x == e.rect.x && spot.y == e.rect.y && spot.width == e.rect.width &&
             spot.height == e.rect.height)
             continue;
