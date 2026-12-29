@@ -119,6 +119,87 @@ TEST_CASE("Actions: each kind offers what it is for")
     CHECK(jump->label == "Jump to Vela");
 }
 
+TEST_CASE("Actions: target travel keeps the first warp and offers the other drop under More")
+{
+    Target gate = Thing(EntityKind::Gate);
+    gate.destinationName = "Vela";
+    const auto commands = Actions::GroupTargetCommands(Actions::For(gate, {}));
+    // Selection, the range control and the preset holds occupy none of these slots.
+    REQUIRE(commands.interaction.size() == 1);
+    CHECK(commands.interaction[0].verb == Verb::Jump);
+    CHECK(commands.interaction[0].label == "Jump to Vela");
+    REQUIRE(commands.travel.size() == 2);
+    CHECK(commands.travel[0].verb == Verb::Approach);
+    CHECK(commands.travel[1].verb == Verb::Warp);
+    CHECK(commands.travel[1].distance == doctest::Approx(gate.size + 70.0f));
+    REQUIRE(commands.more.size() == 1);
+    CHECK(commands.more[0].verb == Verb::Warp);
+    CHECK(commands.more[0].distance == doctest::Approx(gate.size * Actions::HOLD_RANGES[2]));
+    CHECK(commands.more[0].label != commands.travel[1].label);
+    CHECK(commands.more[0].tool == "move_to");
+
+    for (EntityKind kind : { EntityKind::Field, EntityKind::Derelict })
+    {
+        const auto close = Actions::GroupTargetCommands(Actions::For(Thing(kind), gate.pos));
+        REQUIRE(close.interaction.size() == 1);
+        CHECK(close.interaction[0].verb ==
+              (kind == EntityKind::Field ? Verb::Mine : Verb::Investigate));
+        REQUIRE(close.travel.size() == 1);
+        CHECK(close.travel[0].verb == Verb::Approach);
+        CHECK(close.more.empty());
+    }
+}
+
+TEST_CASE("Actions: a dockable structure keeps Dock first and Unlock last as its lock changes")
+{
+    Target t = Thing(EntityKind::Structure);
+    t.dockable = t.abandoned = true;
+    auto check = [&](std::vector<Verb> expected)
+    {
+        const auto commands = Actions::GroupTargetCommands(Actions::For(t, t.pos));
+        REQUIRE(commands.interaction.size() == expected.size());
+        for (size_t i = 0; i < expected.size(); ++i)
+            CHECK(commands.interaction[i].verb == expected[i]);
+        REQUIRE(commands.more.size() == 1);
+        CHECK(commands.more[0].verb == Verb::Take);
+    };
+    check({ Verb::Dock, Verb::Lock });
+    t.locked = true;
+    check({ Verb::Dock, Verb::SetActive, Verb::Unlock });
+    t.active = true;
+    check({ Verb::Dock, Verb::Unlock });
+    t.held = true;
+    check({ Verb::Dock, Verb::Attack, Verb::Unlock });
+}
+
+TEST_CASE("Actions: managing a structure stays under More even without a direct interaction")
+{
+    Target t = Thing(EntityKind::Structure);
+    t.mine = true;
+    t.refund = "5 Iron";
+    const auto plain = Actions::GroupTargetCommands(Actions::For(t, t.pos));
+    CHECK(plain.interaction.empty());
+    REQUIRE(plain.more.size() == 1);
+    CHECK(plain.more[0].verb == Verb::Dismantle);
+    CHECK(plain.more[0].label == "Dismantle (back: 5 Iron)");
+
+    t.armed = true;
+    Blueprint upgrade;
+    upgrade.id = "outpost_market";
+    upgrade.name = "Market";
+    upgrade.reach = 600.0f;
+    t.upgrades = { upgrade };
+    const auto commands = Actions::GroupTargetCommands(Actions::For(t, {}));
+    CHECK(commands.interaction.empty());
+    REQUIRE(commands.more.size() == 4);
+    CHECK(commands.more[0].verb == Verb::Warp);
+    CHECK(commands.more[1].verb == Verb::Build);
+    CHECK(commands.more[1].blueprint == upgrade.id);
+    CHECK(commands.more[1].distance == upgrade.reach);
+    CHECK(commands.more[2].verb == Verb::Defence);
+    CHECK(commands.more[3].verb == Verb::Dismantle);
+}
+
 TEST_CASE("Actions: only a held active lock offers Attack (#700)")
 {
     for (EntityKind kind : { EntityKind::Npc, EntityKind::PlayerShip, EntityKind::Structure })

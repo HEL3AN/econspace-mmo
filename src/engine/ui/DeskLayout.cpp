@@ -301,6 +301,9 @@ void DeskLayout::SetContext(const std::string& name, bool active)
     for (int h : Order())
     {
         Entry& e = entries_[h];
+        if (e.spec.offsetContext == name && Placed(e) && AtDefault(e) &&
+            !Contains(move_.windows, h))
+            Place(e);  // on the way out too, seek room at the original offset
         if (e.spec.context != name)
             continue;
         if (!active)
@@ -400,8 +403,17 @@ void DeskLayout::SetUnit(float pixels)
 
 void DeskLayout::Place(Entry& e) const
 {
-    const Vector2 off{ e.offset.x * unit_, e.offset.y * unit_ };
+    const bool alternate =
+        !e.spec.offsetContext.empty() && ContextActive(e.spec.offsetContext) && AtDefault(e);
+    const Vector2 offset = alternate ? e.spec.contextOffset : e.offset;
+    const Vector2 off{ offset.x * unit_, offset.y * unit_ };
     Rectangle     r{ 0.0f, 0.0f, e.size.x * unit_, e.size.y * unit_ };
+    // Fit beside the neighbouring column before clamping x would slide us over it.
+    if (alternate && e.spec.resizable && (IsLeft(e.anchor) || IsRight(e.anchor)))
+    {
+        const float room = screenW_ - off.x - gapUnits_ * unit_;
+        r.width = std::min(r.width, std::max(e.spec.minSize.x * unit_, room));
+    }
     if (IsLeft(e.anchor))
         r.x = off.x;
     else if (IsRight(e.anchor))
@@ -600,7 +612,7 @@ bool DeskLayout::FitsBottom(const Entry& e) const
 
 bool DeskLayout::FitsPreset(const Entry& e) const
 {
-    return e.spec.expandedSize.x > 0.0f && AtDefault(e);
+    return (e.spec.expandedSize.x > 0.0f || !e.spec.offsetContext.empty()) && AtDefault(e);
 }
 
 // Fit along the bottom edge only. The saved anchor and size stay intact so that closing
@@ -748,9 +760,9 @@ void DeskLayout::Arrange()
             spot.height == e.rect.height)
             continue;
         e.rect = spot;
-        // A preset may have had to open beside a neighbour. Folding it back up
-        // should put it at its original anchor, unless the player dragged it.
-        if (e.spec.expandedSize.x > 0.0f)
+        // A preset may have had to open beside a neighbour. Keep its original place
+        // for the next change of size or context, unless the player dragged it.
+        if (FitsPreset(e))
             continue;
         Unplace(e);
         Touched(e);

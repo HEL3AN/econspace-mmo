@@ -30,7 +30,7 @@ should leave the controls for acting on it in reach.
 |---|---|---|
 | Identify what the details describe | `Subject(name, context)` sets the context in the caption face above a wrapping name in the heading face | Station and role, good and tier, hull and berth, mission and board |
 | Read a value | `Field(label, value, color)` puts the value at the far edge | Volume, fee, estimated cost |
-| Read a fraction | `Gauge(label, fraction, color, note)` pairs tabular digits with a bar, with an optional short note | The same shield reading on Status and Selected Item |
+| Read a fraction | `Gauge(label, fraction, color, note)` pairs tabular digits with a bar, with an optional short note | The same shield reading on Status and Target |
 | Switch windows | `WindowSwitch` marks open windows with a leading stripe and tint | The menu uses the desk's slots and fits them to the screen |
 | Choose one view | `Tabs` inside a window, or a stack on the desk | Active missions and offers, or the windows at a station |
 | Reflect a continuing state | `ButtonRole::Selected` lights the outline and caption. The boolean button overload selects this role when true | The manoeuvre the ship is flying |
@@ -42,9 +42,11 @@ and overrides secondary. A disabled command loses its emphasis and cannot report
 Every role uses the same wrapping, input gate and theme corners. Use a word or shape
 alongside colour so a setting or status remains legible without distinguishing hues.
 
-When shields, armour and hull share one row in the target window, pass `stacked = true`
-to `Gauge` to put the percentages below the labels. Two readings fit side by side
-with each percentage beside its label.
+Pass an optional `Icon` to `Layout::Button` for a command with a symbol and a
+mixed-case label. The entire button is one hit area. Its label wraps beside the symbol.
+Use an id that includes the subject and the command when either can change between
+frames. On narrow rows, `Gauge` can stack its percentage under the label so the bars
+share one baseline.
 
 For example, the market separates public bid and ask from what this pilot pays or
 receives. The selected good shows the fee, unit prices, volume and the estimated cost
@@ -438,14 +440,33 @@ placements keep working. Esc passes over it.
 - Both mouse buttons pick the frontmost visible object at its rendered position and
   size, including a small ship drawn over a station. With brackets and Flight enabled,
   a selected ship can carry an estimate of effective
-  volley damage. It uses the same range, angular velocity and target size as Selected
-  Item. Both ships' positions and velocities come from the same snapshot. The value
+  volley damage. It uses the same range, angular velocity and target size as Target. Both ships' positions and velocities come from the same snapshot. The value
   estimates the fraction of full volley damage at that instant. The server resolves shots.
-  Press T for the full Selected Item controls. They open on selection automatically
+  Press T for the full Target controls. They open on selection automatically
   if the reading would be off screen or obscured. When tracking limits fire on the
-  ship being orbited, Selected Item offers a shortcut
+  ship being orbited, Target offers a shortcut
   to leave orbit and hold at the shortest optimal range of the fitted guns. The regular
   Hold button still uses the pilot's range field.
+
+## Target and Cargo
+
+Target (T) keeps the selected object's name, symbol and distance above the orders.
+In short windows the header scrolls with the orders. `Actions::GroupTargetCommands`
+groups the existing menu actions. The first group handles the contact, such as Dock,
+Mine or Lock. Unlock stays secondary. Approach and the normal warp share a row with
+Release during a manoeuvre. The range control replaces the menu's presets. The other
+warp distance and structure actions keep their original parameters. The ship's layers,
+incoming lock and estimated volley describe the selected ship. The highlighted lock
+identifies the ship the guns address.
+
+Cargo (I, window id `inventory`) opens below the cargo shortcut. At dock the default
+position is beside the market. `WindowSpec::offsetContext` and `contextOffset` set this
+temporary position. A manual layout takes precedence. Here lists reachable containers,
+while Assets shows goods elsewhere. Filter narrows the rows by name. The table shows
+each stack's quantity and volume. Local quotes add a value column. The footer follows
+the quantity being moved and uses volume where no quote is available. Drag a row onto
+a container or use its Move command. Shift takes the whole stack. Actions stay scrollable
+when a reservation or additional destinations need more space.
 
 ## Docked
 
@@ -531,7 +552,7 @@ words that are.
 | `titleBar` | `solid`, `fade`, `clear` | the title bar: `colors.title`; that colour fading out to the right; the panel with a rule under it |
 | `tabStyle` | `underline`, `boxed`, `filled`, `segmented` | tabs, in a window and in a stack's title bar: a strip on a rule, the chosen one underlined; separate boxes; boxes in a frame of the border colour, the chosen one solid accent with `colors.onAccent` text; one sunken track with the chosen tab a raised plate |
 | `divider` | `solid`, `dashed` | `Layout::Divider` and a table's rule |
-| `barStyle` | `solid`, `striped` | `Layout::Bar`: a strip on its track; segments in a frame |
+| `barStyle` | `solid`, `striped`, `segmented` | `Layout::Bar` draws a solid strip, framed stripes or ten fixed cells with a fractional fill |
 | `shadow` | `none`, `soft`, `offset` | under each window: nothing; one blurred square stretched round it (a nine-patch, so it costs one fill); a hard copy down and to the right |
 | `panel` | `flat`, `glass` | glass adds a sheen down from the top, a lit row and a chosen tab that fade, and the cut corners drawn in the accent |
 | `glow` | 0 to 1 | a halo on titles, the chosen tab's underline, a lit button and bars; 0 draws none and costs nothing |

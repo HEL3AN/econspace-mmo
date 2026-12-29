@@ -48,7 +48,7 @@
 // How close counts as docking range is the station's own reach, from its archetype -- the
 // rule the server applies. A constant here was a second copy that would have stopped
 // agreeing the moment stations grew (#159).
-static float DockReach(const Entity& st)
+float Game::DockReach(const Entity& st)
 {
     const Archetype* a = st.GetArchetype();
     return st.GetSize() + (a != nullptr ? a->dockRange : 0.0f);
@@ -1384,7 +1384,7 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
             holdRange_ = a.distance;
             holdRangeFor_ = target->GetId();
             desk_.Reveal(WIN_TARGET);
-            desk_.KeyboardFocus().Take(WIN_TARGET, "range");
+            desk_.KeyboardFocus().Take(WIN_TARGET, HoldRangeField());
             break;
         case Verb::Warp: OrderWarp(target->GetPosition(), a.distance); break;
         case Verb::Dock:

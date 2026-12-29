@@ -289,6 +289,14 @@ const std::vector<DrawCommand>& Layout::End()
     Close();  // the root, opened by Begin
     open_ = false;
 
+    // A numeric field normally consumes its edit on blur. If a target or stack
+    // vanished with its field, discard that draft before the id can be reused.
+    for (auto it = edits_.begin(); it != edits_.end();)
+        if (!HasFocus(it->first))
+            it = edits_.erase(it);
+        else
+            ++it;
+
     Render::Perf::Scope  timed(Render::Perf::Section::Solve);
     const UiClayCommand* cmds = nullptr;
     const int32_t        n = uiclay_end(clay_, &cmds);
@@ -490,6 +498,24 @@ void Layout::Bar(float fraction, Color color)
     const float radius = t.style.corner == Corner::Rounded ? t.metrics.radius : 0.0f;
     Box         track = Box().GrowX().Height(Size::Fixed(t.metrics.barHeight)).Radius(radius);
     Box fill = Box().Width(Size::Percent(f)).Height(Size::Grow()).Fill(color).Radius(radius);
+    if (t.style.bar == BarStyle::Segmented)
+    {
+        // The gaps stay in place as the value changes. A partial tenth is
+        // measured within its own cell, including at a fractional UI scale.
+        Row(track.Gap(t.metrics.border * 2),
+            [&]
+            {
+                for (int i = 0; i < 10; ++i)
+                    Row(Box().Grow().Fill(t.colors.track),
+                        [&]
+                        {
+                            const float part = std::clamp(f * 10 - i, 0.0f, 1.0f);
+                            if (part > 0)
+                                Row(fill.Width(Size::Percent(part)), [] {});
+                        });
+            });
+        return;
+    }
     if (t.style.bar == BarStyle::Striped)
     {
         // Segments in a frame: a gauge on a panel rather than a strip of colour.
@@ -589,20 +615,27 @@ bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open
     return hover && pointer_.pressed;
 }
 
-bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled)
+bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled,
+                    std::optional<Icon> icon)
 {
     const Theme& t = CurrentTheme();
     const bool   hover = enabled && Hovered(id);
     const bool   primary = enabled && role == ButtonRole::Primary;
     const bool   selected = enabled && role == ButtonRole::Selected;
     const Color  face = primary ? t.colors.accent : selected ? t.colors.selected : t.colors.title;
+    const Color  ink = !enabled            ? Fade(t.colors.dim, 0.6f)
+                       : primary           ? t.colors.onAccent
+                       : hover || selected ? t.colors.accent
+                                           : t.colors.text;
+    const float  pad = icon ? t.metrics.rowGap : t.metrics.padding;
     // A label too long for the room wraps and the button grows taller, rather than holding
     // the row wider than its window and being cut off at the edge.
     Row(Box()
             .Id(id)
             .GrowX()
-            .Height(Size::Fit(t.metrics.buttonHeight))
-            .Pad(t.metrics.padding, t.metrics.rowGap * 0.5f)
+            .Height(Size::Fit(t.metrics.buttonHeight + (icon ? t.metrics.padding : 0)))
+            .Pad(pad, icon ? t.metrics.rowGap + t.metrics.border : t.metrics.rowGap * 0.5f)
+            .Gap(icon ? t.metrics.rowGap * 2 : 0)
             .Align(Align::Center, Align::Center)
             // A button that cannot be pressed is dimmed through: fill, edge and text, so it
             // never reads as an ordinary one that merely does nothing (#648).
@@ -612,6 +645,7 @@ bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role
             .Border(!enabled                       ? Fade(t.colors.border, 0.45f)
                     : primary && hover             ? t.colors.text
                     : primary || selected || hover ? t.colors.accent
+                    : icon                         ? Color{}
                                                    : t.colors.border,
                     t.metrics.border)
             .ThemeCorners()
@@ -620,12 +654,12 @@ bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role
             .Glow(t.colors.accent),
         [&]
         {
-            Text(label, TextStyle::Caption()
-                            .Tint(!enabled            ? Fade(t.colors.dim, 0.6f)
-                                  : primary           ? t.colors.onAccent
-                                  : hover || selected ? t.colors.accent
-                                                      : t.colors.text)
-                            .Wrap());
+            if (icon)
+            {
+                const Size side = Size::Fixed(t.fontSize.title * 1.18f);
+                Row(Box().Width(side).Height(side).Icon(*icon).Fill(ink), [] {});
+            }
+            Text(label, (icon ? TextStyle::Strong() : TextStyle::Caption()).Tint(ink).Wrap());
         });
     return hover && pointer_.pressed;
 }
@@ -1358,7 +1392,10 @@ TableEvents Layout::Table(const TableSpec& s)
                const Rectangle   roomBox = BoxOf(bodyRoom);
                Box               bodyBox = Box().Id(body).Grow();
                if (rowPx > 0.0f && roomBox.height >= rowPx && scale_ > 0.0f)
-                   bodyBox.Height(Size::Fixed(std::floor(roomBox.height / rowPx) * rowPx / scale_));
+                   // The previous row count is a ceiling. A newly visible footer or a
+                   // resize can take space back in this frame, before the next measure.
+                   bodyBox.Height(
+                       Size::Grow(0.0f, std::floor(roomBox.height / rowPx) * rowPx / scale_));
                float sc[3] = { 0.0f, 0.0f, 0.0f };
                if (rowPx > 0.0f && open_ &&
                    uiclay_scroll(clay_, body.data(), (int32_t)body.size(), 0, sc))

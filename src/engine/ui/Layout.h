@@ -427,7 +427,9 @@ public:
     void Divider();
     // Returns true on the frame it was clicked. One that is not `enabled` is drawn dimmed, does
     // not light up under the cursor and is never clicked: there, saying what cannot be done.
-    bool Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled = true);
+    // An icon gives a direct command a taller hit area and a mixed-case label.
+    bool Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled = true,
+                std::optional<Icon> icon = {});
     bool Button(std::string_view id, std::string_view label, bool selected = false,
                 bool enabled = true)
     {

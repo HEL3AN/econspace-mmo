@@ -327,8 +327,10 @@ bool ParseTheme(const nlohmann::json& j, Theme& into, std::string& error)
                    { { "solid", LineStyle::Solid }, { "dashed", LineStyle::Dashed } }, st.divider,
                    error) ||
         !ReadToken(sj["barStyle"], "style.barStyle",
-                   { { "solid", BarStyle::Solid }, { "striped", BarStyle::Striped } }, st.bar,
-                   error) ||
+                   { { "solid", BarStyle::Solid },
+                     { "striped", BarStyle::Striped },
+                     { "segmented", BarStyle::Segmented } },
+                   st.bar, error) ||
         !ReadToken(
             sj["shadow"], "style.shadow",
             { { "none", Shadow::None }, { "soft", Shadow::Soft }, { "offset", Shadow::Offset } },

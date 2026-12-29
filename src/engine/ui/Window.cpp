@@ -99,6 +99,9 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
             }
             else
                 Ui::FillTopBand(bar, cut, t.colors.title, t.colors.title, true);
+            if (!chrome.collapsed && corner == Ui::Corner::Square)
+                DrawRectangleRec({ bar.x, bar.y + bar.height - line, bar.width, line },
+                                 t.colors.border);
             break;
         case Ui::TitleBar::Fade:
             Ui::FillTopBand(bar, cut, t.colors.title, Ui::Faded(t.colors.title, 0.0f), true);
@@ -172,11 +175,12 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
         const std::string& title = chrome.tabs.size() == 1 ? chrome.tabs[0] : title_;
         float              x = bounds.x + pad;
         const float        right = PinButton(bounds).x;
-        if (chrome.icon && x + px <= right)
+        const float        side = std::clamp(bar.height - Ui::Px(t.metrics.padding), px, px * 1.4f);
+        if (chrome.icon && x + side <= right)
         {
-            Ui::DrawIcon(*chrome.icon, { x, bar.y + (bar.height - px) * 0.5f, px, px },
-                         t.colors.accent);
-            x += px + Ui::Px(t.metrics.gap);
+            Ui::DrawIcon(*chrome.icon, { x, bar.y + (bar.height - side) * 0.5f, side, side },
+                         t.colors.titleText);
+            x += side + Ui::Px(t.metrics.gap);
         }
         const float space = right - x;
         if (space >= width(".."))

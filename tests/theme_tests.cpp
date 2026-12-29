@@ -255,7 +255,7 @@ TEST_CASE("the shipped themes say what they draw, in tokens")
     CHECK(shipyard.style.corner == Ui::Corner::Square);
     CHECK(shipyard.style.tabs == Ui::TabStyle::Underline);
     CHECK(shipyard.style.titleBar == Ui::TitleBar::Solid);
-    CHECK(shipyard.style.bar == Ui::BarStyle::Striped);
+    CHECK(shipyard.style.bar == Ui::BarStyle::Segmented);
     CHECK(shipyard.style.shadow == Ui::Shadow::None);
     CHECK(shipyard.style.glow == 0.0f);
     CHECK_FALSE(shipyard.style.blurs);

@@ -5,6 +5,14 @@
 namespace StationList
 {
 
+int MarketRow::BuyLimit(int freeVolume, double money) const
+{
+    const int units = std::min(stock, std::max(0, freeVolume) / Goods::Volume(type));
+    if (buyUnit > 0.0 && money < units * buyUnit)
+        return (int)(std::max(0.0, money) / buyUnit);
+    return units;
+}
+
 std::vector<MarketRow> Market(const MarketInput& in)
 {
     const double           mul = (double)in.tradeBonus * SellPriceMultiplier(in.standing);
@@ -31,9 +39,7 @@ std::vector<MarketRow> Market(const MarketInput& in)
         r.perUnit = paid * (1.0 - fee);
         r.worth = r.perUnit * r.hold;
         r.buyUnit = r.ask * markup * (1.0 + fee);
-        r.canBuy = std::min(r.stock, std::max(0, in.holdFree) / Goods::Volume(type));
-        if (r.buyUnit > 0.0)
-            r.canBuy = std::min(r.canBuy, (int)(in.money / r.buyUnit));
+        r.canBuy = r.BuyLimit(in.holdFree, in.money);
         rows.push_back(r);
     }
     return rows;

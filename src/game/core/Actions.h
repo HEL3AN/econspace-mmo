@@ -126,6 +126,14 @@ constexpr float WARP_MIN = 1800.0f;
 // the common ones, the standing behaviours, the warps, then what this kind of thing offers.
 std::vector<Action> For(const Target& target, Vector2 from);
 
+// The selected target already has its own range controls. Keep the commands from For
+// intact so that a second warp distance or a particular upgrade still means the same thing.
+struct TargetCommands
+{
+    std::vector<Action> interaction, travel, more;
+};
+TargetCommands GroupTargetCommands(const std::vector<Action>& actions);
+
 // The next combat button for the selected target, from For: Lock, Set active or Attack.
 // No button while the active lock is forming or when the target cannot be attacked.
 std::optional<Action> CombatAction(const std::vector<Action>& actions);

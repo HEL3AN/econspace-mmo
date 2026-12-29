@@ -182,6 +182,127 @@ TEST_CASE("a primary action, a selection and a disabled command have distinct su
     frame({ true, { b.x + b.width * 0.5f, b.y + b.height * 0.5f }, true, true });
 }
 
+TEST_CASE("a command icon follows the label's state and the click belongs to its target")
+{
+    Layout l;
+    Monospaced(l);
+    const auto& colors = Ui::CurrentTheme().colors;
+    Rectangle   icon{};
+    Color       ink{};
+    auto frame = [&](std::string_view id, Ui::ButtonRole role, bool enabled, Layout::Pointer p)
+    {
+        l.Begin(AREA, 1.5f, p);
+        const bool  clicked = l.Button(id, "Lock", role, enabled, Ui::Icon::Lock);
+        const auto& cmds = l.End();
+        REQUIRE(Count(cmds, DrawCommand::Kind::Text) == 1);
+        int   icons = 0;
+        Color label{};
+        for (const DrawCommand& c : cmds)
+        {
+            if (c.icon)
+            {
+                CHECK(*c.icon == Ui::Icon::Lock);
+                icon = c.box;
+                ink = c.color;
+                icons++;
+            }
+            if (c.kind == DrawCommand::Kind::Text)
+                label = c.color;
+        }
+        REQUIRE(icons == 1);
+        CHECK(ColorIsEqual(ink, label));
+        return clicked;
+    };
+    using Ui::ButtonRole;
+    CHECK_FALSE(frame("lock-1", ButtonRole::Normal, true, {}));
+    CHECK(ColorIsEqual(ink, colors.text));
+    Layout::Pointer p{ true, { icon.x + icon.width / 2, icon.y + icon.height / 2 }, false, false };
+    CHECK_FALSE(frame("lock-1", ButtonRole::Normal, true, p));
+    CHECK(ColorIsEqual(ink, colors.accent));
+    p.pressed = p.down = true;
+    CHECK(frame("lock-1", ButtonRole::Primary, true, p));
+    CHECK(ColorIsEqual(ink, colors.onAccent));
+    CHECK_FALSE(frame("lock-2", ButtonRole::Primary, true, p));  // same slot, new ship
+    CHECK(frame("lock-2", ButtonRole::Primary, true, p));
+    CHECK_FALSE(frame("lock-2", ButtonRole::Primary, false, p));
+    CHECK(ink.a < colors.dim.a);
+}
+
+TEST_CASE("a narrow command wraps its label beside the icon")
+{
+    Layout l;
+    Monospaced(l);
+    for (float scale : { 1.0f, 1.5f })
+    {
+        const Rectangle area{ AREA.x, AREA.y, 76 * scale, AREA.height };
+        l.Begin(area, scale);
+        l.Button("hold", "Hold range", Ui::ButtonRole::Normal, true, Ui::Icon::Hold);
+        const auto& cmds = l.End();
+        CHECK_MESSAGE(l.LastError().empty(), l.LastError());
+        const Rectangle button = l.BoxOf("hold");
+        CHECK(button.width <= area.width);
+        Rectangle icon{};
+        for (const DrawCommand& c : cmds)
+            if (c.icon == Ui::Icon::Hold)
+                icon = c.box;
+        REQUIRE(icon.width > 0);
+        CHECK(icon.width == doctest::Approx(icon.height));
+        CHECK(icon.x >= button.x);
+        REQUIRE(Count(cmds, DrawCommand::Kind::Text) > 1);
+        for (const DrawCommand& c : cmds)
+            if (c.kind == DrawCommand::Kind::Text)
+            {
+                CHECK(c.box.x >= icon.x + icon.width);
+                CHECK(c.box.x + c.box.width <= button.x + button.width + 0.5f);
+                CHECK(c.box.y + c.box.height <= button.y + button.height + 0.5f);
+            }
+    }
+}
+
+TEST_CASE("a segmented bar keeps ten fixed cells and fills a fraction of the last one")
+{
+    Layout           l;
+    const Ui::Theme& t = Ui::CurrentTheme();
+    REQUIRE(t.style.bar == Ui::BarStyle::Segmented);
+    for (float scale : { 1.0f, 1.5f })
+    {
+        std::vector<Rectangle> empty;
+        for (float fraction : { 0.0f, 0.375f, 1.0f })
+        {
+            CAPTURE(scale);
+            CAPTURE(fraction);
+            l.Begin(AREA, scale);
+            l.Bar(fraction, t.colors.good);
+            std::vector<Rectangle> cells, fills;
+            for (const DrawCommand& c : l.End())
+                if (c.kind == DrawCommand::Kind::Rect)
+                {
+                    if (ColorIsEqual(c.color, t.colors.track))
+                        cells.push_back(c.box);
+                    if (ColorIsEqual(c.color, t.colors.good))
+                        fills.push_back(c.box);
+                }
+            REQUIRE(cells.size() == 10);
+            REQUIRE(fills.size() == (fraction == 0 ? 0u : fraction == 1 ? 10u : 4u));
+            if (fraction == 0)
+                empty = cells;
+            for (size_t i = 0; i < cells.size(); ++i)
+            {
+                CHECK(cells[i].x == doctest::Approx(empty[i].x));
+                CHECK(cells[i].width == doctest::Approx(empty.front().width));
+                if (i > 0)
+                    CHECK(cells[i].x > cells[i - 1].x + cells[i - 1].width);
+                if (i < fills.size())
+                {
+                    const float part = fraction == 0.375f && i == 3 ? 0.75f : 1.0f;
+                    CHECK(fills[i].x == doctest::Approx(cells[i].x));
+                    CHECK(fills[i].width == doctest::Approx(part * cells[i].width));
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("instrument labels reflow and a gauge keeps tabular digits at either scale")
 {
     Layout l;

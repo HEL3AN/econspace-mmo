@@ -100,6 +100,10 @@ struct WindowSpec
     // A compact instrument that can open out into a regular window. Its saved size
     // tells the two views apart, even after a change of screen or scale.
     Vector2 expandedSize{};
+    // An alternate default offset from the same anchor while this context is active.
+    // The window remains available in both places. A player's placement takes precedence.
+    std::string offsetContext;
+    Vector2     contextOffset{ 0.0f, 0.0f };
 };
 
 // The smallest move, no longer than `reach` on either axis, that lays an edge of one of

@@ -88,6 +88,179 @@ void Fan(const Vector2* p, int n, Color color)
             rlVertex2f(v.x, v.y);
         });
 }
+
+// Goods are little solids on a 32-pixel grid. Keep the faces subpixel so adjacent
+// facets meet at every scale. As for ChamferPoints, list corners counter-clockwise.
+struct GoodsArt
+{
+    Vector2 origin;
+    float   scale;
+
+    Vector2 At(float x, float y) const { return { origin.x + x * scale, origin.y + y * scale }; }
+
+    template <int N> void Face(Color tone, const Vector2 (&corners)[N]) const
+    {
+        Vector2 points[N];
+        for (int i = 0; i < N; i++)
+            points[i] = At(corners[i].x, corners[i].y);
+        Fan(points, N, tone);
+    }
+
+    void Rect(Color tone, float x, float y, float w, float h) const
+    {
+        DrawRectangleV(At(x, y), { w * scale, h * scale }, tone);
+    }
+};
+
+void DrawGoodsIcon(Icon icon, Rectangle bounds, float side, Color color)
+{
+    const GoodsArt art{ { bounds.x + (bounds.width - side) * 0.5f,
+                          bounds.y + (bounds.height - side) * 0.5f },
+                        side / 32.0f };
+    const Color    glint = ColorBrightness(color, 0.78f);
+    const Color    light = ColorBrightness(color, 0.36f);
+    const Color    shade = ColorBrightness(color, -0.3f);
+    const Color    dark = ColorBrightness(color, -0.56f);
+    const Color    deep = ColorBrightness(color, -0.78f);
+    switch (icon)
+    {
+        case Icon::Ore:
+        {
+            const auto nugget = [&](float x, float y, float size)
+            {
+                const GoodsArt n{ art.At(x, y), art.scale * size };
+                n.Face(glint, { { 6, 0 }, { 0, 6 }, { 4, 4 } });
+                n.Face(light, { { 6, 0 }, { 4, 4 }, { 9, 4 }, { 12, 2 } });
+                n.Face(color, { { 0, 6 }, { 2, 11 }, { 6, 9 }, { 4, 4 } });
+                n.Face(shade, { { 4, 4 }, { 6, 9 }, { 9, 4 } });
+                n.Face(dark, { { 9, 4 }, { 6, 9 }, { 14, 8 } });
+                n.Face(deep, { { 6, 9 }, { 2, 11 }, { 8, 13 }, { 14, 8 } });
+                n.Face(color, { { 9, 4 }, { 14, 8 }, { 12, 2 } });
+            };
+            nugget(15, 3, 0.95f);
+            nugget(1, 10, 0.85f);
+            nugget(5, 2, 1.0f);
+            nugget(20, 13, 0.75f);
+            nugget(8, 11, 1.05f);
+            nugget(12, 22, 0.6f);
+            break;
+        }
+        case Icon::Crystal:
+            art.Face(color, { { 1, 10 }, { 2, 18 }, { 13, 27 }, { 8, 12 } });
+            art.Face(light, { { 1, 10 }, { 6, 17 }, { 8, 12 } });
+            art.Face(dark, { { 6, 17 }, { 13, 27 }, { 8, 12 } });
+            art.Face(glint, { { 14, 1 }, { 9, 8 }, { 15, 10 } });
+            art.Face(light, { { 14, 1 }, { 15, 10 }, { 21, 8 } });
+            art.Face(color, { { 9, 8 }, { 11, 26 }, { 17, 30 }, { 15, 10 } });
+            art.Face(shade, { { 15, 10 }, { 17, 30 }, { 21, 8 } });
+            art.Face(glint, { { 9, 8 }, { 11, 21 }, { 11, 9 } });
+            art.Face(light, { { 30, 8 }, { 22, 11 }, { 25, 16 } });
+            art.Face(color, { { 30, 8 }, { 25, 16 }, { 29, 17 } });
+            art.Face(color, { { 22, 11 }, { 13, 26 }, { 25, 16 } });
+            art.Face(shade, { { 13, 26 }, { 19, 29 }, { 25, 16 } });
+            art.Face(dark, { { 25, 16 }, { 19, 29 }, { 29, 17 } });
+            art.Face(glint, { { 22, 11 }, { 16, 23 }, { 24, 14 } });
+            break;
+        case Icon::Ice:  // chipped block, with a bright fracture across the front
+            art.Face(light, { { 2, 9 }, { 16, 14 }, { 30, 9 }, { 17, 3 }, { 7, 5 } });
+            art.Face(color, { { 7, 5 }, { 16, 14 }, { 21, 12 } });
+            art.Face(glint, { { 2, 9 }, { 16, 14 }, { 7, 5 } });
+            art.Face(color, { { 2, 9 }, { 4, 21 }, { 16, 29 }, { 16, 14 } });
+            art.Face(shade, { { 16, 14 }, { 16, 29 }, { 27, 24 }, { 30, 9 } });
+            art.Face(dark, { { 30, 9 }, { 16, 29 }, { 27, 24 } });
+            art.Face(glint, { { 22, 16 }, { 28, 15 }, { 30, 9 } });
+            art.Face(light, { { 16, 29 }, { 27, 24 }, { 23, 21 } });
+            art.Face(shade, { { 4, 21 }, { 16, 29 }, { 8, 18 } });
+            art.Face(glint, { { 2, 9 }, { 9, 20 }, { 11, 17 } });
+            art.Face(glint, { { 9, 20 }, { 16, 18 }, { 23, 13 } });
+            art.Face(light, { { 16, 14 }, { 16, 25 }, { 18, 14 } });
+            break;
+        case Icon::Food:
+        {
+            art.Face(light, { { 5, 7 }, { 17, 10 }, { 14, 2 }, { 8, 3 } });
+            art.Face(shade, { { 5, 7 }, { 10, 11 }, { 17, 10 } });
+            art.Face(color, { { 17, 10 }, { 30, 13 }, { 27, 6 }, { 20, 4 } });
+            art.Face(dark, { { 17, 10 }, { 23, 15 }, { 30, 13 } });
+            const auto berry = [&](float x, float y)
+            {
+                DrawCircleV(art.At(x, y), 4.5f * art.scale, deep);
+                DrawCircleV(art.At(x, y - 0.5f), 4 * art.scale, shade);
+                DrawCircleV(art.At(x - 1, y - 1.5f), 2.7f * art.scale, color);
+                DrawCircleV(art.At(x - 1, y - 2), 1.25f * art.scale, glint);
+            };
+            berry(12, 12);
+            berry(20, 12);
+            berry(8, 18);
+            berry(16, 18);
+            berry(24, 18);
+            berry(11, 24);
+            berry(19, 24);
+            berry(15, 27);
+            break;
+        }
+        case Icon::Fuel:  // jerrycan, handle and recessed drop
+            art.Rect(shade, 4, 5, 6, 5);
+            art.Rect(light, 3, 4, 8, 2);
+            art.Rect(color, 13, 2, 13, 3);
+            art.Rect(color, 13, 5, 3, 4);
+            art.Rect(shade, 23, 5, 3, 4);
+            art.Face(light, { { 3, 12 }, { 28, 12 }, { 25, 8 }, { 7, 8 } });
+            art.Rect(color, 3, 12, 22, 17);
+            art.Rect(shade, 25, 12, 3, 17);
+            art.Rect(light, 3, 12, 2, 16);
+            art.Face(shade, { { 5, 28 }, { 25, 28 }, { 25, 13 } });
+            art.Rect(dark, 4, 28, 23, 2);
+            art.Face(deep,
+                     { { 14, 13 }, { 10, 20 }, { 10, 23 }, { 14, 26 }, { 18, 23 }, { 18, 20 } });
+            art.Rect(light, 11, 20, 1, 3);
+            break;
+        case Icon::Components:
+            for (float i : { 6.0f, 11.0f, 16.0f, 21.0f })
+            {
+                art.Rect(light, i, 1, 3, 30);
+                art.Rect(shade, 1, i, 30, 3);
+            }
+            art.Rect(light, 4, 4, 24, 24);
+            art.Face(shade, { { 4, 28 }, { 28, 28 }, { 28, 4 } });
+            art.Rect(deep, 6, 6, 20, 20);
+            art.Rect(color, 10, 10, 12, 12);
+            art.Face(light, { { 10, 10 }, { 10, 18 }, { 18, 10 } });
+            art.Rect(glint, 7, 7, 2, 2);
+            break;
+        case Icon::Medicine:
+            art.Rect(light, 10, 3, 12, 2);
+            art.Rect(shade, 10, 5, 3, 4);
+            art.Rect(shade, 19, 5, 3, 4);
+            art.Face(light, { { 2, 11 }, { 30, 11 }, { 27, 8 }, { 5, 8 } });
+            art.Rect(shade, 2, 11, 28, 17);
+            art.Rect(color, 2, 11, 25, 15);
+            art.Face(shade, { { 17, 26 }, { 30, 26 }, { 30, 11 } });
+            art.Rect(dark, 2, 16, 28, 2);
+            art.Rect(light, 4, 15, 2, 5);
+            art.Rect(light, 24, 15, 2, 5);
+            art.Rect(deep, 8, 12, 14, 13);
+            art.Rect(glint, 13, 13, 4, 11);
+            art.Rect(glint, 10, 17, 10, 3);
+            break;
+        case Icon::Metal:
+        {
+            const auto ingot = [&](float x, float y)
+            {
+                const GoodsArt bar{ art.At(x, y), art.scale };
+                bar.Face(light, { { 2, 6 }, { 11, 7 }, { 21, 1 }, { 13, 0 } });
+                bar.Face(color, { { 2, 6 }, { 0, 12 }, { 12, 13 }, { 11, 7 } });
+                bar.Face(dark, { { 11, 7 }, { 12, 13 }, { 23, 6 }, { 21, 1 } });
+                bar.Face(glint, { { 2, 6 }, { 6, 6.5f }, { 15, 0.5f }, { 13, 0 } });
+                bar.Face(deep, { { 0, 12 }, { 12, 14 }, { 12, 13 } });
+            };
+            ingot(1, 12);
+            ingot(8, 16);
+            ingot(4, 6);
+            break;
+        }
+        default: break;
+    }
+}
 }  // namespace
 
 Color Faded(Color c, float alpha)
@@ -383,6 +556,75 @@ void DrawIcon(Icon icon, Rectangle bounds, Color color)
             break;
         case Icon::Collapse: path({ { 3, 11 }, { 13, 11 } }); break;
         case Icon::Expand: path({ { 3, 3 }, { 13, 3 }, { 13, 13 }, { 3, 13 }, { 3, 3 } }); break;
+
+        case Icon::Orbit:
+            arc({ 8, 8 }, 6, 10, 330);
+            path({ { 9, 5 }, { 13, 5 }, { 13, 1 } });
+            dot({ 8, 8 });
+            break;
+        case Icon::Hold:  // range between two stops
+            path({ { 2, 3 }, { 2, 13 } });
+            path({ { 14, 3 }, { 14, 13 } });
+            path({ { 2, 8 }, { 14, 8 } });
+            dot({ 8, 8 });
+            break;
+        case Icon::Follow:
+            for (float i : { 0.0f, 6.0f })
+                path({ { 1 + i, 11 - i },
+                       { 9 + i, 7 - i },
+                       { 5 + i, 15 - i },
+                       { 4 + i, 12 - i },
+                       { 1 + i, 11 - i } });
+            break;
+        case Icon::Approach:
+            path({ { 1, 8 }, { 9, 8 } });
+            path({ { 5, 4 }, { 9, 8 }, { 5, 12 } });
+            dot({ 14, 8 });
+            break;
+        case Icon::Warp:
+            path({ { 6, 2 }, { 15, 8 }, { 6, 14 }, { 9, 8 }, { 6, 2 } });
+            path({ { 2, 5 }, { 4, 5 } });
+            path({ { 1, 8 }, { 6, 8 } });
+            path({ { 2, 11 }, { 4, 11 } });
+            break;
+        case Icon::Dock:
+            path({ { 2, 8 }, { 2, 14 }, { 14, 14 }, { 14, 8 } });
+            path({ { 8, 1 }, { 8, 10 } });
+            path({ { 4, 6 }, { 8, 10 }, { 12, 6 } });
+            break;
+        case Icon::Mine:  // pickaxe
+            path({ { 2, 14 }, { 10, 6 } });
+            path({ { 3, 2 }, { 8, 2 }, { 14, 8 }, { 14, 13 }, { 10, 6 }, { 3, 2 } });
+            break;
+        case Icon::Gate:
+            arc({ 8, 8 }, 4);
+            path({ { 4, 2 }, { 1, 5 }, { 1, 11 }, { 4, 14 } });
+            path({ { 12, 2 }, { 15, 5 }, { 15, 11 }, { 12, 14 } });
+            break;
+        case Icon::Wreck:  // broken bow and one detached wing
+            path({ { 5, 7 }, { 8, 1 }, { 11, 7 }, { 8, 6 }, { 5, 7 } });
+            path({ { 4, 10 }, { 2, 14 }, { 8, 11 }, { 7, 9 } });
+            path({ { 11, 11 }, { 14, 14 } });
+            break;
+        case Icon::Structure:
+            path({ { 8, 1 }, { 8, 5 } });
+            path({ { 5, 14 }, { 5, 5 }, { 11, 5 }, { 11, 14 } });
+            path({ { 2, 14 }, { 14, 14 } });
+            path({ { 2, 8 }, { 14, 8 } });
+            break;
+        case Icon::Planet:
+            arc({ 8, 8 }, 5);
+            path({ { 3, 8 }, { 1, 11 }, { 5, 11 }, { 11, 9 }, { 15, 6 }, { 13, 5 } });
+            break;
+
+        case Icon::Ore:
+        case Icon::Crystal:
+        case Icon::Ice:
+        case Icon::Food:
+        case Icon::Fuel:
+        case Icon::Components:
+        case Icon::Medicine:
+        case Icon::Metal: DrawGoodsIcon(icon, bounds, side, color); break;
     }
 }
 

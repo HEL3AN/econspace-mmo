@@ -29,7 +29,7 @@
         "unowned": "#9AA7B1"
     },
     "metrics": {
-        "titleHeight": 24,
+        "titleHeight": 32,
         "padding": 8,
         "gap": 7,
         "rowGap": 3,
@@ -72,7 +72,7 @@
         "titleBar": "solid",
         "tabStyle": "underline",
         "divider": "solid",
-        "barStyle": "striped",
+        "barStyle": "segmented",
         "shadow": "none",
         "panel": "flat",
         "glow": 0,

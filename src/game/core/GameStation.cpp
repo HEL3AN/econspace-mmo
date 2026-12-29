@@ -428,10 +428,7 @@ void Game::DrawMarketContent(const Ui::Frame& f)
         {
             const size_t gi = (size_t)m.type.Index();
             const int    kept = gi < hg.goods.size() ? hg.goods[gi] : 0;
-            int          used = 0;
-            for (int n : hg.goods)
-                used += n;
-            const int room = std::max(0, hg.capacity - used);
+            const int    room = std::max(0, hg.capacity - InventoryList::Volume(hg.goods));
             L.Divider();
             L.Field("In your hangar",
                     TextFormat("%s   (%d m3 free)",
@@ -455,9 +452,10 @@ void Game::DrawMarketContent(const Ui::Frame& f)
                                  kept > 0))
                         SellCargo(m.type, kept, "hangar");
                     const int n =
-                        std::clamp((int)buyAmount_, 1, std::max(1, std::min(room, m.stock)));
-                    if (L.Button("buyhangar", TextFormat("Buy %d to hangar", n), false,
-                                 room > 0 && m.stock > 0))
+                        std::min(std::max(1, (int)buyAmount_), m.BuyLimit(room, in.money));
+                    if (L.Button("buyhangar",
+                                 n > 0 ? TextFormat("Buy %d to hangar", n) : "Buy to hangar", false,
+                                 n > 0))
                         BuyCargo(m.type, n, "hangar");
                 });
         }

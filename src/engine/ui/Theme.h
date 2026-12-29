@@ -63,7 +63,8 @@ enum class LineStyle
 enum class BarStyle
 {
     Solid,
-    Striped,  // segments, in a frame of the border colour
+    Striped,    // segments, in a frame of the border colour
+    Segmented,  // ten equal steps, including the unfilled part of each reading
 };
 enum class Shadow
 {
@@ -125,7 +126,7 @@ struct Theme
 
     struct Metrics
     {
-        float titleHeight = 24.0f;  // a window's title bar
+        float titleHeight = 32.0f;  // a window's title bar
         float padding = 8.0f;       // inside a window, around its content
         float gap = 7.0f;           // between the blocks of a window
         float rowGap = 3.0f;        // between the rows of one block
@@ -184,7 +185,7 @@ struct Theme
         TitleBar   titleBar = TitleBar::Solid;
         TabStyle   tabs = TabStyle::Underline;
         LineStyle  divider = LineStyle::Solid;
-        BarStyle   bar = BarStyle::Striped;
+        BarStyle   bar = BarStyle::Segmented;
         Shadow     shadow = Shadow::None;
         PanelStyle panel = PanelStyle::Flat;
         // 0..1: how strongly titles, the chosen tab, the lit row and bars glow in their own
