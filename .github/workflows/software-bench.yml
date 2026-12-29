@@ -64,10 +64,11 @@ jobs:
           LP_NUM_THREADS: '2'
           vblank_mode: '0'
         run: |
+          # Use a theme both revisions ship even when the default changes.
           measure() {
             xvfb-run -a -s '-screen 0 1920x1080x24' \
               python3 tools/bench.py "$1/build/bin" --data "$1/data" \
-              --size 1920 1080 --warmup 30 --frames 90 --json "$2"
+              --theme fleet --size 1920 1080 --warmup 30 --frames 90 --json "$2"
           }
           measure "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.jsonl"
           measure "$GITHUB_WORKSPACE" "$RUNNER_TEMP/candidate.jsonl"
