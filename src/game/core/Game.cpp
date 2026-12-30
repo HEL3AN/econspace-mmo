@@ -763,6 +763,9 @@ void Game::DrawPerfOverlay()
 
 void Game::SetPilotName(const std::string& n, const std::string& server)
 {
+    corpView_ = {};
+    corpMembership_ = {};
+    ResetCorpFields();
     pilotName_ = n;
     LoadNavigation(server);  // the map's itinerary, this server's and this pilot's (#432)
     // Next to the executable, not in data/: it is this machine's preference, not the game's.

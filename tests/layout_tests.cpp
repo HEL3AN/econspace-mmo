@@ -35,6 +35,25 @@ int Count(const std::vector<DrawCommand>& cmds, DrawCommand::Kind kind)
 const Rectangle AREA{ 100.0f, 50.0f, 300.0f, 200.0f };
 }  // namespace
 
+TEST_CASE("long identifiers wrap intact without changing ordinary words or losing a code point")
+{
+    Layout l;
+    Monospaced(l);
+    TextStyle style;
+    style.size = 16;
+    for (float scale : { 1.0f, 1.5f, 2.5f })
+    {
+        l.Begin(AREA, scale);
+        CHECK(l.BreakLongWords("one  four\ntwo", style, 32) == "one  four\ntwo");
+        CHECK(l.BreakLongWords("to abcdefghij zz abcde", style, 32) ==
+              "to abcd\nefgh\nij zz abcd\ne");
+        CHECK(l.BreakLongWords("abcéx", style, 32) == "abc\néx");
+        CHECK(l.BreakLongWords("abc", style, 1) == "a\nb\nc");
+        CHECK(l.BreakLongWords("pilot", style, 0) == "pilot");
+        l.End();
+    }
+}
+
 TEST_CASE("growing siblings share what their row has left")
 {
     Layout l;

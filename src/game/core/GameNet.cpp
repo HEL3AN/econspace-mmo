@@ -318,11 +318,7 @@ void Game::BuildClientSnapshot()
             // This pilot's corporation and the invites waiting for them (#347).
             Proto::CorpView v;
             if (Proto::DecodeCorpView(msg, v))
-            {
-                if (v.id != corpView_.id && !v.id.empty())
-                    ChatNotice("Corporation: " + v.name + " [" + v.ticker + "]  (/c to talk)");
-                corpView_ = std::move(v);
-            }
+                ReceiveCorpView(std::move(v));
         }
         else if (type == "members")
         {

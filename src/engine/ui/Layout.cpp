@@ -439,6 +439,44 @@ void Layout::Text(std::string_view text, const TextStyle& s)
     uiclay_text(kept.data(), (int32_t)kept.size(), &t);
 }
 
+std::string Layout::BreakLongWords(std::string_view text, const TextStyle& style, float width) const
+{
+    const float room = U(width);
+    if (room <= 0)
+        return std::string(text);
+    std::string out;
+    size_t      kept = 0;
+    const auto  spaces = " \t\r\n";
+    for (size_t i = text.find_first_not_of(spaces); i != text.npos;
+         i = text.find_first_not_of(spaces, i))
+    {
+        const auto end = std::min(text.size(), text.find_first_of(spaces, i));
+        auto       word = text.substr(i, end - i);
+        while (TextWidthPx(style, word) > room)
+        {
+            size_t cut = CutPoint(word, [&](size_t n)
+                                  { return TextWidthPx(style, word.substr(0, n)) <= room; });
+            // Even the first letter is wider than the column. Keep it on its own line.
+            if (cut == 0)
+            {
+                cut = 1;
+                while (cut < word.size() && ((unsigned char)word[cut] & 0xC0) == 0x80)
+                    ++cut;
+            }
+            if (cut == word.size())
+                break;
+            word.remove_prefix(cut);
+            const size_t split = end - word.size();
+            out.append(text.substr(kept, split - kept));
+            out += '\n';
+            kept = split;
+        }
+        i = end;
+    }
+    out.append(text.substr(kept));
+    return out;
+}
+
 void Layout::Spacer(float units)
 {
     Box b;

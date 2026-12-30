@@ -424,6 +424,9 @@ public:
         Close();
     }
     void Text(std::string_view text, const TextStyle& style);
+    // Keep an identifier in full even if it is wider than its column (in layout units).
+    // Normal word wrapping still decides the line breaks between words.
+    std::string BreakLongWords(std::string_view text, const TextStyle& style, float width) const;
     // Empty space: `units` along both axes, or, with none, whatever is left (pushes what
     // follows to the far end of a row).
     void Spacer(float units = 0.0f);

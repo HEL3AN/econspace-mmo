@@ -98,6 +98,11 @@ std::string Ago(long long at)
     return std::to_string((s + 43200) / 86400) + " d ago";
 }
 
+bool PaidAhead(const Proto::LicenceView& licence, double now)
+{
+    return licence.state == "licensed" && licence.until - now >= licence.periodDays * 86400.0;
+}
+
 bool TickerChar(char c)
 {
     return std::isalnum((unsigned char)c) != 0;
@@ -333,376 +338,554 @@ bool Game::CorpCommand(const std::string& text)
     return true;
 }
 
-// In a corporation: who it is, its members with their roles and who is online, and what this
-// pilot's role lets them do -- invite, remove, give roles, leave. In none: the invites
-// waiting for an answer, and founding one.
+// A corporation's drafts belong to one pilot and one set of permissions. A promotion or
+// demotion must not bring back fields left over from an earlier term.
+void Game::ResetCorpFields()
+{
+    corpInvitee_.clear();
+    corpEnemy_.clear();
+    corpTax_.clear();
+    corpAmount_.clear();
+    corpPolice_.clear();
+    corpPatrolThreshold_.clear();
+    corpPatrolAllow_.clear();
+    corpName_.clear();
+    corpTicker_.clear();
+    corpTab_ = 0;
+}
+
+void Game::ReceiveCorpView(Proto::CorpView view)
+{
+    const std::string me = Lower(pilotName_);
+    if (view.id != corpView_.id || view.RoleOf(me) != corpView_.RoleOf(me))
+        ResetCorpFields();
+    if (view.id != corpView_.id && !view.id.empty())
+        ChatNotice("Corporation: " + view.name + " [" + view.ticker + "]  (/c to talk)");
+    corpMembership_.Sync(view, me);
+    corpView_ = std::move(view);
+}
+
 void Game::DrawCorpContent(const Ui::Frame& f)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto&                 t = Ui::CurrentTheme();
+    auto&                       L = corpLayout_;
+    const std::string           me = Lower(pilotName_);
+    const std::string           role = corpView_.RoleOf(me);
+    const bool                  leads = role == "ceo" || role == "director";
+    std::vector<Proto::CorpAct> acts;
+    L.Begin(f);
+    const float width = f.Area().width / L.ScaleFactor();
+    const bool  reviewing = corpMembership_.IsPending();
+    L.Column(Box().Grow().Gap(t.metrics.gap),
+             [&]
+             {
+                 if (!corpView_.id.empty())
+                 {
+                     std::vector<std::string> tabs{ "Members", "Treasury", "Policy" };
+                     if (L.TabsWidth(tabs) > width)
+                         tabs = { "Team", "Funds", "Policy" };
+                     if (L.Tabs("corpTabs", tabs, corpTab_))
+                         corpMembership_.Cancel();
+                 }
+                 if (corpMembership_.IsPending())
+                 {
+                     const auto& review = corpMembership_.Current();
+                     L.Scroll(Box().Id("review").Grow().Gap(t.metrics.gap),
+                              [&]
+                              {
+                                  const float room = width - L.ScrollGutter();
+                                  L.Subject(
+                                      L.BreakLongWords(review.title, TextStyle::Heading(), room),
+                                      "Confirm change");
+                                  L.Text(L.BreakLongWords(review.detail, TextStyle::Body(), room),
+                                         TextStyle::Body().Wrap());
+                              });
+                     L.Row(Box().GrowX().Gap(t.metrics.gap),
+                           [&]
+                           {
+                               if (L.Button("cancelReview", "Cancel"))
+                                   corpMembership_.Cancel();
+                               if (L.Button("confirmReview", "Confirm", Ui::ButtonRole::Primary,
+                                            corpConfirmReady_))
+                                   if (auto act = corpMembership_.Confirm(corpView_, me))
+                                       acts.push_back(*act);
+                               if (!corpConfirmReady_)
+                                   L.Tooltip("confirmReview",
+                                             "Move off Confirm and back to accept the change.");
+                           });
+                 }
+                 else if (corpView_.id.empty())
+                     L.Scroll(Box().Id("founding").Grow().Gap(t.metrics.gap),
+                              [&] { DrawCorpInvites(L, me, acts); });
+                 else if (corpTab_ == 1)
+                     DrawTreasuryTab(L, leads, acts);
+                 else if (corpTab_ == 2)
+                     L.Scroll(Box().Id("policy").Grow().Gap(t.metrics.gap),
+                              [&]
+                              {
+                                  L.Field("Founded", Date(corpView_.founded), t.colors.dim);
+                                  DrawCorpPolicy(L, leads, acts);
+                              });
+                 else
+                     DrawCorpMembers(L, me, width, acts);
+             });
+    if (!reviewing && corpMembership_.IsPending())
+    {
+        corpConfirmReady_ = false;
+        L.ScrollToStart("review");
+    }
+    L.End();
+    // At some window heights Confirm can appear under the first click. A double
+    // click in that spot must not also approve the change.
+    if (reviewing && corpMembership_.IsPending() &&
+        !CheckCollisionPointRec(f.Mouse(), L.BoxOf("confirmReview")))
+        corpConfirmReady_ = true;
+    L.Draw();
+    for (const auto& a : acts)
+        SendCorpAct(a);
+}
+
+// A new offer from the same corporation is a different decision. Keep the form until the
+// server actually admits the pilot, including when a name or ticker is already taken.
+void Game::DrawCorpInvites(Ui::Layout& L, const std::string& me, std::vector<Proto::CorpAct>& acts)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto& t = Ui::CurrentTheme();
+    if (!corpView_.invites.empty())
+        L.Text("Invitations", TextStyle::Caption().Tint(t.colors.accent));
+    for (const auto& invite : corpView_.invites)
+    {
+        const auto  key = CorpUi::InvitationKey(invite);
+        const float room = L.Area().width / L.ScaleFactor() - L.ScrollGutter();
+        L.Text(L.BreakLongWords(invite.name, TextStyle::Strong(), room) + "  [" + invite.ticker +
+                   "]",
+               TextStyle::Strong().Wrap());
+        L.Text("From " + L.BreakLongWords(invite.by, TextStyle::Small(), room),
+               TextStyle::Small().Tint(t.colors.dim).Wrap());
+        L.Row(Box().GrowX().Gap(t.metrics.gap),
+              [&]
+              {
+                  if (L.Button("join/" + key, "Join", Ui::ButtonRole::Primary))
+                      corpMembership_.Begin(corpView_, me, { "join", "", invite.ticker, "", "" });
+                  if (L.Button("decline/" + key, "Decline"))
+                      corpMembership_.Begin(corpView_, me,
+                                            { "decline", "", invite.ticker, "", "" });
+              });
+        L.Divider();
+    }
+    L.Subject("Start a corporation", "Independent pilot");
+    L.Text(corpView_.invites.empty() ? "Join by invitation or found your own as CEO."
+                                     : "Founding a corporation clears your invitations.",
+           TextStyle::Small().Tint(t.colors.dim).Wrap());
+    Ui::TextFieldOptions name, ticker;
+    name.placeholder = "Name, 3 to 24 characters";
+    name.maxLength = 24;
+    ticker.placeholder = "Ticker, 2 to 5 letters or digits";
+    ticker.maxLength = 5;
+    ticker.accept = TickerChar;
+    L.TextField("name", corpName_, name);
+    L.TextField("ticker", corpTicker_, ticker);
+    const Proto::CorpAct create{ "create", Trim(corpName_), corpTicker_, "", "" };
+    const auto           why = CorpUi::ReviewAction(corpView_, me, create).refusal;
+    const bool           ready = why.empty();
+    if (!ready && (!corpName_.empty() || !corpTicker_.empty()))
+        L.Text(why, TextStyle::Small().Tint(t.colors.warn).Wrap());
+    if (L.Button("found", "Create corporation", Ui::ButtonRole::Primary, ready, Ui::Icon::Corp))
+    {
+        if (corpView_.invites.empty())
+            acts.push_back(create);
+        else
+            corpMembership_.Begin(corpView_, me, create);
+    }
+    DrawLicencesHeld(L, true);
+}
+
+void Game::DrawCorpMembers(Ui::Layout& L, const std::string& me, float width,
+                           std::vector<Proto::CorpAct>& acts)
 {
     using Ui::Box;
     using Ui::Size;
     using Ui::TextStyle;
-    const Ui::Theme& t = Ui::CurrentTheme();
-    Ui::Layout&      L = corpLayout_;
-
-    const std::string           me = Lower(pilotName_);
-    const std::string           myRole = corpView_.RoleOf(me);
-    const bool                  leads = myRole == "ceo" || myRole == "director";
-    const bool                  ceo = myRole == "ceo";
-    std::vector<Proto::CorpAct> acts;  // what was clicked, sent after the frame is laid out
-
-    L.Begin(f);
-    L.Column(
-        Box().Grow().ScrollY().Id("corp").Gap(t.metrics.gap),
+    const auto& t = Ui::CurrentTheme();
+    const auto& m = t.metrics;
+    const auto  dim = TextStyle::Small().Tint(t.colors.dim).Wrap();
+    const auto  role = corpView_.RoleOf(me);
+    const bool  leads = role == "ceo" || role == "director";
+    const auto  selected = corpMembership_.Selected();
+    const auto& members = corpView_.members;
+    const auto  party = "[" + corpView_.ticker + "]   Your role   " + RoleWord(role);
+    const auto  target = std::find_if(members.begin(), members.end(),
+                                      [&](const auto& member) { return member.pilot == selected; });
+    if (target != members.end())
+    {
+        L.Scroll(Box().Id("memberDetail").Grow().Gap(m.gap),
+                 [&]
+                 {
+                     if (L.Button("backToMembers", "All members"))
+                         corpMembership_.Select({});
+                     L.Subject(
+                         L.BreakLongWords(selected, TextStyle::Heading(), width - L.ScrollGutter()),
+                         "[" + corpView_.ticker + "]   Viewing as " + RoleWord(role));
+                     L.Field(RoleWord(target->role), target->online ? "Online" : "Offline",
+                             target->online ? t.colors.good : t.colors.dim);
+                     if (!leads)
+                         L.Text("The CEO and directors manage membership.", dim);
+                     else if (role == "director" && target->role != "member")
+                         L.Text("Only the CEO can change roles or remove a director.", dim);
+                     else
+                     {
+                         L.Divider();
+                         const auto offer = [&](const std::string& title, const Proto::CorpAct& act)
+                         {
+                             const std::string id = act.verb + "/" + act.role + "/" + selected;
+                             if (L.Button(id, title))
+                                 corpMembership_.Begin(corpView_, me, act);
+                         };
+                         if (role == "ceo")
+                         {
+                             const bool director = target->role == "director";
+                             offer(director ? "Make member" : "Make director",
+                                   { "role", "", "", selected, director ? "member" : "director" });
+                             offer("Transfer leadership", { "role", "", "", selected, "ceo" });
+                         }
+                         offer("Remove from corporation", { "kick", "", "", selected, "" });
+                         L.Text("Review the change before confirming.", dim);
+                     }
+                 });
+        return;
+    }
+    const auto online = std::count_if(members.begin(), members.end(),
+                                      [](const auto& member) { return member.online; });
+    const auto room = L.U(width - L.ScrollGutter() - 88 - 4 * m.rowGap);
+    L.Scroll(
+        Box().Id("roster").Grow().Gap(m.gap),
         [&]
         {
-            if (!corpView_.id.empty())
+            L.Subject(
+                L.BreakLongWords(corpView_.name, TextStyle::Heading(), width - L.ScrollGutter()),
+                party + "    " + std::to_string(online) + "/" + std::to_string(members.size()) +
+                    " online");
+            if (leads)
             {
-                L.Text(corpView_.name + "  [" + corpView_.ticker + "]", TextStyle::Title());
-                L.Field("Your role", RoleWord(myRole), t.colors.titleText);
-                L.Field("Founded", Date(corpView_.founded), t.colors.dim);
-                L.Tabs("corpTabs", { "Corporation", "Treasury" }, corpTab_);
-                if (corpTab_ == 1)
+                L.Row(Box().GrowX().Gap(m.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          Ui::TextFieldOptions opt;
+                          opt.placeholder = "Online pilot name";
+                          opt.maxLength = 32;
+                          const auto edit = L.TextField("invitee", corpInvitee_, opt);
+                          const auto name = Trim(corpInvitee_);
+                          const bool ready = !name.empty() && !corpView_.Has(Lower(name));
+                          L.Column(Box().Width(Size::Fixed(76)),
+                                   [&]
+                                   {
+                                       if ((L.Button("invite", "Invite", Ui::ButtonRole::Primary,
+                                                     ready) ||
+                                            edit.submitted) &&
+                                           ready)
+                                       {
+                                           acts.push_back({ "invite", "", "", name, "" });
+                                           corpInvitee_.clear();
+                                       }
+                                   });
+                      });
+                if (!corpInvitee_.empty() && corpView_.Has(Lower(Trim(corpInvitee_))))
+                    L.Text("Already a member.", dim);
+            }
+            L.Divider();
+            L.Column(
+                Box().GrowX().Gap(1),
+                [&]
                 {
-                    DrawTreasuryTab(L, leads, acts);
-                    return;
-                }
-                // Its money, what it holds, and the holder's policies (#431 slice 5).
-                L.Field("Treasury", TextFormat("%.0f cr", corpView_.treasury), t.colors.text);
-                std::string held;
-                for (const std::string& id : corpView_.holds)
-                    held += (held.empty() ? "" : ", ") + MapSystemName(id);
-                L.Field("Holds", held.empty() ? std::string("no system") : held,
-                        held.empty() ? t.colors.dim : t.colors.text);
-                L.Field("Tax", TextFormat("%.1f%% of every trade", corpView_.tax * 100.0f),
-                        t.colors.text);
-                L.Field("Docking",
-                        corpView_.docking == "own"      ? "members only"
-                        : corpView_.docking == "allies" ? "members and allow-lists"
-                                                        : "anyone",
-                        t.colors.text);
-                // The police it pays for in each system it holds, and the security there
-                // (#431 slice 11): security is bought, out of the treasury.
-                for (const std::string& id : corpView_.holds)
-                {
-                    const auto  it = corpView_.police.find(id);
-                    const float paid = it != corpView_.police.end() ? (float)it->second : 0.0f;
-                    float       security = -1.0f;
-                    for (const Proto::GalaxySystemStat& g : galaxyState_.systems)
-                        if (g.id == id)
-                            security = g.security;
-                    std::string text = paid > 0.0f ? TextFormat("%.0f cr an hour", paid)
-                                                   : std::string("none paid");
-                    if (security >= 0.0f)
-                        text += TextFormat(", security %.1f", security);
-                    L.Field("Police, " + MapSystemName(id), text,
-                            paid > 0.0f ? t.colors.text : t.colors.dim);
-                    if (!leads)
-                        continue;
-                    L.Row(
-                        Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                        [&]
+                    for (const auto& member : members)
+                    {
+                        const auto id = "member/" + member.pilot;
+                        const bool self = member.pilot == me;
+                        const bool hover = !self && L.Hovered(id);
+                        const auto size = Size::Fixed(8);
+                        L.Row(Box()
+                                  .Id(id)
+                                  .GrowX()
+                                  .Height(Size::Fixed(m.buttonHeight))
+                                  .Gap(m.rowGap)
+                                  .Pad(m.rowGap, 0)
+                                  .Align(Ui::Align::Start, Ui::Align::Center)
+                                  .Fill(hover ? t.colors.hover : Color{}),
+                              [&]
+                              {
+                                  L.Column(
+                                      Box()
+                                          .Width(size)
+                                          .Height(size)
+                                          .Fill(member.online ? t.standing.friendly : t.colors.dim)
+                                          .Mark(member.online ? Ui::Mark::Circle : Ui::Mark::Ring),
+                                      [] {});
+                                  L.Text(PilotLabel(member.pilot, room),
+                                         TextStyle::Small().Tint(self || hover ? t.colors.accent
+                                                                               : t.colors.text));
+                                  L.Spacer();
+                                  L.Text(self ? "You" : RoleWord(member.role),
+                                         TextStyle::Small().Tint(t.colors.dim));
+                                  const auto arrow = Size::Fixed(t.fontSize.label);
+                                  L.Row(Box()
+                                            .Width(arrow)
+                                            .Height(arrow)
+                                            .Icon(Ui::Icon::Next)
+                                            .Fill(self    ? Color{}
+                                                  : hover ? t.colors.accent
+                                                          : t.colors.dim),
+                                        [] {});
+                              });
+                        L.Tooltip(id, member.pilot + (member.online ? " - online" : " - offline"));
+                        if (!self && L.Clicked(id))
                         {
-                            std::string&         field = corpPolice_[id];
-                            Ui::TextFieldOptions opt;
-                            opt.placeholder = "cr an hour";
-                            opt.maxLength = 7;
-                            const Ui::EditResult r = L.TextField("police_" + id, field, opt);
-                            const bool set = L.Button("setpolice_" + id, "Pay police", false,
-                                                      !Trim(field).empty()) ||
-                                             r.submitted;
-                            if (set && !Trim(field).empty())
-                            {
-                                acts.push_back({ "police", "", "", "", "", Trim(field), id });
-                                field.clear();
-                            }
-                            if (paid > 0.0f && L.Button("nopolice_" + id, "Stop"))
-                                acts.push_back({ "police", "", "", "", "", "none", id });
-                        });
-                    L.Tooltip("setpolice_" + id,
-                              "Credits an hour from the treasury for the world's police here: "
-                              "they raise security, fly patrols and answer crimes under the "
-                              "corporation's law. They stand down when the treasury runs dry");
-                }
-                // Its own patrols (#431 slice 12): what each keeps and what stands there now.
-                // Set with /corp patrol; an officer can stand one down from here.
-                for (const Proto::PatrolView& p : corpView_.patrols)
-                {
-                    std::string text =
-                        TextFormat("%d of %s, %.1f there, %s, %.0f cr an hour", p.ships,
-                                   p.design.c_str(), p.present, p.engage.c_str(), p.upkeep);
-                    if (p.engage == "enemies")
-                        text += TextFormat(", below %.0f", p.threshold);
-                    if (!p.allow.empty())
-                        text += ", allows " + p.allow;
-                    L.Field("Patrol, " + MapSystemName(p.system), text,
-                            p.present > 0.0f ? t.colors.text : t.colors.dim);
-                    if (!leads)
-                        continue;
-                    // Its threshold and allow-list (#431 slice 12), the rules a structure keeps.
-                    L.Row(
-                        Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                        [&]
-                        {
-                            std::string&         th = corpPatrolThreshold_[p.system];
-                            std::string&         allow = corpPatrolAllow_[p.system];
-                            Ui::TextFieldOptions opt;
-                            opt.placeholder = TextFormat("%.0f", p.threshold);
-                            opt.maxLength = 6;
-                            const Ui::EditResult r1 = L.TextField("patrolth_" + p.system, th, opt);
-                            Ui::TextFieldOptions wide;
-                            wide.placeholder = p.allow.empty() ? "allow: names" : p.allow;
-                            wide.maxLength = 120;
-                            const Ui::EditResult r2 =
-                                L.TextField("patrolallow_" + p.system, allow, wide);
-                            const bool any = !Trim(th).empty() || !Trim(allow).empty();
-                            if ((L.Button("setpatrol_" + p.system, "Set", false, any) ||
-                                 r1.submitted || r2.submitted) &&
-                                any)
-                            {
-                                Proto::CorpAct a;
-                                a.verb = "patrol";
-                                a.value = std::to_string(p.ships);
-                                a.system = p.system;
-                                a.threshold = Trim(th);
-                                a.allow = Trim(allow);
-                                acts.push_back(a);
-                                th.clear();
-                                allow.clear();
-                            }
-                            if (L.Button("nopatrol_" + p.system, "Stand down"))
-                            {
-                                Proto::CorpAct a;
-                                a.verb = "patrol";
-                                a.value = "none";
-                                a.system = p.system;
-                                acts.push_back(a);
-                            }
-                        });
-                    L.Tooltip("setpatrol_" + p.system,
-                              "The standing below which it fires on a faction (on enemies), and "
-                              "whom it lets be on strangers: pilots and factions, comma "
-                              "separated, or none");
-                }
-                if (leads)
-                    L.Text("/corp patrol <system> <ships> [design=<name>] [engage=<mode>] keeps "
-                           "a patrol where the corporation holds or has a structure",
-                           TextStyle::Label());
-                // Whom the officers declared hostile (#466): its patrols and armed structures
-                // on "enemies" fire first on these, beside the summed standing.
-                for (const Proto::EnemyView& e : corpView_.enemies)
-                {
-                    L.Field(e.kind == "corp" ? "Enemy, corporation" : "Enemy, faction",
-                            e.kind == "corp" ? e.name + " [" + e.id + "]" : e.name, t.colors.text);
-                    if (leads && L.Button("noenemy_" + e.kind + e.id, "Remove"))
-                        acts.push_back(
-                            { "enemy", e.kind == "corp" ? e.id : e.name, "", "", "", "remove" });
-                }
-                if (corpView_.enemies.empty())
-                    L.Field("Enemies", "none declared", t.colors.dim);
-                if (leads)
-                {
-                    L.Row(
-                        Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                        [&]
-                        {
-                            Ui::TextFieldOptions opt;
-                            opt.placeholder = "faction or ticker";
-                            opt.maxLength = 32;
-                            const Ui::EditResult r = L.TextField("enemy", corpEnemy_, opt);
-                            if ((L.Button("setenemy", "Declare hostile", false,
-                                          !Trim(corpEnemy_).empty()) ||
-                                 r.submitted) &&
-                                !Trim(corpEnemy_).empty())
-                            {
-                                acts.push_back({ "enemy", Trim(corpEnemy_), "", "", "", "add" });
-                                corpEnemy_.clear();
-                            }
-                        });
-                    L.Tooltip("setenemy", "A faction or another corporation (its ticker) the "
-                                          "corporation holds hostile: patrols and structures on "
-                                          "enemies fire on its ships first. Firing first on a "
-                                          "lawful faction's ships is still a crime");
-                }
-                if (leads)
-                {
-                    L.Row(
-                        Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                        [&]
-                        {
-                            Ui::TextFieldOptions opt;
-                            opt.placeholder = "tax, %";
-                            opt.maxLength = 6;
-                            const Ui::EditResult r = L.TextField("tax", corpTax_, opt);
-                            if ((L.Button("settax", "Set tax", false, !Trim(corpTax_).empty()) ||
-                                 r.submitted) &&
-                                !Trim(corpTax_).empty())
-                            {
-                                acts.push_back({ "tax", "", "", "", "", Trim(corpTax_) });
-                                corpTax_.clear();
-                            }
-                            if (L.Button("stdtax", "Standard"))
-                                acts.push_back({ "tax", "", "", "", "", "standard" });
-                        });
-                    L.Tooltip("settax", "The fee on trades at every market in the systems the "
-                                        "corporation holds; it goes to the treasury");
-                    L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                          [&]
-                          {
-                              for (const char* d : { "own", "allies", "all" })
-                                  if (L.Button(TextFormat("dock_%s", d),
-                                               d == std::string("own")      ? "Dock: members"
-                                               : d == std::string("allies") ? "Dock: allies"
-                                                                            : "Dock: anyone",
-                                               corpView_.docking == d))
-                                      acts.push_back({ "docking", "", "", "", "", d });
-                          });
-                    L.Tooltip("dock_allies", "Members, and whoever each structure's rules of "
-                                             "engagement hold fire for");
-                }
-                // The licences it holds, in others' space (#431 slice 6, #509): bought where
-                // they are granted, so here they are listed and renewed, not offered.
-                DrawLicencesHeld(L, leads);
-                DrawOfficesHeld(L);
-                int online = 0;
-                for (const Proto::CorpMember& m : corpView_.members)
-                    online += m.online ? 1 : 0;
-                L.Text(TextFormat("MEMBERS  %d, %d online", (int)corpView_.members.size(), online),
-                       TextStyle::Label());
-
-                Ui::TableSpec table;
-                table.id = "members";
-                table.columns = { { "pilot", Size::Grow(), Ui::Align::Start, false, true },
-                                  { "role", Size::Fit(0.0f, 96.0f), Ui::Align::Start } };
-                table.rows = (int)corpView_.members.size();
-                table.cell = [&](int r, int c)
-                {
-                    const Proto::CorpMember& m = corpView_.members[(size_t)r];
-                    if (c == 1)
-                        return Ui::Cell{ RoleWord(m.role), t.colors.dim };
-                    Ui::Cell cell{ m.pilot, m.pilot == me ? t.colors.titleText
-                                            : m.online    ? t.colors.text
-                                                          : t.colors.dim };
-                    // Online, in the instruments' friendly colour, and a ring for whoever is not.
-                    cell.chip = m.online ? t.standing.friendly : t.colors.dim;
-                    cell.chipMark = m.online ? Ui::Mark::Circle : Ui::Mark::Ring;
-                    return cell;
-                };
-                table.rowFill = [&](int r)
-                {
-                    return corpView_.members[(size_t)r].pilot == corpChosen_ ? t.colors.selected
-                                                                             : Color{ 0, 0, 0, 0 };
-                };
-                table.tooltip = [&](int r)
-                {
-                    const Proto::CorpMember& m = corpView_.members[(size_t)r];
-                    return m.pilot + (m.online ? " -- online" : " -- offline");
-                };
-                const Ui::TableEvents ev = L.Table(table);
-                if (ev.clicked >= 0)
-                    corpChosen_ = corpView_.members[(size_t)ev.clicked].pilot;
-
-                // What this pilot's role lets them do to the member chosen.
-                const std::string theirRole = corpView_.RoleOf(corpChosen_);
-                if (!corpChosen_.empty() && corpChosen_ != me && !theirRole.empty() && leads)
-                {
-                    L.Text(corpChosen_, TextStyle::Strong());
-                    L.Row(
-                        Box().GrowX().Gap(t.metrics.rowGap),
-                        [&]
-                        {
-                            if (ceo &&
-                                L.Button("director",
-                                         theirRole == "director" ? "Make member" : "Make director"))
-                                acts.push_back({ "role", "", "", corpChosen_,
-                                                 theirRole == "director" ? "member" : "director" });
-                            if (ceo && L.Button("ceo", "Make CEO"))
-                                acts.push_back({ "role", "", "", corpChosen_, "ceo" });
-                            const bool mayRemove = ceo || theirRole == "member";
-                            if (L.Button("kick", "Remove", false, mayRemove))
-                                acts.push_back({ "kick", "", "", corpChosen_, "" });
-                        });
-                    if (ceo)
-                        L.Tooltip("ceo", "Hand the corporation over: you become a director");
-                }
-
-                if (leads)
-                    L.Row(
-                        Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                        [&]
-                        {
-                            Ui::TextFieldOptions opt;
-                            opt.placeholder = "pilot to invite (online)";
-                            opt.maxLength = 32;
-                            const Ui::EditResult r = L.TextField("invitee", corpInvitee_, opt);
-                            if ((L.Button("invite", "Invite", false, !Trim(corpInvitee_).empty()) ||
-                                 r.submitted) &&
-                                !Trim(corpInvitee_).empty())
-                            {
-                                acts.push_back({ "invite", "", "", Trim(corpInvitee_), "" });
-                                corpInvitee_.clear();
-                            }
-                        });
-                L.Divider();
-                L.Text("/c <text> in chat talks to the corporation. Its members' batteries hold "
-                       "fire for you and guard your ship.",
-                       TextStyle::Small().Tint(t.colors.dim).Wrap());
-                const bool alone = corpView_.members.size() == 1;
-                if (L.Button("leave", alone ? "Disband" : "Leave", false, alone || !ceo))
-                    acts.push_back({ "leave", "", "", "", "" });
-                if (ceo && !alone)
-                    L.Tooltip("leave", "Make another member CEO before leaving");
+                            corpMembership_.Select(member.pilot);
+                            L.ScrollToStart("memberDetail");
+                        }
+                    }
+                });
+            L.Divider();
+            L.Text("Use /c in chat to talk to the corporation.", dim);
+            const Proto::CorpAct leave{ "leave", "", "", "", "" };
+            const auto           refusal = CorpUi::ReviewAction(corpView_, me, leave).refusal;
+            if (refusal.empty())
+            {
+                if (L.Button("leave",
+                             members.size() == 1 ? "Disband corporation" : "Leave corporation"))
+                    corpMembership_.Begin(corpView_, me, leave);
             }
             else
-            {
-                L.Text("You are in no corporation.", TextStyle::Body().Tint(t.colors.dim));
-                for (size_t i = 0; i < corpView_.invites.size(); i++)
-                {
-                    const Proto::CorpInvite& inv = corpView_.invites[i];
-                    L.Text(inv.name + "  [" + inv.ticker + "] invites you (" + inv.by + ")",
-                           TextStyle::Body().Wrap());
-                    L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                          [&]
-                          {
-                              if (L.Button(TextFormat("join%d", (int)i), "Join", true))
-                                  acts.push_back({ "join", "", inv.ticker, "", "" });
-                              if (L.Button(TextFormat("decline%d", (int)i), "Decline"))
-                                  acts.push_back({ "decline", "", inv.ticker, "", "" });
-                          });
-                }
-                DrawLicencesHeld(L, true);
-                L.Divider();
-                L.Text("Found a corporation", TextStyle::Title());
-                L.FormRow("Name",
-                          [&]
-                          {
-                              Ui::TextFieldOptions opt;
-                              opt.placeholder = "3 to 24 letters";
-                              opt.maxLength = 24;
-                              L.TextField("name", corpName_, opt);
-                          });
-                L.FormRow("Ticker",
-                          [&]
-                          {
-                              Ui::TextFieldOptions opt;
-                              opt.placeholder = "2 to 5";
-                              opt.maxLength = 5;
-                              opt.accept = TickerChar;
-                              L.TextField("ticker", corpTicker_, opt);
-                          });
-                const bool ready = !Trim(corpName_).empty() && corpTicker_.size() >= 2;
-                if (L.Button("found", "Found", true, ready))
-                    acts.push_back({ "create", Trim(corpName_), corpTicker_, "", "" });
-            }
+                L.Text(L.BreakLongWords(refusal, dim, width - L.ScrollGutter()), dim);
         });
-    L.End();
-    L.Draw();
+}
 
-    for (const Proto::CorpAct& a : acts)
-        SendCorpAct(a);
-    if (!acts.empty() && acts.back().verb == "create")
-        corpName_.clear(), corpTicker_.clear();
-    if (!acts.empty() && acts.back().verb == "kick")
-        corpChosen_.clear();
+void Game::DrawCorpPolicy(Ui::Layout& L, bool leads, std::vector<Proto::CorpAct>& acts)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto& t = Ui::CurrentTheme();
+    const auto  heading = TextStyle::Caption().Tint(t.colors.accent).Wrap();
+    const auto  hint = TextStyle::Small().Tint(t.colors.dim).Wrap();
+    const auto row = Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center);
+    const bool narrow = L.Area().width / L.ScaleFactor() - L.ScrollGutter() < 300;
+    const auto amountWidth = narrow ? Ui::Size::Grow() : Ui::Size::Fixed(88);
+    const auto controls = [&](auto draw)
+    {
+        if (narrow)
+            L.Column(row, draw);
+        else
+            L.Row(row, draw);
+    };
+
+    // The fee and docking rules apply to the systems listed with their police budgets below.
+    L.Field("Systems held", std::to_string(corpView_.holds.size()), t.colors.text);
+    L.Divider();
+    L.Field("Market fee", TextFormat("%.1f%% per trade", corpView_.tax * 100.0f), t.colors.text);
+    if (leads)
+    {
+        controls(
+            [&]
+            {
+                Ui::TextFieldOptions opt;
+                opt.placeholder = "Fee %";
+                opt.maxLength = 6;
+                opt.width = amountWidth;
+                const auto edit = L.TextField("tax", corpTax_, opt);
+                const auto value = Trim(corpTax_);
+                L.Row(row,
+                      [&]
+                      {
+                          if ((L.Button("settax", "Set fee", false, !value.empty()) ||
+                               edit.submitted) &&
+                              !value.empty())
+                          {
+                              acts.push_back({ "tax", "", "", "", "", value });
+                              corpTax_.clear();
+                          }
+                          if (L.Button("stdtax", "Standard"))
+                              acts.push_back({ "tax", "", "", "", "", "standard" });
+                      });
+            });
+        L.Tooltip("settax", "The treasury receives this share of each trade in systems we hold.");
+        L.Tooltip("stdtax", "Restore the standard market fee.");
+    }
+    const auto& docking = corpView_.docking;
+    L.Field("Docking",
+            docking == "own"      ? "Members only"
+            : docking == "allies" ? "Members + allies"
+                                  : "Anyone",
+            t.colors.text);
+    if (leads)
+    {
+        controls(
+            [&]
+            {
+                const auto option = [&](const std::string& id, const char* label)
+                {
+                    if (L.Button("dock_" + id, label, docking == id))
+                        acts.push_back({ "docking", "", "", "", "", id });
+                };
+                option("own", "Members only");
+                option("allies", "With allies");
+                option("all", "Anyone");
+            });
+        L.Tooltip("dock_allies",
+                  "Allow members and anyone the structure's rules tell it to hold fire for.");
+    }
+    if (docking == "allies")
+        L.Text("Each structure admits anyone its rules tell it to spare.", hint);
+
+    if (!corpView_.holds.empty())
+    {
+        L.Divider();
+        L.Text("Police in held systems", heading);
+    }
+    for (const std::string& id : corpView_.holds)
+    {
+        const auto   it = corpView_.police.find(id);
+        const double paid = it != corpView_.police.end() ? it->second : 0.0;
+        std::string  budget = paid > 0 ? TextFormat("%.0f cr/h", paid) : "Unfunded";
+        for (const auto& system : galaxyState_.systems)
+            if (system.id == id && system.security >= 0)
+                budget += TextFormat("   Security %.1f", system.security);
+        L.Text(MapSystemName(id), TextStyle::Strong().Wrap());
+        L.Text(budget, TextStyle::Small().Tint(paid > 0 ? t.colors.text : t.colors.dim).Wrap());
+        if (!leads)
+            continue;
+        controls(
+            [&]
+            {
+                auto&                field = corpPolice_[id];
+                Ui::TextFieldOptions opt;
+                opt.placeholder = "cr/h";
+                opt.maxLength = 7;
+                opt.width = amountWidth;
+                const auto edit = L.TextField("police_" + id, field, opt);
+                const auto value = Trim(field);
+                L.Row(row,
+                      [&]
+                      {
+                          if ((L.Button("setpolice_" + id, "Pay police", false, !value.empty()) ||
+                               edit.submitted) &&
+                              !value.empty())
+                          {
+                              acts.push_back({ "police", "", "", "", "", value, id });
+                              field.clear();
+                          }
+                          if (paid > 0 && L.Button("nopolice_" + id, "Stop funding"))
+                              acts.push_back({ "police", "", "", "", "", "none", id });
+                      });
+            });
+        L.Tooltip(
+            "setpolice_" + id,
+            "The treasury pays police hourly to patrol, raise security and respond to crimes. "
+            "They stand down when funds run out.");
+    }
+
+    L.Divider();
+    L.Text("Patrols", heading);
+    if (corpView_.patrols.empty())
+        L.Text("No patrols assigned.", hint);
+    for (const Proto::PatrolView& p : corpView_.patrols)
+    {
+        L.Text(MapSystemName(p.system), TextStyle::Strong().Wrap());
+        L.Text(TextFormat("%s   %.1f / %d present   %.0f cr/h", p.design.c_str(), p.present,
+                          p.ships, p.upkeep),
+               TextStyle::Small().Tint(p.present > 0.0f ? t.colors.text : t.colors.dim).Wrap());
+        Engage      mode;
+        std::string rules = EngageFrom(p.engage, mode) ? EngageLabel(mode) : p.engage;
+        if (p.engage == "enemies")
+            rules += TextFormat("   Standing below %.0f", p.threshold);
+        L.Text(rules, TextStyle::Small().Wrap());
+        if (!p.allow.empty())
+            L.Text("Allow list: " + p.allow, hint);
+        if (!leads)
+            continue;
+
+        auto& threshold = corpPatrolThreshold_[p.system];
+        auto& allow = corpPatrolAllow_[p.system];
+        bool  submitted = false;
+        controls(
+            [&]
+            {
+                Ui::TextFieldOptions opt;
+                opt.placeholder = TextFormat("Below %.0f", p.threshold);
+                opt.maxLength = 6;
+                const auto first = L.TextField("patrolth_" + p.system, threshold, opt);
+                opt.placeholder = "Allow list";
+                opt.maxLength = 120;
+                const auto second = L.TextField("patrolallow_" + p.system, allow, opt);
+                submitted = first.submitted || second.submitted;
+            });
+        const bool any = !Trim(threshold).empty() || !Trim(allow).empty();
+        L.Row(row,
+              [&]
+              {
+                  if ((L.Button("setpatrol_" + p.system, "Set rules", false, any) || submitted) &&
+                      any)
+                  {
+                      Proto::CorpAct a;
+                      a.verb = "patrol";
+                      a.value = std::to_string(p.ships);
+                      a.system = p.system;
+                      a.threshold = Trim(threshold);
+                      a.allow = Trim(allow);
+                      acts.push_back(a);
+                      threshold.clear();
+                      allow.clear();
+                  }
+                  if (L.Button("nopatrol_" + p.system, "Stand down"))
+                      acts.push_back({ "patrol", "", "", "", "", "none", p.system });
+              });
+        L.Tooltip("setpatrol_" + p.system,
+                  "Enemies mode fires on factions below the standing threshold. "
+                  "Strangers mode spares listed pilots and factions. Separate names with commas or "
+                  "enter 'none' to clear.");
+    }
+    if (leads)
+    {
+        L.Text("Use chat to patrol a system we hold or have a structure in.", hint);
+        L.Text("/corp patrol <system> <ships> [design=<name>] [engage=<mode>]",
+               TextStyle::Small().Wrap());
+    }
+
+    L.Divider();
+    L.Text("Declared enemies", heading);
+    if (corpView_.enemies.empty())
+        L.Text("No enemies declared.", hint);
+    for (const Proto::EnemyView& e : corpView_.enemies)
+    {
+        const bool corp = e.kind == "corp";
+        L.Text(corp ? "[" + e.id + "] " + e.name : "Faction: " + e.name, TextStyle::Body().Wrap());
+        if (leads && L.Button("noenemy_" + e.kind + e.id, "Remove enemy"))
+            acts.push_back({ "enemy", corp ? e.id : e.name, "", "", "", "remove" });
+    }
+    if (leads)
+    {
+        controls(
+            [&]
+            {
+                Ui::TextFieldOptions opt;
+                opt.placeholder = "Faction or ticker";
+                opt.maxLength = 32;
+                const auto edit = L.TextField("enemy", corpEnemy_, opt);
+                const auto name = Trim(corpEnemy_);
+                if ((L.Button("setenemy", "Declare hostile", false, !name.empty()) ||
+                     edit.submitted) &&
+                    !name.empty())
+                {
+                    acts.push_back({ "enemy", name, "", "", "", "add" });
+                    corpEnemy_.clear();
+                }
+            });
+        L.Tooltip("setenemy", "Patrols and structures in enemies mode fire first on these ships. "
+                              "Attacking a lawful faction first is still a crime.");
+    }
+    DrawLicencesHeld(L, leads);
+    DrawOfficesHeld(L);
 }
 
 // The treasury (#509): what it holds, the pilot's deposit and, for an officer, withdrawal, and
@@ -713,58 +896,99 @@ void Game::DrawTreasuryTab(Ui::Layout& L, bool leads, std::vector<Proto::CorpAct
     using Ui::Size;
     using Ui::TextStyle;
     const Ui::Theme& t = Ui::CurrentTheme();
-    L.Field("Treasury", TextFormat("%.0f cr", corpView_.treasury), t.colors.money);
-    L.Field("Your money", TextFormat("%.0f cr", snapshot_.player.money), t.colors.text);
-    L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+    const auto&      c = t.colors;
+    const auto&      m = t.metrics;
+    const bool       member = corpView_.Has(Lower(pilotName_));
+    const double     wallet = snapshot_.player.money;
+    const double     treasury = corpView_.treasury;
+    L.Row(Box().GrowX().Gap(m.gap),
+          [&]
+          {
+              auto balance = [&](std::string_view label, double credits, Color ink)
+              {
+                  L.Column(Box().GrowX(),
+                           [&]
+                           {
+                               L.Text(label, TextStyle::Label());
+                               L.Text(TextFormat("%.0f cr", std::floor(credits)),
+                                      TextStyle::Strong().Tint(ink).Wrap());
+                           });
+              };
+              balance("Your wallet", wallet, c.text);
+              balance("Treasury", treasury, c.money);
+          });
+    std::string warning;
+    L.Row(Box().GrowX().Gap(m.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
           [&]
           {
               Ui::TextFieldOptions opt;
               opt.placeholder = "credits";
               opt.maxLength = 10;
+              opt.width = Size::Grow(94.0f);
               opt.accept = [](char c) { return c >= '0' && c <= '9'; };
               L.TextField("treasuryAmount", corpAmount_, opt);
-              const bool ready = !Trim(corpAmount_).empty();
-              if (L.Button("deposit", "Deposit", false, ready))
+              const double amount = corpAmount_.empty() ? 0.0 : std::stod(corpAmount_);
+              const bool   deposit = member && amount > 0 && amount <= wallet;
+              const bool   withdraw = leads && amount > 0 && amount <= treasury;
+              if (!member)
+                  warning = "Only members can move funds.";
+              else if (!corpAmount_.empty() && amount == 0)
+                  warning = "Enter at least 1 cr.";
+              else if (amount > wallet && (!leads || amount > treasury))
+                  warning = leads ? "Amount exceeds both balances." : "Amount exceeds your wallet.";
+              else if (amount > wallet)
+                  warning = "Not enough credits to deposit.";
+              else if (leads && amount > treasury)
+                  warning = "Not enough credits to withdraw.";
+
+              // Ignore a click if the amount changed since the frame the pilot saw.
+              const std::string key = "/" + corpView_.id + "/" + corpAmount_;
+              const bool        put = L.Button("deposit" + key, "Deposit", false, deposit);
+              const bool        take = L.Button("withdraw" + key, "Withdraw", false, withdraw);
+              L.Tooltip("deposit" + key, "Move credits from your wallet to the treasury for "
+                                         "licences, offices, police and patrols.");
+              L.Tooltip("withdraw" + key, leads ? "Move treasury credits to your wallet."
+                                                : "Only the CEO or a director can withdraw.");
+              if (put || take)
               {
-                  acts.push_back({ "deposit", "", "", "", "", Trim(corpAmount_) });
+                  acts.push_back({ put ? "deposit" : "withdraw", "", "", "", "", corpAmount_ });
                   corpAmount_.clear();
-              }
-              if (L.Button("withdraw", "Withdraw", false, ready && leads))
-              {
-                  acts.push_back({ "withdraw", "", "", "", "", Trim(corpAmount_) });
-                  corpAmount_.clear();
+                  warning.clear();
               }
           });
-    L.Tooltip("deposit", "Put some of your own money into the corporation's treasury, which "
-                         "pays its licences, police and patrols");
-    L.Tooltip("withdraw", "The CEO or a director takes money out of the treasury, to themselves");
-    L.Text("LEDGER", TextStyle::Label());
-    if (corpView_.ledger.empty())
-    {
-        L.Text("Nothing has gone in or out yet.", TextStyle::Small().Tint(t.colors.dim));
-        return;
-    }
-    Ui::TableSpec table;
-    table.id = "ledger";
-    table.columns = { { "when", Size::Fit(0.0f, 96.0f), Ui::Align::Start },
-                      { "what", Size::Grow(), Ui::Align::Start, false, true },
-                      { "credits", Size::Fit(0.0f, 110.0f), Ui::Align::End } };
-    table.rows = (int)corpView_.ledger.size();
-    table.cell = [&](int r, int c)
-    {
-        const Proto::LedgerLine& l = corpView_.ledger[(size_t)r];
-        if (c == 0)
-            return Ui::Cell{ Ago(l.at), t.colors.dim };
-        if (c == 1)
-            return Ui::Cell{ LedgerWhat(l), t.colors.text };
-        return Ui::Cell{ TextFormat("%s%.0f", l.amount >= 0.0 ? "+" : "-", std::fabs(l.amount)),
-                         l.amount >= 0.0 ? t.colors.good : t.colors.bad };
-    };
-    L.Table(table);
+    if (!warning.empty())
+        L.Text(warning, TextStyle::Small().Tint(c.bad).Wrap());
+    else if (!leads)
+        L.Text("Only the CEO or a director can withdraw.", TextStyle::Small().Tint(c.dim).Wrap());
+
+    // Keep both balances and the transfer controls visible while reading long entries.
+    const float room = L.Area().width / L.ScaleFactor() - L.ScrollGutter();
+    L.Scroll(Box().Id("ledger").Grow().Gap(m.rowGap),
+             [&]
+             {
+                 L.Text("Ledger", TextStyle::Caption());
+                 if (corpView_.ledger.empty())
+                     L.Text("Nothing has gone in or out yet.",
+                            TextStyle::Small().Tint(c.dim).Wrap());
+                 for (const Proto::LedgerLine& line : corpView_.ledger)
+                 {
+                     L.Divider();
+                     L.Row(Box().GrowX().Gap(m.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
+                           [&]
+                           {
+                               L.Text(Ago(line.at), TextStyle::Small().Tint(c.dim));
+                               L.Spacer();
+                               L.Text(TextFormat("%+.0f cr", line.amount),
+                                      TextStyle::Strong().Tint(line.amount >= 0 ? c.good : c.bad));
+                           });
+                     L.Text(L.BreakLongWords(LedgerWhat(line), TextStyle::Body(), room),
+                            TextStyle::Body().Wrap());
+                 }
+             });
 }
 
 // The licences this pilot's party holds (#509): a corporation's, or their own in none -- the
-// system, who granted it, what it costs and until when -- with Renew, which buys another week
+// system, who granted it, what it costs and until when -- with Renew, which buys one more period
 // where it is granted: docked at the holder's station there.
 void Game::DrawLicencesHeld(Ui::Layout& L, bool mayPay)
 {
@@ -773,40 +997,49 @@ void Game::DrawLicencesHeld(Ui::Layout& L, bool mayPay)
     const Ui::Theme& t = Ui::CurrentTheme();
     if (corpView_.licences.empty())
         return;
+    const float               room = L.Area().width / L.ScaleFactor() - L.ScrollGutter();
     const double              now = worldClock_.Now(GetTime());
     const Proto::LicenceView& here = snapshot_.player.licence;
     L.Divider();
-    L.Text("LICENCES TO BUILD", TextStyle::Label());
+    L.Text("Licences to build", TextStyle::Caption().Tint(t.colors.accent).Wrap());
     for (const Proto::LicenceView& l : corpView_.licences)
     {
-        const bool        ok = l.state == "licensed";
-        const double      days = (l.until - now) / 86400.0;
         const std::string name = MapSystemName(l.system);
-        L.Field(name,
-                l.state == "licensed"
-                    ? TextFormat("%s, paid until %.1f d from now", l.holder.c_str(), days)
-                : l.state == "unpaid"
-                    ? TextFormat("%s, UNPAID: lapses in %.0f h", l.holder.c_str(), days * 24.0)
-                    : TextFormat("%s, LAPSED: trespassing", l.holder.c_str()),
-                ok ? t.colors.text : t.colors.bad);
-        const bool dockedThere = here.atHolder && snapshot_.systemId == l.system;
-        L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-              [&]
-              {
-                  L.Text(TextFormat("%.0f cr a week", l.rent),
-                         TextStyle::Small().Tint(t.colors.money));
-                  if (L.Button("renew_" + l.system, "Renew", false, dockedThere && mayPay))
-                  {
-                      SendAction(Proto::Act::BuyLicence{});
-                  }
-              });
-        std::string tip =
-            !mayPay ? "Your corporation's CEO or a director pays its licences, from the treasury"
-            : dockedThere
-                ? "Pay a week ahead"
-                : "A licence is renewed where it is granted: docked at " +
-                      (l.where.empty() ? l.holder + "'s station" : l.where) + " in " + name;
-        L.Tooltip("renew_" + l.system, tip);
+        const double      remaining = std::max(0.0, l.until - now);
+        const bool        paid = l.state == "licensed";
+        const bool        dockedThere =
+            here.atHolder && snapshot_.systemId == l.system && here.holder == l.holder;
+        const bool canRenew =
+            mayPay && dockedThere && here.canPay && here.admitted && !PaidAhead(here, now);
+        const std::string id = "renew/" + corpView_.id + "/" + l.system + "/" + l.holder;
+        L.Column(Box().GrowX().Gap(t.metrics.rowGap),
+                 [&]
+                 {
+                     L.Text(L.BreakLongWords(name, TextStyle::Strong(), room),
+                            TextStyle::Strong().Wrap());
+                     L.Text(L.BreakLongWords("Granted by " + l.holder, TextStyle::Small(), room),
+                            TextStyle::Small().Tint(t.colors.dim).Wrap());
+                     L.Text(paid ? TextFormat("Paid for %.1f more days", remaining / 86400.0)
+                            : l.state == "unpaid"
+                                ? TextFormat("Unpaid. Lapses in %.1f h", remaining / 3600.0)
+                                : "Lapsed. You are trespassing.",
+                            TextStyle::Body().Tint(paid ? t.colors.text : t.colors.bad).Wrap());
+                     L.Text(TextFormat("%.0f cr every %.3g days", l.rent, l.periodDays),
+                            TextStyle::Small().Tint(t.colors.money).Wrap());
+                     if (L.Button(id, "Renew", false, canRenew))
+                         SendAction(Proto::Act::BuyLicence{});
+                     const std::string tip =
+                         !mayPay || (dockedThere && !here.canPay)
+                             ? "Only the CEO or a director can renew from the treasury."
+                         : !dockedThere
+                             ? "Dock at " + (l.where.empty() ? l.holder + "'s station" : l.where) +
+                                   " in " + name + " to renew."
+                         : !here.admitted       ? here.why
+                         : PaidAhead(here, now) ? "Already paid for a full period."
+                         : corpView_.id.empty() ? "Pay from your wallet."
+                                                : "Pay from the treasury.";
+                     L.Tooltip(id, tip);
+                 });
     }
 }
 
@@ -814,31 +1047,41 @@ void Game::DrawLicencesHeld(Ui::Layout& L, bool mayPay)
 // rent is paid. Rented and closed with /corp office (or the agent's corp tool), docked there.
 void Game::DrawOfficesHeld(Ui::Layout& L)
 {
+    using Ui::Box;
     using Ui::TextStyle;
     const Ui::Theme& t = Ui::CurrentTheme();
     if (corpView_.offices.empty())
         return;
+    const float  room = L.Area().width / L.ScaleFactor() - L.ScrollGutter();
     const double now = worldClock_.Now(GetTime());
     L.Divider();
-    L.Text("OFFICES", TextStyle::Label());
+    L.Text("Offices", TextStyle::Caption().Tint(t.colors.accent));
     for (const Proto::OfficeView& o : corpView_.offices)
     {
-        const bool ok = o.state == "paid";
-        L.Field(o.station + ", " + MapSystemName(o.system),
-                o.state == "paid" ? TextFormat("%d / %d, paid until %.1f d from now", o.held,
-                                               o.units, (o.until - now) / 86400.0)
-                : o.state == "moving"
-                    ? TextFormat("%d / %d, STATION DESTROYED: goods move in %.1f h", o.held,
-                                 o.units, std::max(0.0, o.until - now) / 3600.0)
-                : o.state == "unpaid"
-                    ? TextFormat("%d / %d, UNPAID: locks soon", o.held, o.units)
-                    : TextFormat("%d / %d, LOCKED: goods out only", o.held, o.units),
-                ok ? t.colors.text : t.colors.bad);
+        const bool   paid = o.state == "paid";
+        const double remaining = std::max(0.0, o.until - now);
+        L.Column(Box().GrowX().Gap(t.metrics.rowGap),
+                 [&]
+                 {
+                     L.Text(L.BreakLongWords(o.station, TextStyle::Strong(), room),
+                            TextStyle::Strong().Wrap());
+                     L.Text(L.BreakLongWords(MapSystemName(o.system), TextStyle::Small(), room),
+                            TextStyle::Small().Tint(t.colors.dim).Wrap());
+                     L.Text(TextFormat("Volume used   %d / %d", o.held, o.units),
+                            TextStyle::Body().Wrap());
+                     L.Text(paid ? TextFormat("Paid for %.1f more days", remaining / 86400.0)
+                            : o.state == "moving"
+                                ? TextFormat("Station destroyed. Goods move in %.1f h",
+                                             remaining / 3600.0)
+                            : o.state == "unpaid" ? "Unpaid. Office locks soon."
+                                                  : "Locked. Withdraw goods only.",
+                            TextStyle::Body().Tint(paid ? t.colors.text : t.colors.bad).Wrap());
+                     L.Text(TextFormat("%.0f cr every %.3g days", o.rent, o.periodDays),
+                            TextStyle::Small().Tint(t.colors.money).Wrap());
+                 });
     }
-    L.Text("Rent: " +
-               std::string(TextFormat("%.0f cr every %.0f days", corpView_.offices[0].rent,
-                                      corpView_.offices[0].periodDays)) +
-               ", from the treasury. /corp office close gives one up, empty.",
+    L.Text("The treasury pays rent. The CEO or a director can dock at an empty "
+           "office and use /corp office close.",
            TextStyle::Small().Tint(t.colors.dim).Wrap());
 }
 
@@ -857,13 +1100,13 @@ void Game::DrawLicenceOffer(Ui::Layout& L)
     if (!l.atHolder)
     {
         L.Text("Building in this system takes " + l.holder + "'s licence, " +
-                   std::string(TextFormat("%.0f cr every %.0f days", l.rent, l.periodDays)) +
+                   std::string(TextFormat("%.0f cr every %.3g days", l.rent, l.periodDays)) +
                    "; it is sold docked at " + (l.where.empty() ? "its stations" : l.where) + ".",
                TextStyle::Small().Tint(t.colors.dim).Wrap());
         return;
     }
     L.Field("Granted by", l.holder, t.colors.text);
-    L.Field("Rent", TextFormat("%.0f cr every %.0f days", l.rent, l.periodDays), t.colors.money);
+    L.Field("Rent", TextFormat("%.0f cr every %.3g days", l.rent, l.periodDays), t.colors.money);
     const bool paid = l.state == "licensed";
     L.Field(l.party == "you" ? "Yours" : "Held by " + l.party,
             paid                  ? TextFormat("paid, %.0f h more", (l.until - now) / 3600.0)
@@ -884,14 +1127,19 @@ void Game::DrawLicenceOffer(Ui::Layout& L)
                TextStyle::Small().Tint(t.colors.dim).Wrap());
         return;
     }
+    if (PaidAhead(l, now))
+    {
+        L.Text("Already paid for a full period.", TextStyle::Small().Tint(t.colors.dim).Wrap());
+        return;
+    }
     if (L.Button("licence",
-                 TextFormat("%s  %.0f cr", paid ? "Renew a week ahead" : "Buy a licence", l.rent)))
+                 TextFormat("%s  %.0f cr", paid ? "Renew licence" : "Buy a licence", l.rent)))
     {
         SendAction(Proto::Act::BuyLicence{});
     }
-    L.Tooltip("licence", "Building here takes the holder's licence, a rent taken each week. "
-                         "Unpaid a day past due, what you have here trespasses: anyone may shoot "
-                         "it, and the holder may evict it.");
+    L.Tooltip("licence", "Building here requires a licence from the holder. "
+                         "After the grace period, anyone may shoot your structures here, "
+                         "and the holder may evict them.");
 }
 
 void Game::DrawTransfer(Ui::Layout& L, const Entity& structure)

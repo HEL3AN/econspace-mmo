@@ -2301,6 +2301,13 @@ void Game::DrawSpaceBrackets()
 
 void Game::DrawHud()
 {
+    if (corpMembership_.IsPending())
+    {
+        const auto& layout = desk_.Layout();
+        const int   h = layout.Find(WIN_CORP);
+        if (hudHidden_ || h == Ui::DeskLayout::NONE || !layout.Shown(h) || layout.Collapsed(h))
+            corpMembership_.Cancel();
+    }
     if (hudHidden_)
         return;
     // Docked, the windows stand in the station's hall: nothing here is about flying.
@@ -2330,8 +2337,9 @@ void Game::DrawHud()
     desk_.Draw(Ui::Layer::Screen);
 
     // What to do next goes over the windows, never under one (#649); the map and the sensor
-    // screen cover the world it is about, so it waits for them to close.
-    if (!desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP))
+    // screen cover the world it is about, so it waits for them to close. Let a
+    // membership review finish too. On a full desk the hint can cover Cancel.
+    if (!desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP) && !corpMembership_.IsPending())
         DrawLocation(goal, true);
 
     desk_.Draw(Ui::Layer::Modal);  // the menu bar

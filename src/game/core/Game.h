@@ -34,6 +34,7 @@
 #include "core/Goal.h"
 #include "core/Navigation.h"
 #include "core/ChatDraft.h"
+#include "core/CorpMembership.h"
 #include "economy/Resource.h"
 #include <algorithm>
 #include <deque>
@@ -379,8 +380,15 @@ private:
     // Corporations (#347), in GameCorp.cpp: the window, a verb sent, and what the client knows
     // of who is in which.
     void DrawCorpContent(const Ui::Frame& f);
-    void SendCorpAct(const Proto::CorpAct& act);
-    void SendAction(const Proto::Action& act);  // a one-shot verb, sent now (#354)
+    void ReceiveCorpView(Proto::CorpView view);
+    void ResetCorpFields();
+    void DrawCorpInvites(Ui::Layout& L, const std::string& me, std::vector<Proto::CorpAct>& acts);
+    void DrawCorpMembers(Ui::Layout& L, const std::string& me, float width,
+                         std::vector<Proto::CorpAct>& acts);
+    void DrawCorpPolicy(Ui::Layout& L, bool leads, std::vector<Proto::CorpAct>& acts);
+    static std::string PilotLabel(const std::string& name, float room);
+    void               SendCorpAct(const Proto::CorpAct& act);
+    void               SendAction(const Proto::Action& act);  // a one-shot verb, sent now (#354)
     // What building in this system takes (#431 slice 6), and the button that buys or renews
     // the licence: in the station window and the corporation window alike.
     void DrawLicenceOffer(Ui::Layout& L);  // a station's: bought where it is granted (#509)
@@ -890,18 +898,20 @@ private:
     std::map<std::string, std::string> corpPatrolAllow_;
     // The corporation (#347): this pilot's, as the server last said; the window's fields; the
     // member chosen in its list.
-    Proto::CorpView corpView_;
-    std::string     corpName_, corpTicker_, corpInvitee_, corpChosen_;
-    std::string     corpEnemy_;    // the enemy field: a faction or a ticker (#466)
-    std::string     corpTax_;      // the tax field, in percent (#431 slice 5)
-    int             corpTab_ = 0;  // 0 the corporation, 1 its treasury (#509)
-    std::string     corpAmount_;   // the treasury tab's amount field
-    Ui::Layout      corpLayout_{ 4096 };
-    void            PlayScriptedClicks();
-    std::string     themeToUse_;  // chosen in Settings while it was drawn: switched to next frame
-    int             missionsTab_ = 0;          // 0 the missions taken, 1 the docked station's board
-    bool            missionsForward_ = false;  // opened on docking: to the front of its stack
-    bool            stationBoard_ = false;     // put away only what docking opened
+    Proto::CorpView    corpView_;
+    CorpUi::Membership corpMembership_;
+    bool               corpConfirmReady_ = false;
+    std::string        corpName_, corpTicker_, corpInvitee_;
+    std::string        corpEnemy_;    // the enemy field: a faction or a ticker (#466)
+    std::string        corpTax_;      // the tax field, in percent (#431 slice 5)
+    int                corpTab_ = 0;  // members, treasury, policy
+    std::string        corpAmount_;   // the treasury tab's amount field
+    Ui::Layout         corpLayout_{ 4096 };
+    void               PlayScriptedClicks();
+    std::string themeToUse_;       // chosen in Settings while it was drawn: switched to next frame
+    int         missionsTab_ = 0;  // 0 the missions taken, 1 the docked station's board
+    bool        missionsForward_ = false;  // opened on docking: to the front of its stack
+    bool        stationBoard_ = false;     // put away only what docking opened
     // The panels that were open when the ship docked, back to front: they stay in front of the
     // station's windows, which come in behind what the pilot already had out (#555).
     std::vector<std::string> openBeforeDock_;
