@@ -349,6 +349,59 @@ TEST_CASE("a hole is hidden until scanned, then a route of the pilot's own (#342
     CHECK(sim.HoleLinksOf(s).empty());
 }
 
+TEST_CASE("a scanner result can outlive its visible contact between snapshots (#706)")
+{
+    LoadRegistries();
+    Rules      rules;
+    Simulation sim;
+    Make(sim, 7);
+    std::string a, b;
+    TwoRegions(sim, a, b);
+    const std::string id = sim.OpenHoleNow(a, b, 60.0, 1.0, 500.0);
+    const auto*       hole = sim.HoleById(id);
+    REQUIRE(hole != nullptr);
+    const int    gate = hole->gateA;
+    const double closes = hole->closesAt;
+    sim.TakeLayoutDeltas();
+    auto& pilot = sim.CreateSession(a, { 0.0f, 0.0f }, GetShipCatalog()[0].stats);
+    pilot.accountName = "observer";
+    Proto::LayoutMirror layout;
+    layout.Reset(sim.BuildLayoutFor(pilot, a));
+
+    Pass(sim, pilot);
+    const auto partial = sim.ScanViewOf(pilot);
+    REQUIRE(partial.sigs.size() == 1);
+    CHECK(partial.sigs.front().progress < 1.0f);
+    CHECK(partial.sigs.front().id == 0);
+    CHECK(partial.sigs.front().dest.empty());
+    CHECK(layout.byId.count(gate) == 0);
+
+    Pass(sim, pilot);
+    const auto resolved = sim.ScanViewOf(pilot);
+    REQUIRE(resolved.sigs.size() == 1);
+    const auto& result = resolved.sigs.front();
+    REQUIRE(result.id == gate);
+    CHECK(result.code == partial.sigs.front().code);
+    const auto reveals = sim.TakeRevealDeltas();
+    REQUIRE(reveals.size() == 1);
+    REQUIRE(layout.Apply(reveals.front().second));
+    REQUIRE(layout.byId.count(result.id) == 1);
+    CHECK_FALSE(layout.byId.at(result.id).name.empty());
+
+    // The removal comes before the next snapshot. The old, fully resolved scan
+    // cannot be used to select the gate or to read a position from the layout.
+    sim.SetTime(closes + 1.0);
+    sim.StepHoles();
+    for (auto& delta : sim.TakeLayoutDeltas())
+    {
+        sim.ForSession(pilot, delta);
+        layout.Apply(delta);
+    }
+    CHECK(result.progress == 1.0f);
+    CHECK(layout.byId.count(result.id) == 0);
+    CHECK(sim.ScanViewOf(pilot).sigs.empty());
+}
+
 TEST_CASE("a hidden base is found by scanning, and the find is the pilot's across a save (#346)")
 {
     LoadRegistries();

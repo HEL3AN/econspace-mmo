@@ -1,100 +1,173 @@
-// Game -- the scanner window (#346): a pass of the ship's scanner, and the signatures of the
-// system as this pilot's scans have them -- a code and how much of it is resolved, then what it
-// is. Presentation only: what is hidden and what a pass finds is the server's (sim/
-// Simulation_Scan.cpp), and a hidden object is not in this client's layout until it is found.
-// Part of the Game class; see Game.cpp.
+// The scanner (#346). A signature can be known before its layout arrives, or outlive
+// the object for a snapshot. Only the server's visible contacts can become targets.
 #include "core/Game.h"
 
-#include "ui/Theme.h"
+#include "sim/Overview.h"
+#include "ui/Units.h"
+#include "raymath.h"
 
+#include <algorithm>
 #include <string>
 
 void Game::DrawScannerContent(const Ui::Frame& f)
 {
+    using Ui::Align;
     using Ui::Box;
+    using Ui::Face;
+    using Ui::Size;
     using Ui::TextStyle;
-    const Ui::Theme&       t = Ui::CurrentTheme();
-    Ui::Layout&            L = scannerLayout_;
-    const Proto::ScanView& scan = snapshot_.player.scan;
-    const double           now = worldClock_.Now(GetTime());
-    auto                   systemName = [&](const std::string& id)
+    const auto&       t = Ui::CurrentTheme();
+    const auto&       m = t.metrics;
+    const auto&       c = t.colors;
+    Ui::Layout&       L = scannerLayout_;
+    const auto&       pilot = snapshot_.player;
+    const auto&       scan = pilot.scan;
+    const double      left = scan.until - worldClock_.Now(GetTime());
+    const bool        running = left > 0 && scan.seconds > 0;
+    const bool        flying = mode_ == GameMode::Flying && !pilot.docked;
+    const bool        canScan = flying && pilot.warpPhase == 0;
+    const bool        here = layout_.systemId == snapshot_.systemId;
+    const std::string key = "scan/" + snapshot_.systemId;
+    const TextStyle   code{ Face::Numbers, t.fontSize.label, c.dim };
+
+    auto destination = [&](const std::string& id)
     {
         for (const auto& si : universe_.systems)
             if (si.id == id)
-                return si.name;  // as the map names it: the designation until it is named
-        // Not on this pilot's charts: an id is the server's, never a name (#427).
+                return si.name;
+        // An internal system id is never a substitute for an uncharted name (#427).
         return std::string("an uncharted system");
     };
 
+    auto pass = [&]
+    {
+        if (running)
+        {
+            L.Row(Box().GrowX().Align(Align::Start, Align::Center),
+                  [&]
+                  {
+                      L.Text("Scanning", TextStyle::Strong());
+                      L.Spacer();
+                      L.Text(TextFormat("%.1f s", left),
+                             { Face::Numbers, t.fontSize.body, c.accent });
+                  });
+            L.Bar((float)(1 - left / scan.seconds), c.accent);
+            return;
+        }
+        const char* label = !flying             ? "Undock to scan"
+                            : !canScan          ? "Wait for warp to end"
+                            : scan.sigs.empty() ? "Scan system"
+                                                : "Scan again";
+        if (L.Button(key, label, Ui::ButtonRole::Primary, canScan, Ui::Icon::Scanner))
+            SendAction(Proto::Act::Scan{});
+        L.Tooltip(key, "A pass covers the whole system. Scan again to resolve partial signals.");
+    };
+
+    auto signal = [&](const Proto::SignatureView& g)
+    {
+        if (g.progress < 1)
+        {
+            // A field may reveal its material before it reveals an object (#617).
+            // Never round a partial signal up to a completed pass.
+            L.Row(Box().GrowX().Gap(m.gap).Align(Align::Start, Align::Center),
+                  [&]
+                  {
+                      L.Text(g.code, code);
+                      L.Column(Box().GrowX(),
+                               [&]
+                               {
+                                   L.Text(g.matter.empty() ? "Unresolved" : g.matter,
+                                          TextStyle::Body().Wrap());
+                               });
+                      L.Text(TextFormat("%d%%", (int)(g.progress * 100)),
+                             { Face::Numbers, t.fontSize.body, c.accent });
+                  });
+            L.Bar(g.progress, c.accent);
+            return;
+        }
+
+        // Target uses the current snapshot, while a layout delta can already have
+        // removed the proxy. A stale hit must leave the pilot's previous target alone.
+        Entity* contact =
+            here && g.id > 0 && layout_.byId.count(g.id) ? FindEntityById(g.id) : nullptr;
+        const auto& objects = snapshot_.entities;
+        const auto  it = std::find_if(objects.begin(), objects.end(),
+                                      [&](const Proto::EntitySnapshot& e) { return e.id == g.id; });
+        if (!contact || it == objects.end())
+        {
+            L.Row(Box().GrowX().Align(Align::Start, Align::Center),
+                  [&]
+                  {
+                      L.Text(g.code, code);
+                      L.Spacer();
+                      L.Text("Unavailable", TextStyle::Label());
+                  });
+            return;
+        }
+
+        const std::string name = Overview::LabelOf(*it);
+        const std::string range = Ui::Distance(Vector2Distance(pilot.pos, it->pos));
+        std::string       detail = g.dest.empty() ? g.kind : "To " + destination(g.dest);
+        for (const auto* part : { &g.matter, &g.richness, &g.phase })
+            if (!part->empty())
+                detail += ", " + *part;
+
+        // A click belongs to the contact that was shown, even if another signature
+        // takes its place between frames. The whole row is the selection control.
+        const std::string id = key + "/" + std::to_string(g.id);
+        const bool        chosen = selected_ == contact;
+        const bool        hot = L.Hovered(id);
+        L.Row(Box().Id(id).GrowX().Gap(m.gap).Pad(0, m.rowGap).Align(Align::Start, Align::Center),
+              [&]
+              {
+                  L.Open(Box()
+                             .Width(Size::Fixed(m.rowMark))
+                             .Height(Size::Grow())
+                             .Fill(chosen ? c.accent
+                                   : hot  ? c.dim
+                                          : Color{}));
+                  L.Close();
+                  L.Column(Box().GrowX(),
+                           [&]
+                           {
+                               L.Text(name,
+                                      TextStyle::Strong().Tint(hot ? c.accent : c.text).Wrap());
+                               L.Text(g.code + "  " + detail, TextStyle::Label().Wrap());
+                           });
+                  L.Column(Box().Align(Align::End, Align::Center),
+                           [&]
+                           {
+                               L.Text(range, { Face::Numbers, t.fontSize.body, c.text });
+                               L.Text(chosen ? "Selected" : "Select",
+                                      TextStyle::Label().Tint(chosen ? c.good : c.accent));
+                           });
+              });
+        L.Tooltip(id, name + "  /  Click to select, right-click for actions");
+        if (L.Clicked(id))
+        {
+            selected_ = contact;
+            ShowSelection();
+        }
+        else if (hot && f.Pressed(MOUSE_BUTTON_RIGHT))
+            OpenContextMenu(contact);
+    };
+
     L.Begin(f);
-    L.Column(Box().Grow().Gap(t.metrics.rowGap),
+    L.Column(Box().Grow().Gap(m.gap),
              [&]
              {
-                 const bool running = scan.until > now;
-                 if (running && scan.seconds > 0.0)
-                 {
-                     const double left = scan.until - now;
-                     L.Text(TextFormat("Scanning... %.0f s", left), TextStyle::Strong());
-                     L.Bar((float)(1.0 - left / scan.seconds), t.colors.accent);
-                 }
-                 else
-                 {
-                     const bool can = mode_ == GameMode::Flying && !snapshot_.player.docked;
-                     if (L.Button("scan", "Scan the system", true, can))
-                         SendAction(Proto::Act::Scan{});
-                     L.Text(can ? "A pass covers the whole system. What is hidden -- a wormhole, a "
-                                  "hidden base, a rich belt -- shows as a signature, and each "
-                                  "pass resolves more of it."
-                                : "Undock to scan.",
-                            TextStyle::Small().Tint(t.colors.dim).Wrap());
-                 }
+                 pass();
                  L.Divider();
-                 if (scan.sigs.empty())
-                 {
-                     L.Text("No signatures found here yet", TextStyle::Body().Tint(t.colors.dim));
-                     return;
-                 }
-                 L.Text("SIGNATURES", TextStyle::Label());
-                 L.Scroll(Box().Id("sigs").Grow().Gap(t.metrics.rowGap),
+                 L.Scroll(Box().Id(key + "/results").Grow().Gap(m.gap),
                           [&]
                           {
-                              for (const Proto::SignatureView& g : scan.sigs)
-                              {
-                                  if (g.progress < 1.0f)
-                                  {
-                                      // The kind of matter shows before the rest (#617).
-                                      L.Field(g.code,
-                                              g.matter.empty()
-                                                  ? std::string(TextFormat("unknown  %.0f%%",
-                                                                           g.progress * 100.0f))
-                                                  : std::string(TextFormat("%s  %.0f%%",
-                                                                           g.matter.c_str(),
-                                                                           g.progress * 100.0f)),
-                                              t.colors.dim);
-                                      continue;
-                                  }
-                                  std::string what = g.dest.empty()
-                                                         ? g.kind
-                                                         : g.kind + " to " + systemName(g.dest);
-                                  // A field: what it is made of, how rich, and how far along
-                                  // (#617).
-                                  if (!g.matter.empty())
-                                      what += ", " + g.matter +
-                                              (g.richness.empty() ? "" : ", " + g.richness) +
-                                              (g.phase.empty() ? "" : ", " + g.phase);
-                                  L.Row(Box()
-                                            .GrowX()
-                                            .Gap(t.metrics.gap)
-                                            .Align(Ui::Align::Start, Ui::Align::Center),
-                                        [&]
-                                        {
-                                            L.Text(g.code, TextStyle::Strong().Tint(t.colors.good));
-                                            L.Text(what, TextStyle::Body());
-                                            L.Spacer();
-                                            if (L.Button("sel" + g.code, "Select"))
-                                                selected_ = FindEntityById(g.id);
-                                        });
-                              }
+                              if (scan.sigs.empty())
+                                  L.Text(running ? "Searching for signals..."
+                                                 : "No signals yet. Scan for wormholes, hidden "
+                                                   "bases and rich belts.",
+                                         TextStyle::Label().Wrap());
+                              for (const auto& g : scan.sigs)
+                                  signal(g);
                           });
              });
     L.End();

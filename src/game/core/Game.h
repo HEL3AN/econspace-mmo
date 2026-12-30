@@ -325,13 +325,14 @@ private:
     float ShipBracketRadius(const Entity& ship) const;
     // Targeting (#619): looking is free, a lock is a commitment, and the guns fire at the active
     // lock. These send the verbs; the server decides and the snapshot says what came of them.
-    void                       LockSelected();
-    void                       UnlockSelected();      // the selection's lock, else the active one
-    void                       CycleTarget(int dir);  // select the next ship, hostile first
-    void                       ShowSelection();
-    const Proto::LockView*     MyLock(int id) const;
-    const Proto::LockedByView* LockingMe(int id) const;
-    void                       ApplyResolution(int w, int h);  // changes the window size
+    void                         LockSelected();
+    void                         UnlockSelected();      // the selection's lock, else the active one
+    void                         CycleTarget(int dir);  // select the next ship, hostile first
+    void                         ShowSelection();
+    const Proto::EntitySnapshot* SelectedContact() const;
+    const Proto::LockView*       MyLock(int id) const;
+    const Proto::LockedByView*   LockingMe(int id) const;
+    void                         ApplyResolution(int w, int h);  // changes the window size
     void DrawSettingsContent(const Ui::Frame&);  // display, interface and keys, as tabs
     void OpenContextMenu(Entity* target);  // right-click action menu on an object, at the cursor
     void OpenContextMenu(Entity* target, Vector2 at);
@@ -423,6 +424,7 @@ private:
     void        SaveNavigation();
     void        LoadNavigation(const std::string& server);
     void        DrawSensorScreen();  // the sensor grid (#123)
+    void        LeaveSensor(bool revealTarget);
     // The sensor cell under a screen point, from the last picture drawn: the id of what is
     // in it (0 if nothing) and the world point at its centre. False off the grid.
     bool             SensorPick(Vector2 screen, int& id, Vector2& world) const;
@@ -617,6 +619,10 @@ private:
     Vector2 radarDragLast_ = { 0.0f, 0.0f };
     Vector2 radarPressPos_ = { 0.0f, 0.0f };
     bool    radarDragMoved_ = false;
+    // Click what was drawn. Keep only the screen positions and ids until the next frame.
+    std::vector<std::pair<int, Vector2>> radarBlips_;
+    int                                  radarFrame_ = -1;
+    int                                  radarPressId_ = 0;
 
     GameMode mode_ = GameMode::Flying;
     Station* dockedStation_ = nullptr;  // station we're docked to

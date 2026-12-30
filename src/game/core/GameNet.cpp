@@ -122,6 +122,9 @@ void Game::ApplyLayout(const Proto::SystemLayout& lay)
     // The view belongs to the old system's coordinates: re-center the radar, and snap the
     // camera once the new position arrives instead of sliding across the gap.
     radarInit_ = false;
+    radarDragging_ = false;
+    radarBlips_.clear();
+    sensorPicture_ = {};
     cameraSnap_ = true;
 }
 

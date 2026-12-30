@@ -388,31 +388,64 @@ void Game::DrawRadarContent(const Ui::Frame& f)
     auto scaleOf = [&](Rectangle r)
     { return r.width > 0.0f ? (fminf(r.width, r.height) / 2.0f) / maxR * radarZoom_ : 0.0f; };
 
+    // Pick from the last picture the pilot actually saw. A hidden or tabbed-out
+    // radar must not carry a press or a stale set of blips into its next showing.
+    if (radarFrame_ + 1 != frameIndex_)
+    {
+        radarBlips_.clear();
+        radarDragging_ = false;
+    }
+    radarFrame_ = frameIndex_;
+
     bool        centre = false, zoomIn = false, zoomOut = false;
     const float lastScale = scaleOf(radarScope_);
     L.Begin(f);
-    L.Column(Box().Grow().Gap(t.metrics.rowGap),
-             [&]
-             {
-                 L.Row(
-                     Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
-                     [&]
-                     {
-                         L.Column(Box().Width(Size::Fixed(56.0f)),
-                                  [&] { centre = L.Button("centre", "Ship"); });
-                         L.Tooltip("centre", "Centre the radar on your ship");
-                         L.Column(Box().Width(Size::Fixed(30.0f)),
-                                  [&] { zoomOut = L.Button("out", "-"); });
-                         L.Column(Box().Width(Size::Fixed(30.0f)),
-                                  [&] { zoomIn = L.Button("in", "+"); });
-                         L.Spacer();
-                         // How far across the scope reaches, side to side.
-                         if (lastScale > 0.0f)
-                             L.Text(Ui::Distance(radarScope_.width / lastScale) + " across",
-                                    TextStyle::Small().Tint(t.colors.dim));
-                     });
-                 L.Row(Box().Id("scope").Grow().Border(t.colors.border, t.metrics.border), [] {});
-             });
+    L.Column(
+        Box().Grow().Gap(t.metrics.rowGap),
+        [&]
+        {
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
+                  [&]
+                  {
+                      L.Column(Box().Width(Size::Fixed(56.0f)),
+                               [&] { centre = L.Button("centre", "Ship"); });
+                      L.Tooltip("centre", "Centre the radar on your ship");
+                      L.Column(Box().Width(Size::Fixed(30.0f)),
+                               [&] { zoomOut = L.Button("out", "-"); });
+                      L.Column(Box().Width(Size::Fixed(30.0f)),
+                               [&] { zoomIn = L.Button("in", "+"); });
+                      L.Spacer();
+                      // How far across the scope reaches, side to side.
+                      if (lastScale > 0.0f)
+                          L.Text(Ui::Distance(radarScope_.width / lastScale) +
+                                     (f.Area().width < Ui::Px(225) ? "" : " across"),
+                                 TextStyle::Small().Tint(t.colors.dim));
+                  });
+            L.Row(Box().Id("scope").Grow().Border(t.colors.border, t.metrics.border), [] {});
+            if (const auto* e = SelectedContact())
+            {
+                const std::string id = "target/" + std::to_string(e->id);
+                const std::string name = Overview::LabelOf(*e);
+                const std::string range = "  " + Ui::Distance(Vector2Distance(e->pos, sp));
+                auto              width = [&](std::string_view text)
+                { return Ui::MeasureString(Ui::Face::Strong, L.U(t.fontSize.body), text).x; };
+                const auto label =
+                    Ui::Ellipsize(name, f.Area().width - L.U(46) - width(range), width);
+                if (L.Button(id, label + range, Ui::ButtonRole::Normal, true, Ui::Icon::Target))
+                    desk_.Reveal(WIN_TARGET);
+                L.Tooltip(id, "Open Target for " + name);
+            }
+            else
+                L.Row(Box()
+                          .GrowX()
+                          .Height(Size::Fixed(t.metrics.buttonHeight + t.metrics.padding))
+                          .Align(Ui::Align::Center, Ui::Align::Center),
+                      [&]
+                      {
+                          L.Text("Drag to pan  /  Wheel to zoom",
+                                 TextStyle::Small().Tint(t.colors.dim));
+                      });
+        });
     L.End();
     const Rectangle r = L.BoxOf("scope");
     radarScope_ = r;
@@ -436,13 +469,6 @@ void Game::DrawRadarContent(const Ui::Frame& f)
     const Vector2 m = f.Mouse();
     const bool    over = f.Hovered(r);
     const float   pick = Ui::Px(7.0f);
-    auto          hitAt = [&](Vector2 at)
-    {
-        for (const auto& e : snapshot_.entities)
-            if (CheckCollisionPointCircle(at, toRadar(e.pos), pick))
-                return e.id;
-        return 0;
-    };
 
     if (over)
     {
@@ -452,6 +478,7 @@ void Game::DrawRadarContent(const Ui::Frame& f)
     }
     if (over && f.Pressed(MOUSE_BUTTON_LEFT))
     {
+        radarPressId_ = Sensor::PickBlip(radarBlips_, m, pick);
         radarDragging_ = true;
         radarDragMoved_ = false;
         radarDragLast_ = m;
@@ -460,44 +487,49 @@ void Game::DrawRadarContent(const Ui::Frame& f)
     if (radarDragging_)
     {
         // A press keeps the window the mouse's owner until it is let go (#297).
+        if (fabsf(m.x - radarPressPos_.x) + fabsf(m.y - radarPressPos_.y) > Ui::Px(4.0f))
+            radarDragMoved_ = true;
         if (f.Down(MOUSE_BUTTON_LEFT))
         {
             radarCenter_.x -= (m.x - radarDragLast_.x) / scale;
             radarCenter_.y -= (m.y - radarDragLast_.y) / scale;
             radarDragLast_ = m;
-            if (fabsf(m.x - radarPressPos_.x) + fabsf(m.y - radarPressPos_.y) > 4.0f)
-                radarDragMoved_ = true;
         }
         else
         {
             radarDragging_ = false;
-            if (!radarDragMoved_)  // it was a click -- select the object under the cursor
+            if (!radarDragMoved_)
             {
-                selected_ = FindEntityById(hitAt(m));
-                ShowSelection();
+                if (Entity* hit = FindEntityById(radarPressId_))
+                {
+                    selected_ = hit;
+                    ShowSelection();
+                }
+                else if (radarPressId_ == 0)
+                    selected_ = nullptr;
             }
         }
     }
     if (over && f.Pressed(MOUSE_BUTTON_RIGHT))
     {
-        Entity* hit = FindEntityById(hitAt(m));
-        if (hit != nullptr)
+        const int id = Sensor::PickBlip(radarBlips_, m, pick);
+        if (Entity* hit = FindEntityById(id))
             OpenContextMenu(hit);
-        else
+        else if (id == 0)
             OpenContextMenuAt(toWorld(m));
     }
 
     const Sensor::Standing standing = ViewerStanding();
     const float            u = Ui::Scale();  // the blips follow the interface's scale
     const int              selId = selected_ != nullptr ? selected_->GetId() : 0;
-    // What the cursor rests on, for its label (#362); not while the scope is being dragged.
-    const int hoverId = over && !(radarDragging_ && radarDragMoved_) ? hitAt(m) : 0;
+    radarBlips_.clear();
     BeginScissorMode((int)r.x, (int)r.y, (int)r.width, (int)r.height);
     for (const auto& e : snapshot_.entities)
     {
         const Vector2 p = toRadar(e.pos);
         if (!CheckCollisionPointRec(p, r))
             continue;
+        radarBlips_.emplace_back(e.id, p);
         const Sensor::Allegiance a = Sensor::Classify(e, standing);
         Color                    col = Sensor::ColorOf(a);
         switch (e.kind)
@@ -560,6 +592,10 @@ void Game::DrawRadarContent(const Ui::Frame& f)
     if (CheckCollisionPointRec(pp, r))
         Ui::DrawMark(pp, 5.5f * u, StandingMark(Sensor::Allegiance::Own), t.standing.own);
 
+    EndScissorMode();
+    const int hoverId =
+        over && !(radarDragging_ && radarDragMoved_) ? Sensor::PickBlip(radarBlips_, m, pick) : 0;
+
     // The blip under the cursor, by name, distance and standing (#362): a reading a pilot
     // can get without selecting it, and the standing in words as well as colour and shape.
     if (hoverId != 0)
@@ -577,22 +613,9 @@ void Game::DrawRadarContent(const Ui::Frame& f)
                     case Obs::ConvoyPart::Escort: label += "  convoy escort"; break;
                     case Obs::ConvoyPart::None: break;
                 }
-                const float   px = (float)Ui::FontPx(Ui::Px(t.fontSize.body));
-                const Vector2 ext = Ui::MeasureString(Ui::Face::Regular, px, label);
-                const Vector2 p = toRadar(e.pos);
-                const float   pad = Ui::Px(4.0f);
-                // Right of the blip, or left of it where the scope ends.
-                float x = p.x + Ui::Px(10.0f);
-                if (x + ext.x + 2.0f * pad > r.x + r.width)
-                    x = p.x - Ui::Px(10.0f) - ext.x - 2.0f * pad;
-                const float y =
-                    std::clamp(p.y - ext.y * 0.5f - pad, r.y, r.y + r.height - ext.y - 2.0f * pad);
-                const Rectangle plate{ x, y, ext.x + 2.0f * pad, ext.y + 2.0f * pad };
-                Ui::DrawPopup(plate, Ui::Faded(t.colors.panel, 0.92f), t.colors.border);
-                Ui::DrawString(Ui::Face::Regular, label, { x + pad, y + pad }, px, t.colors.text);
+                Ui::PostTooltip(label, m);
                 break;
             }
-    EndScissorMode();
 }
 
 // --- Settings ---------------------------------------------------------------------------

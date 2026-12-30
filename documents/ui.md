@@ -461,6 +461,30 @@ placements keep working. Esc passes over it.
   to leave orbit and hold at the shortest optimal range of the fitted guns. The regular
   Hold button still uses the pilot's range field.
 
+## Finding a contact
+
+Overview uses each contact's id in both the compact and full lists. If two rows
+trade places between drawing and a click, either mouse button still acts on the
+contact the pilot saw. A press on a vanished contact does nothing.
+
+Radar (R) and Scanner (P) start on the left below the shortcuts. Saved placements
+take precedence. Drag inside the radar to pan, use the wheel to zoom and press Ship
+to centre the scope. A click picks the nearest visible blip at the time of the
+press. The last blip drawn wins a tie. Click the name and distance below the scope
+to bring the selected contact's Target controls forward.
+
+Scanner shows progress for each partial signal. A material can be known before the
+contact is resolved. Once the server has revealed the contact and the client has
+its current position, click anywhere on its row to select it or right-click for
+actions. An unavailable result leaves the previous selection alone.
+
+Sensors (V) shows the selection above the key, even when the contact is outside
+the current grid. The wheel changes range over the grid and scrolls the key over
+the sidebar. Click a symbol to select it or right-click for actions. Back to flight
+(V) keeps the selection. Open Target (T) also brings its orders forward, including
+an inactive or collapsed tab. Both leave the map too if it was open underneath.
+Esc closes just the top screen.
+
 ## Target and Cargo
 
 Target (T) keeps the selected object's name, symbol and distance above the orders.

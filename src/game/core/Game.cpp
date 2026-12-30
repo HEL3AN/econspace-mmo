@@ -817,6 +817,15 @@ float Game::ShipBracketRadius(const Entity& ship) const
     return std::max(shown * camera_.zoom + Ui::Px(3.0f), Ui::Px(7.0f));
 }
 
+const Proto::EntitySnapshot* Game::SelectedContact() const
+{
+    if (selected_)
+        for (const auto& e : snapshot_.entities)
+            if (e.id == selected_->GetId())
+                return &e;
+    return nullptr;
+}
+
 void Game::ShowSelection()
 {
     // Leave the pilot's windows alone when the ship can carry its own readout.
@@ -939,7 +948,9 @@ void Game::HandleInput(float dt)
             LockSelected();
     }
 
-    if (key(KEY_T))
+    if (key(KEY_T) && desk_.IsOpen(WIN_SENSOR))
+        LeaveSensor(true);
+    else if (key(KEY_T))
     {
         const auto& layout = desk_.Layout();
         const int   h = layout.Find(WIN_TARGET);
@@ -968,9 +979,14 @@ void Game::HandleInput(float dt)
         desk_.Toggle(WIN_MAP);
     // The sensor screen (#123); Esc closes it too (HandleEscape).
     if (key(KEY_V))
-        desk_.Toggle(WIN_SENSOR);
+    {
+        if (desk_.IsOpen(WIN_SENSOR))
+            LeaveSensor(false);
+        else
+            desk_.SetOpen(WIN_SENSOR, true);
+    }
     // While it is open, the mouse points at cells rather than at the world behind them.
-    const bool onSensor = desk_.Owns(WIN_SENSOR);
+    const bool onSensor = desk_.IsOpen(WIN_SENSOR) && desk_.Owns(WIN_SENSOR);
     if (desk_.IsOpen(WIN_MAP) && key(KEY_N) && NamingRefusal(MapSelection()).empty())
     {
         // A shortcut for the sidebar's button, for the star it is about (#513).
@@ -983,7 +999,7 @@ void Game::HandleInput(float dt)
 
     // Over a window, the wheel and the drag go to the window (the radar has its own).
     float wheel = GetMouseWheelMove();
-    if (wheel != 0.0f && onSensor)
+    if (wheel != 0.0f && onSensor && CheckCollisionPointRec(GetMousePosition(), sensorArea_))
         sensorRange_ = Sensor::StepRange(sensorRange_, wheel > 0.0f ? -1 : 1);  // in is closer
     else if (wheel != 0.0f && toWorld)
         rig_.Zoom(wheel, GetMousePosition());
@@ -1024,9 +1040,14 @@ void Game::HandleInput(float dt)
         Vector2 at = { 0.0f, 0.0f };
         if (SensorPick(GetMousePosition(), id, at))
         {
-            selected_ = FindEntityById(id);
-            if (selected_ != nullptr)
-                desk_.SetOpen(WIN_TARGET, true);
+            // A contact can leave between the displayed grid and this snapshot.
+            if (Entity* contact = FindEntityById(id))
+            {
+                selected_ = contact;
+                ShowSelection();
+            }
+            else if (id == 0)
+                selected_ = nullptr;
         }
     }
     if (onSensor && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
@@ -1038,7 +1059,7 @@ void Game::HandleInput(float dt)
             Entity* target = FindEntityById(id);
             if (target != nullptr)
                 OpenContextMenu(target);
-            else
+            else if (id == 0)
                 OpenContextMenuAt(at);
         }
     }

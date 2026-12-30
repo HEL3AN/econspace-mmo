@@ -321,8 +321,12 @@ void Game::SetupWindows()
     desk_.AddWindow(overview, "OVERVIEW", true, [this](Ui::Frame& f) { DrawOverviewContent(f); });
     // The radar is a picture drawn by hand inside a layout (#297): its toolbar is laid out,
     // the scope takes whatever room is left, so it can be any size.
-    WindowSpec radar = panel(WIN_RADAR, "Radar", "Radar: the space around you  (R)",
-                             Anchor::TopLeft, { 72.0f, 368.0f, 264.0f, 288.0f });
+    // The local instruments share the column below the shortcuts. Leave the right
+    // column to Overview and Target, with the bottom gap for flight controls.
+    constexpr Rectangle SCAN_PANEL{ 26.0f, 166.0f, 240.0f, 216.0f };
+    WindowSpec          radar =
+        panel(WIN_RADAR, "Radar", "Radar: the space around you  (R)", Anchor::TopLeft,
+              { SCAN_PANEL.x, SCAN_PANEL.y + SCAN_PANEL.height + 8.0f, SCAN_PANEL.width, 288.0f });
     radar.resizable = true;
     radar.minSize = { 180.0f, 180.0f };
     radar.context = CTX_SPACE;
@@ -350,7 +354,7 @@ void Game::SetupWindows()
     // menu bar and Enter open it.
     // The ship's scanner (#346): a pass, and what it found. Space's: docked, nothing scans.
     WindowSpec scanner = panel(WIN_SCANNER, "Scanner", "Scanner: find what is hidden  (P)",
-                               Anchor::TopRight, { 316.0f, 316.0f, 300.0f, 300.0f });
+                               Anchor::TopLeft, SCAN_PANEL);
     scanner.resizable = true;
     scanner.minSize = { 240.0f, 180.0f };
     scanner.context = CTX_SPACE;
@@ -641,6 +645,7 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
         table.sort = &overviewSort_;
     }
     table.rows = (int)rows.size();
+    table.rowKey = [&](int r) { return (uint32_t)rows[r].entity->id; };
     table.empty = filters[overviewTab_] == Overview::Filter::Hostile ? "nothing hostile in sight"
                                                                      : "nothing here";
     table.cell = [&](int r, int c)
@@ -796,11 +801,14 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
             const int hit = ev.clicked >= 0 ? ev.clicked : ev.rightClicked;
             if (hit >= 0)
             {
-                selected_ = FindEntityById(rows[hit].entity->id);
-                if (selected_ != nullptr && ev.clicked >= 0)
-                    ShowSelection();
-                else if (selected_ != nullptr)
-                    OpenContextMenu(selected_);
+                if (Entity* contact = FindEntityById(rows[hit].entity->id))
+                {
+                    selected_ = contact;
+                    if (ev.clicked >= 0)
+                        ShowSelection();
+                    else
+                        OpenContextMenu(contact);
+                }
             }
         });
     L.End();
@@ -821,14 +829,7 @@ void Game::DrawTargetContent(const Ui::Frame& f)
 
     // Read the selected target from the snapshot by id (M4c). If it's not there (vanished),
     // there's no target.
-    const int                    selId = selected_ != nullptr ? selected_->GetId() : 0;
-    const Proto::EntitySnapshot* e = nullptr;
-    for (const auto& es : snapshot_.entities)
-        if (selId != 0 && es.id == selId)
-        {
-            e = &es;
-            break;
-        }
+    const Proto::EntitySnapshot* e = SelectedContact();
 
     L.Begin(f);
     if (e == nullptr)
@@ -1468,7 +1469,9 @@ void Game::HandleMenuBar()
 {
     // The bar is laid out while it is drawn, which is where a click on it is seen; the window
     // it stands for is opened or closed here, before anything else is drawn.
-    if (!menuToggle_.empty())
+    if (desk_.IsOpen(WIN_SENSOR) && (menuToggle_ == WIN_TARGET || menuToggle_ == WIN_SENSOR))
+        LeaveSensor(menuToggle_ == WIN_TARGET);
+    else if (!menuToggle_.empty())
         desk_.Toggle(menuToggle_);
     if (!CompactMenu() || (!menuToggle_.empty() && menuToggle_ != WIN_FLYOUT))
         desk_.SetOpen(WIN_FLYOUT, false);
@@ -2500,6 +2503,17 @@ void Game::DrawTreatmentContent(const Ui::Frame& f)
     }
 }
 
+void Game::LeaveSensor(bool revealTarget)
+{
+    // The map can still be open behind the grid. An explicit return to flight
+    // must uncover the controls even then. Esc still closes only the top screen.
+    desk_.SetOpen(WIN_SENSOR, false);
+    if (desk_.IsOpen(WIN_MAP))
+        desk_.SetOpen(WIN_MAP, false);
+    if (revealTarget)
+        desk_.Reveal(WIN_TARGET);
+}
+
 // The sensor screen (#123): the surroundings projected onto a fixed grid, centred on the
 // ship. Sensor::Scan decides what lands in which cell and how it reads to this pilot; this
 // lays the grid out on the screen and draws it.
@@ -2521,7 +2535,8 @@ void Game::DrawSensorScreen()
         area = { screen.x + Ui::Px(24.0f), Ui::Px(80.0f),
                  screen.width - Ui::Px(48.0f + t.metrics.sidePanel),
                  screen.height - Ui::Px(104.0f) };
-    const float cellPx = Ui::Px(16.0f);
+    const float cellPx =
+        std::max(1.0f, std::min({ Ui::Px(16.0f), area.width / 9, area.height / 9 }));
 
     // Odd counts, so the ship has a cell of its own in the middle rather than a corner.
     int cols = std::max(9, (int)(area.width / cellPx));
@@ -2569,86 +2584,141 @@ void Game::DrawSensorScreen()
     sensorOrigin_ = { area.x + (area.width - cols * cellPx) * 0.5f,
                       area.y + (area.height - rows * cellPx) * 0.5f };
 
-    // The heading, and beside the grid the legend: what the colours mean, then what the
-    // characters on the screen stand for (#297).
-    const std::string across = Ui::Distance(sensorRange_);
-    const std::string cell = Ui::Distance(sensorPicture_.UnitsPerCell());
-    Ui::Layout&       L = sensorLayout_;
-    L.Begin(desk_.SurfaceFrame(WIN_SENSOR, screen));
-    L.Column(
-        Box().Grow().Pad(t.metrics.padding * 2.0f).Gap(t.metrics.gap),
-        [&]
+    const auto& m = t.metrics;
+    const auto& c = t.colors;
+    const float room = screen.width / Ui::Scale() - 6 * m.padding;
+    const float side = std::min(m.sidePanel, std::max(148.0f, room * 0.46f));
+    const auto* contact = SelectedContact();
+    bool        flight = false, target = false;
+    Ui::Layout& L = sensorLayout_;
+    auto        selection = [&]
+    {
+        L.Text("Selected", TextStyle::Label());
+        if (!contact)
         {
-            L.Row(Box().GrowX().Gap(t.metrics.padding).Align(Ui::Align::Start, Ui::Align::Center),
+            L.Text("Pick a contact on the grid.", TextStyle::Body().Wrap());
+            L.Text("Right-click for actions.", TextStyle::Small().Tint(c.dim).Wrap());
+            return;
+        }
+
+        const auto  standing = reads.at(contact->id);
+        const auto  distance = Ui::Distance(Vector2Distance(contact->pos, snapshot_.player.pos));
+        const auto& cells = sensorPicture_.cells;
+        const bool  visible = std::any_of(cells.begin(), cells.end(), [&](const Sensor::Cell& entry)
+                                          { return entry.id == contact->id; });
+        L.Text(Overview::LabelOf(*contact), TextStyle::Title().Wrap());
+        L.Row(Box().GrowX().Gap(m.gap).Align(Ui::Align::Start, Ui::Align::Center),
+              [&]
+              {
+                  L.Row(
+                      Box()
+                          .Width(Size::Fixed(t.fontSize.body))
+                          .Height(Size::Fixed(t.fontSize.body))
+                          .Icon(ContactIcon(contact->kind, standing == Sensor::Allegiance::Hostile))
+                          .Fill(Sensor::ColorOf(standing)),
+                      [] {});
+                  L.Text(distance + "  /  " + Sensor::Word(standing), TextStyle::Body().Wrap());
+              });
+        if (!visible)
+            L.Text("Outside the current grid", TextStyle::Small().Tint(c.dim).Wrap());
+        target = L.Button("target/" + std::to_string(contact->id), "Open Target  [T]",
+                          Ui::ButtonRole::Normal, true, Ui::Icon::Target);
+    };
+
+    auto legend = [&]
+    {
+        L.Text("Allegiance", TextStyle::Label());
+        for (Sensor::Allegiance a :
+             { Sensor::Allegiance::Own, Sensor::Allegiance::Friendly, Sensor::Allegiance::Neutral,
+               Sensor::Allegiance::Hostile, Sensor::Allegiance::Unowned })
+            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
                   [&]
                   {
-                      L.Text("SENSORS", TextStyle::Heading().Tint(t.colors.accent));
-                      L.Text(across + " across  ·  " + cell +
-                                 " a cell  ·  wheel: range  ·  click: select  ·  [V] close",
-                             TextStyle::Small().Tint(t.colors.dim));
+                      L.Row(Box()
+                                // The radar's shape, at a size a
+                                // shape can be told by (#366).
+                                .Width(Size::Fixed(t.fontSize.label))
+                                .Height(Size::Fixed(t.fontSize.label))
+                                .Fill(Sensor::ColorOf(a))
+                                .Mark(StandingMark(a)),
+                            [] {});
+                      L.Text(Sensor::Word(a), TextStyle::Body());
                   });
-            L.Row(Box().Grow().Gap(t.metrics.padding * 2.0f),
+        L.Divider();
+        L.Text("In view", TextStyle::Label());
+        if (sensorPicture_.legend.empty())
+            L.Text("Nothing within range.", TextStyle::Small().Tint(t.colors.dim));
+        for (const Sensor::LegendEntry& l : sensorPicture_.legend)
+            L.Row(Box().GrowX().Gap(t.metrics.gap),
                   [&]
                   {
-                      L.Row(Box().Id("grid").Grow(), [] {});
-                      L.Column(
-                          Box()
-                              .Width(Size::Fixed(t.metrics.sidePanel))
-                              .Height(Size::Grow())
-                              .Pad(t.metrics.padding)
-                              .Gap(t.metrics.gap)
-                              .Panel(t.colors.border),
-                          [&]
-                          {
-                              L.Text("ALLEGIANCE", TextStyle::Label());
-                              for (Sensor::Allegiance a :
-                                   { Sensor::Allegiance::Own, Sensor::Allegiance::Friendly,
-                                     Sensor::Allegiance::Neutral, Sensor::Allegiance::Hostile,
-                                     Sensor::Allegiance::Unowned })
-                                  L.Row(Box()
-                                            .GrowX()
-                                            .Gap(t.metrics.gap)
-                                            .Align(Ui::Align::Start, Ui::Align::Center),
+                      L.Row(Box().Width(Size::Fixed(t.fontSize.body)),
+                            [&] { L.Text(std::string(1, l.glyph), TextStyle::Strong()); });
+                      L.Text(l.kind, TextStyle::Body().Wrap());
+                  });
+    };
+
+    L.Begin(desk_.SurfaceFrame(WIN_SENSOR, screen));
+    L.Column(Box().Grow().Pad(m.padding * 2).Gap(m.gap),
+             [&]
+             {
+                 L.Row(Box().GrowX().Gap(m.padding).Align(Ui::Align::Start, Ui::Align::Center),
+                       [&]
+                       {
+                           L.Text("Sensors", TextStyle::Title());
+                           if (room >= 445)
+                           {
+                               std::string scale = Ui::Distance(sensorRange_) + " across  /  " +
+                                                   Ui::Distance(sensorPicture_.UnitsPerCell()) +
+                                                   " per cell";
+                               if (room >= 600)
+                                   scale += "  /  Wheel to zoom";
+                               L.Text(scale, TextStyle::Small().Tint(c.dim));
+                           }
+                           L.Spacer();
+                           L.Column(Box().Width(Size::Fixed(174)),
+                                    [&]
+                                    {
+                                        flight = L.Button("flight", "Back to flight  [V]",
+                                                          Ui::ButtonRole::Normal, true,
+                                                          Ui::Icon::Flight);
+                                    });
+                       });
+                 L.Row(Box().Grow().Gap(m.padding * 2),
+                       [&]
+                       {
+                           L.Row(Box().Id("grid").Grow(), [] {});
+                           const auto panel = Box()
+                                                  .Width(Size::Fixed(side))
+                                                  .Height(Size::Grow())
+                                                  .Pad(m.padding)
+                                                  .Gap(m.gap)
+                                                  .Panel(c.border);
+                           // Keep the selected contact in sight while scrolling the key.
+                           // On a very short screen let everything scroll together.
+                           if (screen.height >= L.U(360))
+                               L.Column(panel,
                                         [&]
                                         {
-                                            L.Row(Box()
-                                                      // The radar's shape, at a size a
-                                                      // shape can be told by (#366).
-                                                      .Width(Size::Fixed(t.fontSize.label))
-                                                      .Height(Size::Fixed(t.fontSize.label))
-                                                      .Fill(Sensor::ColorOf(a))
-                                                      .Mark(StandingMark(a)),
-                                                  [] {});
-                                            L.Text(Sensor::Word(a), TextStyle::Body());
+                                            selection();
+                                            L.Divider();
+                                            L.Scroll(Box().Id("inview").Grow().Gap(m.gap), legend);
                                         });
-                              L.Divider();
-                              L.Text("IN VIEW", TextStyle::Label());
-                              L.Scroll(
-                                  Box().Grow().Id("inview").Gap(t.metrics.rowGap),
-                                  [&]
-                                  {
-                                      if (sensorPicture_.legend.empty())
-                                          L.Text("Nothing within range.",
-                                                 TextStyle::Small().Tint(t.colors.dim));
-                                      for (const Sensor::LegendEntry& l : sensorPicture_.legend)
-                                          L.Row(Box().GrowX().Gap(t.metrics.gap),
-                                                [&]
-                                                {
-                                                    L.Row(Box().Width(Size::Fixed(t.fontSize.body)),
-                                                          [&]
-                                                          {
-                                                              L.Text(std::string(1, l.glyph),
-                                                                     TextStyle::Strong());
-                                                          });
-                                                    L.Text(l.kind, TextStyle::Body());
-                                                });
-                                  });
-                          });
-                  });
-        });
+                           else
+                               L.Scroll(Box(panel).Id("readings"),
+                                        [&]
+                                        {
+                                            selection();
+                                            L.Divider();
+                                            legend();
+                                        });
+                       });
+             });
     L.End();
-    sensorArea_ = L.BoxOf("grid");  // where the grid goes from the next frame on
+    sensorArea_ = L.BoxOf("grid");
     L.Draw();
+    if (flight || target)
+        LeaveSensor(target);
 
     // The frame, and a faint lattice every fourth cell from the ship, so a distance can be
     // counted off the screen.
@@ -2697,12 +2767,8 @@ void Game::DrawSensorScreen()
         for (const auto& e : snapshot_.entities)
             if (e.id == hoverId)
             {
-                const float       d = std::hypot(e.pos.x - own.pos.x, e.pos.y - own.pos.y);
-                const std::string dist = Ui::Distance(d);
-                const std::string label = Overview::LabelOf(e) + "  " + dist;
-                const float       px = (float)Ui::FontPx(Ui::Px(t.fontSize.body));
-                Ui::DrawString(Ui::Face::Regular, label,
-                               { mouse.x + Ui::Px(14.0f), mouse.y - px * 0.5f }, px, t.colors.text);
+                const auto dist = Ui::Distance(Vector2Distance(e.pos, snapshot_.player.pos));
+                Ui::PostTooltip(Overview::LabelOf(e) + "  " + dist, mouse);
                 break;
             }
 }
