@@ -33,6 +33,7 @@
 #include "core/Paint.h"
 #include "core/Goal.h"
 #include "core/Navigation.h"
+#include "core/ChatDraft.h"
 #include "economy/Resource.h"
 #include <algorithm>
 #include <deque>
@@ -362,6 +363,8 @@ private:
     void DrawMissionsContent(const Ui::Frame& f);  // missions taken and offered, and one in full
     // Chat (#347), in GameChat.cpp: the log, the line being typed and who is in local.
     void DrawChatContent(const Ui::Frame& f);
+    void DrawChatHistory(Ui::Layout& layout, const std::string& me);
+    void DrawChatPilots(Ui::Layout& layout, const std::string& me, float width);
     // The scanner (#346), in GameScan.cpp: a pass, and the signatures it has found.
     void DrawScannerContent(const Ui::Frame& f);
     // The Trade window (#473), in GameTrade.cpp.
@@ -404,7 +407,8 @@ private:
     bool CommandsFor(const std::string& owner) const;
     // Who owns a layout object, as a player reads it: the server's name for it, or the pilot.
     std::string OwnerLabel(const Proto::EntityLayout& el) const;
-    void        SendChat(const std::string& typed);  // a line as typed: local, or /w <pilot> ...
+    void        SendChat(const std::string& typed);  // a scripted line from --say
+    bool        SubmitChat(const Chat::Prepared& message);
     void        AddChatLine(const Proto::ChatLine& line);
     void        ChatNotice(const std::string& text);  // a line from this client, to this pilot
     void        DrawGalaxyMap();                      // full-screen star map
@@ -869,14 +873,14 @@ private:
     std::vector<int>         locksAt_, unlocksAt_, firesAt_;  // --lock, --unlock, --fire (#619)
     int                      frameIndex_ = 0;
     // Chat (#347): the lines heard, newest last; who is in the local channel; what is being
-    // typed; whether the log follows its newest line (it stops when scrolled back); Enter
-    // asking for the field, granted the next frame so the same Enter does not send it; and
-    // whom /r answers.
+    // typed; whether the log follows its newest line (it stops when scrolled back);
+    // whether Enter opened the field this frame; and whom /r answers.
     std::deque<Proto::ChatLine> chatLines_;
     Proto::ChatMembers          chatMembers_;
-    std::string                 chatInput_;
+    Chat::Draft                 chatDraft_;
+    bool                        chatRoster_ = false;
     bool                        chatFollow_ = true;
-    bool                        chatFocusPending_ = false;
+    bool                        chatOpening_ = false;
     std::string                 chatReplyTo_;
     Ui::Layout                  chatLayout_{ 4096 };
     // The police budget fields of the corporation window, by system (#431 slice 11).

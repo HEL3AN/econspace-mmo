@@ -1566,6 +1566,64 @@ TEST_CASE("Desk: a window that opens over another finds room; one the player pla
     CHECK(d.Rect(b).y == 120);
 }
 
+TEST_CASE("Desk: chat opens clear of the menu in a crowded dock at 150% (#710)")
+{
+    DeskLayout d;
+    d.SetScreen(1280, 720);
+    d.SetUnit(1.5f);
+    d.SetGap(7.0f);
+    d.SetContext("docked", true);
+    WindowSpec menu = Surface("menu", Layer::Modal, EscRule::Ignore);
+    menu.snapTarget = true;
+    const int bar = d.Add(menu, true);
+    d.SetRect(bar, { 0, 0, 96, 720 });
+    WindowSpec chat = Panel("chat_docked", Anchor::TopRight, { 8, 96, 400, 320 });
+    chat.context = "docked";
+    chat.resizable = true;
+    chat.minSize = { 280, 130 };
+    const int h = d.Add(chat, false);
+
+    SUBCASE("the station and its market stack leave no free place")
+    {
+        // The visible station and stack already occupy the lower left and the right column.
+        const int station = d.Add(Panel("station", Anchor::BottomLeft, { 64, 0, 264, 200 }), true);
+        const int market = d.Add(Panel("market", Anchor::TopRight, { 0, 0, 520, 480 }), true);
+        d.Arrange();
+        const Rectangle a = d.Rect(station), b = d.Rect(market);
+        d.SetOpen(h, true);
+        d.Raise(h);
+        d.Arrange();
+        const Rectangle r = d.Rect(h);
+        CHECK(r.x >= 96 + 7 * 1.5f);
+        CHECK(r.width == 400 * 1.5f);
+        CHECK(r.x + r.width <= 1280);
+        CHECK(d.HitTest({ r.x + 2, r.y + 2 }) == h);
+        CHECK(Equal(a, d.Rect(station)));
+        CHECK(Equal(b, d.Rect(market)));
+        CHECK(d.Save()["chat_docked"]["anchor"] == "top_right");
+
+        // Only automatic placement avoids the strip. The player's choice still wins.
+        const Rectangle chosen{ 48, 16, 600, 480 };
+        d.SetRect(h, chosen);
+        d.Settle(h);
+        d.SetOpen(h, false);
+        d.SetOpen(h, true);
+        d.Arrange();
+        CHECK(Equal(chosen, d.Rect(h)));
+    }
+
+    SUBCASE("a narrower screen can fit the minimum width beside the menu")
+    {
+        d.SetScreen(520, 720);
+        d.SetOpen(h, true);
+        d.Arrange();
+        const Rectangle r = d.Rect(h);
+        CHECK(r.x >= 96);
+        CHECK(r.width >= 280 * 1.5f);
+        CHECK(r.x + r.width <= 520);
+    }
+}
+
 TEST_CASE("Desk: a resizable window placed for a smaller interface is made to fit the screen")
 {
     DeskLayout d;

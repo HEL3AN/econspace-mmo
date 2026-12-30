@@ -2312,7 +2312,9 @@ void Game::DrawHud()
     DrawLocation(goal, false);
     if (flying && !desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP))
         DrawSpaceBrackets();
-    if (flying && !goal.missionsWindow && !desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP))
+    // The mission cue lies outside its frame. A window over the frame, such as a docked
+    // chat, also covers the cue so it never crosses the text the pilot is reading.
+    if ((flying || goal.missionsWindow) && !desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP))
         DrawGoalPointer(goal);
 #ifndef NDEBUG
     // A development build's hint only (#341): the money is honoured by a server started with
@@ -2321,8 +2323,6 @@ void Game::DrawHud()
              screenHeight_ - (int)Ui::Px(24.0f), 12, Ui::TEXT_DIM);
 #endif
     desk_.Draw(Ui::Layer::Panels);
-    if (goal.missionsWindow)
-        DrawGoalPointer(goal);  // round a window, so after the windows
 
     // Over the windows: the map, and the sensor screen -- a screen of its own with its own
     // legend, which a window parked on top of it would hide. The flight keys still work

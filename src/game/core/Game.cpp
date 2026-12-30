@@ -265,14 +265,24 @@ void Game::Run()
             desk_.Toggle(WIN_LOOK);
         HandleEscape();
         desk_.HandleMouse();  // raising, dragging and closing windows
-        // Enter is "talk" (#347): it opens the chat and gives its field the keyboard -- on
-        // the next frame, or this Enter would also send the empty line. A field already
-        // holding the keyboard has this Enter for itself.
-        if (!choosingStart_ && !desk_.KeyboardTaken() &&
-            (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)))
+        // Take the keyboard before flight hotkeys see the first letter. The field
+        // suppresses just this opening Enter, even if a draft was left in it (#710).
+        chatOpening_ = false;
+        if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !choosingStart_ && !bench_ &&
+            !hudHidden_ && !desk_.KeyboardTaken() && !desk_.IsOpen(WIN_FLYOUT) &&
+            !desk_.IsOpen(WIN_CONTEXT))
         {
-            desk_.SetOpen(ChatWindow(), true);
-            chatFocusPending_ = true;
+            // A screen covering chat (map or sensors) must never leave a request
+            // to take focus later, after the pilot returns to flight.
+            const char* chat = ChatWindow();
+            const auto& layout = desk_.Layout();
+            const int   h = layout.Find(chat);
+            if (h != Ui::DeskLayout::NONE && layout.Available(h) && !layout.Covered(h))
+            {
+                desk_.Reveal(chat);
+                desk_.KeyboardFocus().Take(chat, "line");
+                chatOpening_ = true;
+            }
         }
         if (IsKeyPressed(KEY_F1))  // account is on the server — credit via command
         {

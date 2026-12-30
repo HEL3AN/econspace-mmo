@@ -386,6 +386,23 @@ Plot route prepares an itinerary. Travel starts it, Stop keeps it, and Resume as
 what remains. Rerouting an active flight sends one replacement order. Reopening the game
 does not resume travel.
 
+## Chat and keyboard ownership
+
+The flight and station chat windows keep their saved positions and share a log and a
+draft. Enter reveals the window for the current context and gives the field the keyboard
+before flight input runs. Only the opening Enter is consumed. Other typed characters in
+that frame still reach the field. A covering screen leaves no pending request for focus.
+
+The log and roster share the reading area. Below 374 units, Pilots and Messages switch
+between them. The current channel and editor remain in reach. A pilot's account keys the
+row, including after a roster update. The channel line keeps the destination visible
+when the editor scrolls to the end of a long message.
+
+`Chat::Draft` interprets the existing commands and binds a reply to the sender present
+when the pilot starts typing `/r`. Selecting a pilot replaces the address while keeping the
+body. A local validation error leaves the draft in place. The server still decides whether
+a submitted message can be delivered. A scripted `--say` has its own temporary draft.
+
 ## Where a window belongs
 
 Some windows only mean something in one place: a market is the station's, an overview looks
