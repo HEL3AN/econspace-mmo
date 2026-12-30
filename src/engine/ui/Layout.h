@@ -485,6 +485,8 @@ public:
     // cut short with ".." to its column. Returns what the mouse did to it.
     TableEvents Table(const TableSpec& spec);
 
+    // Minimum width in layout units for this theme's strip, including its padding.
+    float TabsWidth(const std::vector<std::string>& labels) const;
     // A strip of tabs; `selected` changes when one is clicked. True on that frame.
     bool Tabs(std::string_view id, const std::vector<std::string>& labels, int& selected);
 

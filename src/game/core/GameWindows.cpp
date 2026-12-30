@@ -1002,10 +1002,10 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                                   });
                         if (!Ui::LowGraphicsSetting())
                             hint(t.style.blurs
-                                     ? "The world under a window, frosted. It costs a copy "
-                                       "of the world every frame; off on a slow GPU."
-                                     : "This theme's windows are solid; the blur is for "
-                                       "glass ones.",
+                                     ? "Blurs the view behind windows. Turn it off to reduce "
+                                       "GPU load."
+                                     : "This theme ignores blur. The setting is saved for "
+                                       "themes that support it, such as Glass HUD.",
                                  t.colors.dim);
                         // The instruments over the world view (#361): the marker on the
                         // player's own ship and the standing brackets on the others.

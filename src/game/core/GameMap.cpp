@@ -38,7 +38,9 @@ static float MenuBarW()
 
 namespace
 {
-constexpr int NAVIGATION_FILE_VERSION = 1;
+constexpr int                  NAVIGATION_FILE_VERSION = 1;
+const std::vector<std::string> MAP_TABS{ "Route", "Favourites", "Legend", "Charts" };
+const std::vector<std::string> ROUTE_TABS{ "Shortest", "Safer", "Less secure" };
 
 std::string NavigationPath()
 {
@@ -329,7 +331,7 @@ void Game::DrawMapSidebar(Ui::Layout& L)
     const TextStyle  note = TextStyle::Small().Wrap();
     DrawMapSystemInfo(L);
     L.Divider();
-    L.Tabs("mapTabs", { "Route", "Favourites", "Legend", "Charts" }, mapTab_);
+    L.Tabs("mapTabs", MAP_TABS, mapTab_);
     if (!mapNotice_.empty())
         L.Text(mapNotice_, TextStyle::Small().Tint(t.colors.warn).Wrap());
 
@@ -337,7 +339,7 @@ void Game::DrawMapSidebar(Ui::Layout& L)
     {
         // How the hops are weighed, as EVE has it; a route already plotted is planned again.
         int pref = (int)navigation_.Preference();
-        if (L.Tabs("routePref", { "Shortest", "Safer", "Less secure" }, pref))
+        if (L.Tabs("routePref", ROUTE_TABS, pref))
         {
             std::string why;
             const bool  active = navigation_.Active();
@@ -623,6 +625,10 @@ void Game::DrawGalaxyMap()
     Ui::Layout& L = mapLayout_;
     L.Begin(desk_.SurfaceFrame(
         WIN_MAP, { MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ }));
+    // Leave room for both tab strips even when the heading face uses tracked capitals.
+    const float tabs = std::max(L.TabsWidth(MAP_TABS), L.TabsWidth(ROUTE_TABS));
+    const float sidebar = std::max(
+        { 280.0f, t.metrics.sidePanel, tabs + 2 * L.U(t.metrics.padding) / L.ScaleFactor() });
     L.Column(
         Box().Grow().Pad(t.metrics.padding * 2.0f).Gap(t.metrics.gap),
         [&]
@@ -640,7 +646,7 @@ void Game::DrawGalaxyMap()
                   {
                       L.Row(Box().Id("graph").Grow(), [] {});
                       L.Column(Box()
-                                   .Width(Size::Fixed(std::max(280.0f, t.metrics.sidePanel)))
+                                   .Width(Size::Fixed(sidebar))
                                    .Height(Size::Grow())
                                    .Pad(t.metrics.padding)
                                    .Gap(t.metrics.gap)

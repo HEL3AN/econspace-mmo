@@ -1492,17 +1492,14 @@ TableEvents Layout::Table(const TableSpec& s)
 
 // --- Tabs -------------------------------------------------------------------------------
 
-bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, int& selected)
+namespace
 {
-    const Theme&   t = CurrentTheme();
-    const TabStyle style = t.style.tabs;
-    const bool     underline = style == TabStyle::Underline;
-    const float    mark = std::max(t.metrics.tabMark, 1.0f);
-    bool           changed = false;
+Box TabStrip(const Theme& t)
+{
     // The strip the tabs stand in (style.tabStyle): on a rule, side by side, in a frame of
     // the border colour, or in one sunken track only as wide as they are.
     Box strip;
-    switch (style)
+    switch (t.style.tabs)
     {
         case TabStyle::Underline: strip.GrowX(); break;
         case TabStyle::Boxed: strip.GrowX().Gap(t.metrics.rowGap); break;
@@ -1513,7 +1510,37 @@ bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, i
             strip.Gap(2.0f).Pad(3.0f).Fill(t.colors.track).Radius(t.WidgetRadius() + 3.0f);
             break;
     }
-    Row(strip,
+    return strip;
+}
+
+Box TabLabel(const Theme& t)
+{
+    return Box().Pad(t.metrics.gap * 1.25f, t.metrics.rowGap).Align(Align::Center, Align::Center);
+}
+}  // namespace
+
+float Layout::TabsWidth(const std::vector<std::string>& labels) const
+{
+    if (labels.empty())
+        return 0;
+    const Theme& t = CurrentTheme();
+    const Box    strip = TabStrip(t), label = TabLabel(t);
+    // Clay rounds the padding on each side of each tab independently at fractional scales.
+    float px = U(strip.padLeft) + U(strip.padRight) + (float)(labels.size() - 1) * U(strip.gap);
+    for (const auto& text : labels)
+        px += U(label.padLeft) + std::ceil(TextWidthPx(TextStyle::Caption(), text)) +
+              U(label.padRight);
+    return px / scale_;
+}
+
+bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, int& selected)
+{
+    const Theme&   t = CurrentTheme();
+    const TabStyle style = t.style.tabs;
+    const bool     underline = style == TabStyle::Underline;
+    const float    mark = std::max(t.metrics.tabMark, 1.0f);
+    bool           changed = false;
+    Row(TabStrip(t),
         [&]
         {
             for (int i = 0; i < (int)labels.size(); i++)
@@ -1555,9 +1582,7 @@ bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, i
                 Column(tab.Fill(fill),
                        [&]
                        {
-                           Row(Box()
-                                   .Pad(t.metrics.gap * 1.25f, t.metrics.rowGap)
-                                   .Align(Align::Center, Align::Center),
+                           Row(TabLabel(t),
                                [&] { Text(labels[i], TextStyle::Caption().Tint(ink)); });
                            // As tall on every tab, so their labels stay in one line.
                            if (underline)

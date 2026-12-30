@@ -632,6 +632,26 @@ TEST_CASE("a layout measures its text again once the fonts have changed")
     CHECK(width() == doctest::Approx(2.0f * before));
 }
 
+TEST_CASE("a sidebar sized to its tabs keeps the last tab inside at fractional scales")
+{
+    Layout l;
+    Monospaced(l);
+    const std::vector<std::string> labels{ "Route", "Favourites", "Legend", "Charts" };
+    int                            selected = 0;
+    for (float scale : { 1.0f, 1.25f, 1.5f, 2.0f })
+    {
+        l.Begin({ 0, 0, 1200, 300 }, scale);
+        const float width = l.TabsWidth(labels);
+        l.Column(Box().Id("panel").Width(Size::Fixed(width)),
+                 [&] { l.Tabs("tabs", labels, selected); });
+        l.End();
+        const Rectangle panel = l.BoxOf("panel"), last = l.BoxOf("tabs", 3);
+        CHECK(last.width > 0);
+        CHECK(last.x + last.width <= panel.x + panel.width);
+        CHECK(panel.x + panel.width - (last.x + last.width) < (float)labels.size() + 1);
+    }
+}
+
 TEST_CASE("a theme's renderer tokens reach the draw commands")
 {
     Ui::Theme&      t = Ui::MutableTheme();
