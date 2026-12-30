@@ -403,6 +403,25 @@ when the pilot starts typing `/r`. Selecting a pilot replaces the address while 
 body. A local validation error leaves the draft in place. The server still decides whether
 a submitted message can be delivered. A scripted `--say` has its own temporary draft.
 
+## Corporation
+
+The Corporation window keeps one place on the desk in space and at a station. Members
+opens first. Treasury holds the balances and ledger. Policy holds the rules, systems,
+licences and offices. Each list has its own scroll position. Before joining, a pilot sees
+invitations and a separate founding form.
+
+A roster row follows the account name. Keep both ends of a long name in a list. Where a
+pilot needs to check the whole name, use `Layout::BreakLongWords` with the actual text
+style and the available width in layout units, less the scroll gutter. This gives Clay
+breaks inside oversized words while leaving ordinary wrapping to the text style.
+
+Membership changes are reviewed inside the same window. The review holds the exact
+command and checks each new corporation view, including views received while hidden.
+Switching tabs or hiding the window cancels the review. A change to the roster, relevant
+roles or invitations can invalidate it. Going offline alone does not. Leave and disband
+share a command, so the review distinguishes them before sending. The host checks every
+request, including typed commands.
+
 ## Where a window belongs
 
 Some windows only mean something in one place: a market is the station's, an overview looks

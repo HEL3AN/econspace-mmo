@@ -25,21 +25,6 @@ std::string Lower(std::string s)
     return s;
 }
 
-// Keep both ends so a list of similar names stays useful.
-std::string PilotLabel(const std::string& name, float room)
-{
-    const auto style = Ui::TextStyle::Small();
-    auto       width = [&](std::string_view text)
-    { return Ui::MeasureString(style.face, Ui::Px(style.size), text).x; };
-    if (name.size() <= 6 || width(name) <= room)
-        return name;
-    size_t cut = name.size() - 5;
-    while (cut < name.size() && ((unsigned char)name[cut] & 0xC0) == 0x80)
-        ++cut;
-    const auto tail = name.substr(cut);
-    return Ui::Ellipsize(std::string_view(name).substr(0, cut), room - width(tail), width) + tail;
-}
-
 // "HH:MM" in the player's own time.
 std::string Clock(long long at)
 {
@@ -54,6 +39,21 @@ std::string Clock(long long at)
     return buf;
 }
 }  // namespace
+
+// Keep both ends so a list of similar names stays useful.
+std::string Game::PilotLabel(const std::string& name, float room)
+{
+    const auto style = Ui::TextStyle::Small();
+    auto       width = [&](std::string_view text)
+    { return Ui::MeasureString(style.face, Ui::Px(style.size), text).x; };
+    if (name.size() <= 6 || width(name) <= room)
+        return name;
+    size_t cut = name.size() - 5;
+    while (cut < name.size() && ((unsigned char)name[cut] & 0xC0) == 0x80)
+        ++cut;
+    const auto tail = name.substr(cut);
+    return Ui::Ellipsize(std::string_view(name).substr(0, cut), room - width(tail), width) + tail;
+}
 
 void Game::AddChatLine(const Proto::ChatLine& line)
 {

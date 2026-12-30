@@ -3,6 +3,7 @@
 #include "goods_named.h"
 #include "core/Archetype.h"
 #include "core/Blueprint.h"
+#include "core/CorpMembership.h"
 #include "core/Faction.h"
 #include "entities/Defence.h"
 #include "entities/NpcShip.h"
@@ -59,7 +60,201 @@ Corps::Registry Founded()
     REQUIRE(r.SetRole("anna", "cara", Corps::Role::Director).Ok());
     return r;
 }
+
+Proto::CorpView Roster()
+{
+    Proto::CorpView view;
+    view.id = "c1";
+    view.name = "Deep Haul";
+    view.ticker = "DH";
+    view.members = { { "anna", "ceo", true },
+                     { "boris", "member", false },
+                     { "cara", "director", true } };
+    return view;
+}
 }  // namespace
+
+TEST_CASE("a corporation review keeps its pilot through reordering and sends once (#711)")
+{
+    auto               view = Roster();
+    CorpUi::Membership ui;
+    ui.Sync(view, "anna");
+    ui.Select("boris");
+    REQUIRE(ui.Begin(view, "anna", { "role", "", "", "boris", "ceo" }));
+    CHECK(ui.Current().detail.find("boris") != std::string::npos);
+    CHECK(ui.Current().detail.find("director") != std::string::npos);
+    view.members[1].online = true;
+    std::swap(view.members[1], view.members[2]);
+    view.treasury += 30.0;
+    ui.Sync(view, "anna");
+    CHECK(ui.IsPending());
+    CHECK(ui.Selected() == "boris");
+    const auto handover = ui.Confirm(view, "anna");
+    REQUIRE(handover.has_value());
+    CHECK(handover->verb == "role");
+    CHECK(handover->pilot == "boris");
+    CHECK(handover->role == "ceo");
+    CHECK_FALSE(ui.Confirm(view, "anna").has_value());
+}
+
+TEST_CASE("a changed roster or authority invalidates a removal even while hidden (#711)")
+{
+    auto               view = Roster();
+    CorpUi::Membership ui;
+    REQUIRE(ui.Begin(view, "anna", { "kick", "", "", "boris", "" }));
+    SUBCASE("cancel")
+    {
+        ui.Cancel();
+    }
+    SUBCASE("chosen pilot changes")
+    {
+        ui.Select("cara");
+        CHECK_FALSE(ui.Begin(view, "anna", { "kick", "", "", "boris", "" }));
+    }
+    SUBCASE("the target becomes a director")
+    {
+        view.members[1].role = "director";
+    }
+    SUBCASE("former CEO still has permission but in a different role")
+    {
+        view.members[0].role = "director";
+        view.members[2].role = "ceo";
+    }
+    SUBCASE("an unrelated member is replaced")
+    {
+        view.members[2].pilot = "dima";
+    }
+    SUBCASE("member leaves and returns before the next draw")
+    {
+        view.members.erase(view.members.begin() + 1);
+        ui.Sync(view, "anna");
+        CHECK(ui.Selected().empty());
+        view = Roster();
+    }
+    SUBCASE("same pilot names in another corporation")
+    {
+        view.id = "c2";
+        ui.Sync(view, "anna");
+        CHECK(ui.Selected().empty());
+    }
+    SUBCASE("switching to another pilot who could also remove Boris")
+    {
+        ui.Sync(view, "cara");
+        CHECK(ui.Selected().empty());
+    }
+    CHECK_FALSE(ui.Confirm(view, "anna").has_value());
+    CHECK_FALSE(ui.IsPending());
+}
+
+TEST_CASE("membership actions distinguish CEO, director, member and self (#711)")
+{
+    const auto           view = Roster();
+    const Proto::CorpAct promote{ "role", "", "", "boris", "director" };
+    const Proto::CorpAct remove{ "kick", "", "", "boris", "" };
+    const Proto::CorpAct director{ "kick", "", "", "cara", "" };
+    CHECK(CorpUi::ReviewAction(view, "anna", promote).refusal.empty());
+    CHECK_FALSE(CorpUi::ReviewAction(view, "cara", promote).refusal.empty());
+    CHECK(CorpUi::ReviewAction(view, "anna", director).refusal.empty());
+    CHECK_FALSE(CorpUi::ReviewAction(view, "boris", director).refusal.empty());
+    CHECK(CorpUi::ReviewAction(view, "cara", remove).refusal.empty());
+    CorpUi::Membership ui;
+    CHECK_FALSE(ui.Begin(view, "anna", { "role", "", "", "anna", "director" }));
+    CHECK_FALSE(ui.Begin(view, "anna", { "kick", "", "", "anna", "" }));
+    CHECK_FALSE(ui.Begin(view, "cara", { "kick", "", "", "anna", "" }));
+    CHECK_FALSE(ui.Begin(view, "anna", { "kick", "", "", "missing", "" }));
+}
+
+TEST_CASE("leave cannot silently become disband or discard office goods (#711)")
+{
+    auto                 view = Roster();
+    CorpUi::Membership   ui;
+    const Proto::CorpAct leave{ "leave", "", "", "", "" };
+    CHECK_FALSE(ui.Begin(view, "anna", leave));
+    REQUIRE(ui.Begin(view, "boris", leave));
+    view.members = { { "boris", "ceo", true } };
+    CHECK_FALSE(ui.Confirm(view, "boris").has_value());
+
+    view.offices.resize(2);
+    auto& office = view.offices.back();
+    office.station = "Sol Depot";
+    office.state = "locked";
+    office.units = 500;
+    REQUIRE(ui.Begin(view, "boris", leave));
+    CHECK(ui.Current().title.find("Disband") != std::string::npos);
+    office.held = 17;
+    CHECK_FALSE(ui.Confirm(view, "boris").has_value());
+    CHECK_FALSE(ui.Begin(view, "boris", leave));
+    const auto refusal = CorpUi::ReviewAction(view, "boris", leave).refusal;
+    CHECK(refusal.find("Sol Depot") != std::string::npos);
+    CHECK(refusal.find("17") != std::string::npos);
+    office.held = 0;
+    REQUIRE(ui.Begin(view, "boris", leave));
+    const auto disband = ui.Confirm(view, "boris");
+    REQUIRE(disband.has_value());
+    CHECK(disband->verb == "leave");
+}
+
+TEST_CASE("a confirmation belongs to the invitation shown, including its renewal (#711)")
+{
+    Proto::CorpView view;
+    view.invites = { { "Deep Haul", "DH", "anna", 15 }, { "Ice Road", "IR", "cara", 18 } };
+    CorpUi::Membership   ui;
+    const Proto::CorpAct decline{ "decline", "", "DH", "", "" };
+    REQUIRE(ui.Begin(view, "boris", decline));
+    SUBCASE("declining is independent of other invitations")
+    {
+        std::swap(view.invites.front(), view.invites.back());
+        view.invites.front().at++;
+        const auto act = ui.Confirm(view, "boris");
+        REQUIRE(act.has_value());
+        CHECK(act->verb == "decline");
+        CHECK(act->ticker == "DH");
+        CHECK_FALSE(ui.Confirm(view, "boris").has_value());
+    }
+    SUBCASE("renewal by the same pilot")
+    {
+        const auto key = CorpUi::InvitationKey(view.invites.front());
+        view.invites.front().at++;
+        CHECK(CorpUi::InvitationKey(view.invites.front()) != key);
+        CHECK_FALSE(ui.Confirm(view, "boris").has_value());
+    }
+    SUBCASE("ticker reused for a different corporation")
+    {
+        view.invites.front().name = "Down Hill";
+        CHECK_FALSE(ui.Confirm(view, "boris").has_value());
+    }
+    SUBCASE("the invitation vanished")
+    {
+        view.invites.clear();
+        CHECK_FALSE(ui.Confirm(view, "boris").has_value());
+        CHECK_FALSE(ui.Begin(view, "boris", decline));
+    }
+}
+
+TEST_CASE("joining and founding both clear all other invitations (#711)")
+{
+    const Proto::CorpAct create{ "create", "Ice Road", "IR", "", "" };
+    const Proto::CorpAct join{ "join", "", "DH", "", "" };
+    for (const auto& request : { create, join })
+    {
+        CAPTURE(request.verb);
+        Proto::CorpView view;
+        view.invites = { { "Deep Haul", "DH", "anna", 15 } };
+        CorpUi::Membership ui;
+        REQUIRE(ui.Begin(view, "boris", request));
+        view.invites.push_back({ "Foundry", "FR", "cara", 18 });
+        CHECK_FALSE(ui.Confirm(view, "boris").has_value());
+        REQUIRE(ui.Begin(view, "boris", request));
+        CHECK(ui.Current().detail.find("invitations") != std::string::npos);
+        std::swap(view.invites.front(), view.invites.back());
+        const auto act = ui.Confirm(view, "boris");
+        REQUIRE(act.has_value());
+        CHECK(act->verb == request.verb);
+        CHECK(act->name == request.name);
+        CHECK(act->ticker == request.ticker);
+        CHECK_FALSE(ui.Begin(Roster(), "boris", request));
+    }
+}
 
 TEST_CASE("founding a corporation: its name, its ticker, and one per pilot (#347)")
 {
