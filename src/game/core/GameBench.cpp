@@ -145,12 +145,14 @@ static void PutStat(nlohmann::json& j, const char* key, Bench::Stat s)
 }
 
 // One frame is over. True when the whole run is.
-bool Game::BenchAfterFrame()
+bool Game::BenchAfterFrame(bool drewScene)
 {
     BenchRun& b = *bench_;
     if (b.failed)
         return true;
-    if (b.state == BenchRun::State::Connecting)
+    // The first snapshot can prepare a scene while the start screen still owns
+    // this frame. Only a drawn scene warms the renderer.
+    if (b.state == BenchRun::State::Connecting || !drewScene)
         return false;
     b.frame++;
     if (b.state == BenchRun::State::Warm && b.frame >= b.warm)

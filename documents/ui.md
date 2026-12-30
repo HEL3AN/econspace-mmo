@@ -386,6 +386,19 @@ Plot route prepares an itinerary. Travel starts it, Stop keeps it, and Resume as
 what remains. Rerouting an active flight sends one replacement order. Reopening the game
 does not resume travel.
 
+## First flight
+
+Until the first snapshot, only the starting screen can take player input. Keep that
+decision for the whole frame. The first snapshot may arrive during the network pump,
+and pressing a row sends a choice while drawing. Neither event gives that same press
+to a window, the ship or a drag target.
+
+The host supplies the starting systems, their trade hubs and the facts about them.
+Each row follows its system ID, with a neutral marker since the new pilot has no
+standing yet. Names, stations and local conditions stack on narrow displays. The list
+scrolls above the random choice. A host that assigns starts and pilots who already
+have a place in the galaxy keep their existing paths.
+
 ## Chat and keyboard ownership
 
 The flight and station chat windows keep their saved positions and share a log and a

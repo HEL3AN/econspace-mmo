@@ -3,6 +3,7 @@
 #include "core/Archetype.h"
 #include "core/Blueprint.h"
 #include "core/Faction.h"
+#include "core/FirstFlight.h"
 #include "entities/Ship.h"
 #include "entities/ShipType.h"
 #include "gen/Galaxy.h"
@@ -10,6 +11,8 @@
 #include "sim/HostRules.h"
 #include "sim/Protocol.h"
 #include "sim/Simulation.h"
+#include "ui/Layout.h"
+#include "ui/Theme.h"
 
 #include "temp_dir.h"
 
@@ -23,6 +26,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Civilisation centres and where a pilot begins (#342 S2): a world that needs nothing
@@ -542,5 +546,106 @@ TEST_CASE("a civilisation arises where its basics are: a capital has Iron, Ice a
             }
             CHECK(found);
         }
+    }
+}
+
+TEST_CASE("first flight keeps the server's pick in reach and selects by system (#712)")
+{
+    const std::string data = TEST_DATA_DIR;
+    REQUIRE(Factions::Load(data + "factions.json"));
+    struct RestoreTheme
+    {
+        Ui::Theme saved = Ui::CurrentTheme();
+        ~RestoreTheme() { Ui::MutableTheme() = saved; }
+    } restore;
+    struct View
+    {
+        Rectangle   area;
+        float       scale;
+        std::string theme;
+        bool        randomOnly;
+    };
+    for (const View& v : { View{ { 0, 0, 1280, 720 }, 1.5f, "fleet", false },
+                           View{ { 0, 0, 900, 550 }, 2.5f, "shipyard", false },
+                           View{ { 0, 0, 900, 550 }, 2.5f, "shipyard", true } })
+    {
+        CAPTURE(v.scale);
+        CAPTURE(v.randomOnly);
+        std::string error;
+        REQUIRE_MESSAGE(
+            Ui::LoadTheme(data + "ui_themes/" + v.theme + ".json", Ui::MutableTheme(), error),
+            error);
+        Proto::Starts starts;
+        starts.randomOnly = v.randomOnly;
+        for (size_t i = 0; i < 8; ++i)
+            starts.options.push_back({ "r" + std::to_string(i) + "-1-1", std::string(48, 'A'),
+                                       "The Long Reach Trading Station and Exchange", OWNERS[i % 2],
+                                       "Safe routes to several shipyards and mining outposts.\n"
+                                       "Iron, ice and crystal belts nearby." });
+        Ui::Layout L;
+        L.SetMeasure([](Ui::Face, float px, std::string_view text)
+                     { return Vector2{ 0.5f * px * (float)text.size(), px }; });
+        auto frame = [&](Ui::Layout::Pointer pointer = {})
+        {
+            L.Begin(v.area, v.scale, pointer);
+            auto choice = FirstFlight::Choices(L, starts);
+            L.End();
+            CHECK_MESSAGE(L.LastError().empty(), L.LastError());
+            return choice;
+        };
+        auto press = [](Rectangle r)
+        {
+            return Ui::Layout::Pointer{
+                true, { r.x + r.width / 2, r.y + r.height / 2 }, true, true
+            };
+        };
+        for (int i = 0; i < 3; ++i)
+            CHECK_FALSE(frame().has_value());
+        const Rectangle random = L.BoxOf("randomStart");
+        REQUIRE(random.width > 0);
+        REQUIRE(random.height > 0);
+        CHECK(random.x >= 0);
+        CHECK(random.y >= 0);
+        CHECK(random.x + random.width <= v.area.width + 0.1f);
+        CHECK(random.y + random.height <= v.area.height + 0.1f);
+        auto pointer = press(random);
+        auto answer = frame(pointer);
+        REQUIRE(answer.has_value());
+        CHECK(answer->system.empty());
+        pointer.pressed = false;
+        CHECK_FALSE(frame(pointer).has_value());
+        frame();
+        Rectangle row = L.BoxOf("start/r0-1-1");
+        if (v.randomOnly)
+        {
+            for (const auto& option : starts.options)
+                CHECK(L.BoxOf("start/" + option.system).width == 0);
+            continue;
+        }
+        const Rectangle list = L.BoxOf("capitals");
+        REQUIRE(list.height > 0);
+        CHECK(list.y + list.height <= random.y);
+        const Rectangle last = L.BoxOf("start/r7-1-1");
+        REQUIRE(last.y >= list.y + list.height);
+        CHECK_FALSE(frame(press(last)).has_value());
+        // Even the first row can be taller than the viewport.
+        REQUIRE(row.width > 0);
+        row.height = std::min(row.height, list.y + list.height - row.y);
+        REQUIRE(row.height > 0);
+        pointer = press(row);
+        pointer.owned = false;
+        CHECK_FALSE(frame(pointer).has_value());
+        pointer.owned = true;
+        answer = frame(pointer);
+        REQUIRE(answer.has_value());
+        CHECK(answer->system == "r0-1-1");
+        pointer.pressed = false;
+        CHECK_FALSE(frame(pointer).has_value());
+        frame();
+        // The press belongs to the row the pilot saw, never its replacement.
+        std::swap(starts.options[0], starts.options[1]);
+        answer = frame(press(row));
+        if (answer)
+            CHECK(answer->system == "r0-1-1");
     }
 }

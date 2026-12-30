@@ -406,6 +406,7 @@ add_executable(econspace
     src/game/core/Navigation.cpp   # the map's itinerary, planned as the server plans it (#432)
     src/game/core/ChatDraft.cpp    # chat commands and the recipient of an unfinished reply (#710)
     src/game/core/CorpMembership.cpp  # corporation membership and invitations (#711)
+    src/game/core/FirstFlight.cpp   # the host's starting systems (#712)
     src/game/core/GameWindows.cpp  # missions, radar and settings, on Ui::Layout (#297)
     src/game/core/GameStation.cpp  # docked: the station, market and hangar windows (#297)
     src/game/core/GameChat.cpp     # the chat window: local, private, the operator (#347)
@@ -589,6 +590,7 @@ add_executable(tests
     src/game/core/Navigation.cpp  # the map's itinerary, tested without a window (#432)
     src/game/core/ChatDraft.cpp   # the chat editor's recipient and command handling (#710)
     src/game/core/CorpMembership.cpp  # membership confirmations against a changing roster (#711)
+    src/game/core/FirstFlight.cpp  # choices and clipping on first entry (#712)
     tests/sensor_tests.cpp
     tests/gen_tests.cpp
     tests/centre_tests.cpp

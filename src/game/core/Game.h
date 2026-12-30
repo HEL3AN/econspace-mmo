@@ -259,6 +259,7 @@ public:
     bool EndedOnError() const { return !endReason_.empty(); }
 
 private:
+    void      HandlePlayInput(float dt);
     void      HandleInput(float dt);  // client: input → player command (cmd_)
     void      HandleDockedInput();    // docked: the menu bar and the keys that open windows
     void      DrawWorld();
@@ -587,7 +588,7 @@ private:
     double                    BenchTime() const;  // the frozen world clock
     void                      BenchWorld();       // the scene, in place of the world
     void                      BenchView();        // the camera, the ship and the selection
-    bool                      BenchAfterFrame();  // true when the run is over
+    bool                      BenchAfterFrame(bool drewScene);  // true when the run is over
     // Frame-time telemetry (#363): every few minutes a window of frames is timed and reported to
     // the server, if the player has not turned it off. Perf is on only while a window runs.
     int    telemetryState_ = 0;  // 0 waiting, 1 timing a window, 2 letting the GPU's figures arrive
@@ -681,7 +682,8 @@ private:
     Proto::Starts starts_;
     std::string   autoStart_;
     void          ChooseStart(const std::string& system);  // empty: any
-    void          DrawStartChoice();
+    Ui::Layout    startLayout_;
+    void          DrawStartChoice(bool choosing);
     ITransport*   clientLink_ = nullptr;
     // Client prediction/reconciliation of the own ship (M4e, per Gambetta):
     // inputs are numbered and kept until the server acks them, so unacked ones can be
