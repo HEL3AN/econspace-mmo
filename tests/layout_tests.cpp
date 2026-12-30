@@ -166,6 +166,37 @@ TEST_CASE("a primary action, a selection and a disabled command have distinct su
     {
         if (c.kind == DrawCommand::Kind::Rect)
         {
+            if (same(c.color, Ui::CommandFill(t, false, true)))
+            {
+                if (c.paint & Ui::PAINT_MARK)
+                    actions++;
+                else
+                    selections++;
+            }
+        }
+        if (c.kind == DrawCommand::Kind::Text && c.text == "Apply")
+        {
+            CHECK(same(c.color, t.colors.titleText));
+            labels++;
+        }
+    }
+    CHECK(actions == 1);
+    CHECK(selections == 1);
+    CHECK(labels == 1);
+    const Rectangle b = l.BoxOf("buy");
+    frame({ true, { b.x + b.width * 0.5f, b.y + b.height * 0.5f }, true, true });
+
+    // Switching the theme keeps a conventional primary button's contrast pair.
+    const auto saved = t.style.panel;
+    Ui::MutableTheme().style.panel = Ui::PanelStyle::Flat;
+    const auto solid = frame({});
+    Ui::MutableTheme().style.panel = saved;
+    actions = selections = labels = 0;
+    for (const DrawCommand& c : solid)
+    {
+        if (c.kind == DrawCommand::Kind::Rect)
+        {
+            CHECK((c.paint & Ui::PAINT_MARK) == 0);
             actions += same(c.color, t.colors.accent);
             selections += same(c.color, t.colors.selected);
         }
@@ -178,8 +209,6 @@ TEST_CASE("a primary action, a selection and a disabled command have distinct su
     CHECK(actions == 1);
     CHECK(selections == 1);
     CHECK(labels == 1);
-    const Rectangle b = l.BoxOf("buy");
-    frame({ true, { b.x + b.width * 0.5f, b.y + b.height * 0.5f }, true, true });
 }
 
 TEST_CASE("a command icon follows the label's state and the click belongs to its target")
@@ -221,7 +250,7 @@ TEST_CASE("a command icon follows the label's state and the click belongs to its
     CHECK(ColorIsEqual(ink, colors.accent));
     p.pressed = p.down = true;
     CHECK(frame("lock-1", ButtonRole::Primary, true, p));
-    CHECK(ColorIsEqual(ink, colors.onAccent));
+    CHECK(ColorIsEqual(ink, colors.titleText));
     CHECK_FALSE(frame("lock-2", ButtonRole::Primary, true, p));  // same slot, new ship
     CHECK(frame("lock-2", ButtonRole::Primary, true, p));
     CHECK_FALSE(frame("lock-2", ButtonRole::Primary, false, p));

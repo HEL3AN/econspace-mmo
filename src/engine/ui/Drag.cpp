@@ -1,6 +1,7 @@
 #include "ui/Drag.h"
 
 #include "ui/Fonts.h"
+#include "ui/Paint.h"
 #include "ui/Theme.h"
 
 #include "raymath.h"
@@ -110,8 +111,7 @@ void Draw()
     // Below and right of the cursor, as a tooltip sits, so the target under it stays visible.
     const Rectangle box{ mouseAt.x + Px(14.0f), mouseAt.y + Px(10.0f), size.x + 2.0f * pad,
                          size.y + pad };
-    DrawRectangleRec(box, Fade(t.colors.panel, 0.92f));
-    DrawRectangleLinesEx(box, 1.0f, t.colors.accent);
+    DrawPopup(box, Fade(t.colors.panel, 0.92f), t.colors.accent);
     DrawString(Face::Regular, payload.label, { box.x + pad, box.y + pad * 0.5f }, px,
                t.colors.text);
 }

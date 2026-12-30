@@ -644,9 +644,7 @@ void Game::DrawGalaxyMap()
                                    .Height(Size::Grow())
                                    .Pad(t.metrics.padding)
                                    .Gap(t.metrics.gap)
-                                   .Fill(t.colors.panel)
-                                   .Border(t.colors.border, t.metrics.border)
-                                   .ThemeCorners(),
+                                   .Panel(t.colors.border),
                                [&] { DrawMapSidebar(L); });
                   });
         });
@@ -1170,8 +1168,7 @@ void Game::DrawGalaxyMap()
             y = m.y - u(14.0f) - h;
         x = fmaxf(area.x, fminf(x, area.x + area.width - w));
         y = fmaxf(area.y, fminf(y, area.y + area.height - h));
-        DrawRectangleRec({ x, y, w, h }, Fade(Ui::PANEL_BG, 0.96f));
-        DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Fade(Ui::ACCENT, 0.5f));
+        Ui::DrawPopup({ x, y, w, h }, Fade(Ui::PANEL_BG, 0.96f), Fade(Ui::ACCENT, 0.5f));
         for (size_t i = 0; i < tip.size(); ++i)
             Ui::Text(tip[i].text.c_str(), (int)(x + pad), (int)(y + pad + (float)i * line), notePx,
                      tip[i].colour);

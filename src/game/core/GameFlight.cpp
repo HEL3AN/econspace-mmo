@@ -189,24 +189,45 @@ void Slot(Rectangle r, const Proto::ModuleView* module, int key, bool hot, bool 
     const bool        wide = r.width >= Px(t.metrics.tabWidth) && r.width >= r.height * 1.6f;
     const bool        label = !wide && r.height >= line * 3 && r.width >= line * 3;
     const bool        badge = r.width >= line * 2;
-    DrawRectangleGradientEx(r, c.title, c.panel, c.panel, c.title);
-    if (hot)
-        DrawRectangleRec(r, c.hover);
-    DrawRectangleRec({ r.x, r.y, r.width, rule }, on || hot ? ink : Ui::Faded(c.dim, 0.65f));
+    const bool        overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    if (overlay)
+    {
+        if (hot || on)
+            DrawRectangleRec(r, Ui::CommandFill(t, hot, on));
+    }
+    else
+    {
+        DrawRectangleGradientEx(r, c.title, c.panel, c.panel, c.title);
+        if (hot)
+            DrawRectangleRec(r, c.hover);
+        DrawRectangleRec({ r.x, r.y, r.width, rule }, on || hot ? ink : Ui::Faded(c.dim, 0.65f));
+    }
     if (module && module->left > 0 && module->cycle > 0)
     {
         const float done = std::clamp(1.0f - module->left / module->cycle, 0.0f, 1.0f);
         DrawRectangleRec({ r.x, r.y + r.height - rule, r.width, rule }, c.track);
         DrawRectangleRec({ r.x, r.y + r.height - rule, r.width * done, rule }, c.instrument);
     }
+    // Keep the key and caption clear of the icon as the rack shrinks to two rows.
+    const float inset =
+        overlay && label ? std::min(Px(t.metrics.gap), (r.height - 3 * line) * 0.5f) : 0;
     const float left = badge && (!label || wide) ? line : 0;
-    const float top = badge && label ? line : rule;
-    const float bottom = label ? line + pad : rule;
-    const float side = std::min({ Px(t.metrics.buttonHeight * 1.8f), r.height - top - bottom - pad,
-                                  r.width - left - 2 * pad });
+    const float top = badge && label ? line + inset : rule;
+    const float bottom = label ? line + std::max(pad, inset) : rule;
+    const float iconSize =
+        overlay ? Px(t.metrics.rowHeight + t.metrics.gap) : Px(t.metrics.buttonHeight * 1.8f);
+    const float side =
+        std::min({ iconSize, r.height - top - bottom - pad, r.width - left - 2 * pad });
     if (badge)
-        Caption({ r.x + pad, r.y + rule, line, line }, module ? std::to_string(key) : "P",
-                on ? ink : c.dim, Face::Numbers, t.fontSize.small);
+    {
+        const float margin = std::max(pad, inset);
+        const float y = r.y + std::max(rule, inset);
+        Caption({ r.x + margin, y, line, line }, module ? std::to_string(key) : "P",
+                on ? ink : c.dim, Face::Numbers, overlay ? t.fontSize.label : t.fontSize.small);
+        if (overlay && label && on && !waiting && r.width >= line * 3 + 2 * margin)
+            Caption({ r.x + r.width - margin - 2 * line, y, 2 * line, line }, "On", ink,
+                    Face::Regular, t.fontSize.label);
+    }
     if (side > 0)
     {
         const float x = r.x + left + (wide ? pad : (r.width - left - side) * 0.5f);
@@ -555,9 +576,9 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     const float spacing = tall || small ? gap
                                         : std::clamp((width - speedWidth - 538.0f) * 0.5f, gap * 2,
                                                      t.metrics.gap * 5);
+    const int   columns = !tall || slots > 4 ? 4 : slots > 2 ? 2 : 1;
     auto        rack = [&]
     {
-        const int columns = !tall || slots > 4 ? 4 : slots > 2 ? 2 : 1;
         L.Column(Box().Id("rack").Grow().Gap(gap * 2),
                  [&]
                  {
@@ -629,6 +650,13 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     L.Draw();
 
     Rectangle layers = L.BoxOf("layers");
+    if (!small && t.style.panel == Ui::PanelStyle::Overlay)
+    {
+        // Keep the first instrument clear of the surface fade without moving its hit area.
+        const float inset = Px(t.metrics.padding);
+        layers.x += inset;
+        layers.width -= inset;
+    }
     const int rows = 1 + (int)(playerShip_->GetMaxShields() > 0) +
                      (int)(playerShip_->GetMaxArmour() > 0) + (int)(pv.maxEnergy > 0);
     layers.y += Px(gap);
@@ -660,6 +688,23 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     }
     if (!slots)
         Caption(L.BoxOf("empty"), "No modules", c.dim, Face::Regular, t.fontSize.small);
+    if (t.style.panel == Ui::PanelStyle::Overlay)
+    {
+        // Separate adjacent slots without extending their hit areas into the gaps.
+        auto        cell = [&](int i) { return L.BoxOf(i == count ? "scanner-key" : "slot", i); };
+        const float hairline = std::max(1.0f, std::round(Px(t.metrics.border)));
+        for (int first = 0; first < slots; first += columns)
+        {
+            const int       end = std::min(first + columns, slots);
+            const Rectangle a = cell(first);
+            const float     inset = std::min(Px(t.metrics.padding), a.height * 0.2f);
+            for (int i = first + 1; i < end; ++i)
+            {
+                const float x = std::round(cell(i).x - Px(gap));
+                DrawRectangleRec({ x, a.y + inset, hairline, a.height - 2 * inset }, c.border);
+            }
+        }
+    }
     for (int i = 0; i < count; ++i)
     {
         Slot(L.BoxOf("slot", i), &pv.modules[i], i + 1, L.Hovered("slot", i), false);

@@ -855,17 +855,28 @@ TEST_CASE("Desk: an instrument keeps its drag strip and uses normal chrome in a 
               flight);
 
     Window::Chrome chrome;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK_FALSE(chrome.ShowControls(true));
+    chrome.pinned = true;
+    CHECK(chrome.ShowControls(true));
+    chrome.pinned = false;
+    chrome.collapsed = true;
+    CHECK(chrome.ShowControls(true));
+    chrome.collapsed = false;
     chrome.instrument = true;
-    CHECK_FALSE(chrome.ShowControls());
+    CHECK_FALSE(chrome.ShowControls(false));
+    CHECK_FALSE(chrome.ShowControls(true));
     chrome.owner = true;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK(chrome.ShowControls(true));
     chrome.owner = false;
     chrome.dragging = true;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK(chrome.ShowControls(true));
     chrome.dragging = false;
     chrome.dropTarget = true;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK(chrome.ShowControls(true));
 
     d.SetCollapsed(flight, true);
     CHECK_FALSE(d.Instrument(flight));

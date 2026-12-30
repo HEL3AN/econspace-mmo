@@ -14,7 +14,7 @@
         "bad": "#FF8269",
         "money": "#F4C35B",
         "track": "#454849",
-        "hover": "#FFFFFF26",
+        "hover": "#FFFFFF18",
         "selected": "#292C2D",
         "onAccent": "#141719",
         "backdrop": "#08090A",
@@ -69,12 +69,12 @@
     },
     "style": {
         "corner": "square",
-        "titleBar": "solid",
+        "titleBar": "clear",
         "tabStyle": "underline",
         "divider": "solid",
         "barStyle": "segmented",
         "shadow": "none",
-        "panel": "flat",
+        "panel": "overlay",
         "glow": 0,
         "blurPanel": null
     }

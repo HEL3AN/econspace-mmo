@@ -588,8 +588,7 @@ void Game::DrawRadarContent(const Ui::Frame& f)
                 const float y =
                     std::clamp(p.y - ext.y * 0.5f - pad, r.y, r.y + r.height - ext.y - 2.0f * pad);
                 const Rectangle plate{ x, y, ext.x + 2.0f * pad, ext.y + 2.0f * pad };
-                DrawRectangleRec(plate, Ui::Faded(t.colors.panel, 0.92f));
-                DrawRectangleLinesEx(plate, 1.0f, t.colors.border);
+                Ui::DrawPopup(plate, Ui::Faded(t.colors.panel, 0.92f), t.colors.border);
                 Ui::DrawString(Ui::Face::Regular, label, { x + pad, y + pad }, px, t.colors.text);
                 break;
             }

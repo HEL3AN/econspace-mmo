@@ -147,6 +147,15 @@ struct Box
         borderColor = c, border = w;
         return *this;
     }
+    // Side panels and dock readouts use the same material as a window.
+    Box& Panel(Color edge, bool visible = true)
+    {
+        const auto& t = CurrentTheme();
+        return Fill(visible ? SurfaceColor(t) : Color{})
+            .Border(visible && t.style.panel != PanelStyle::Overlay ? edge : Color{},
+                    t.metrics.border)
+            .ThemeCorners();
+    }
     Box& Radius(float r)
     {
         radius = r;

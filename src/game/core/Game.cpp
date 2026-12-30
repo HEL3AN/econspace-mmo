@@ -35,6 +35,7 @@
 #include "ui/Button.h"
 #include "ui/Controls.h"
 #include "ui/Input.h"
+#include "ui/Paint.h"
 #include "ui/UiTheme.h"
 #include "render/Textures.h"
 #include "raymath.h"
@@ -541,8 +542,15 @@ void Game::DrawStartChoice()
     const float h = 90.0f + (rowH + 8.0f) * (float)(rows - 1) + 40.0f + 24.0f;
     const float x = ((float)screenWidth_ - w) / 2.0f,
                 y = fmaxf(16.0f, ((float)screenHeight_ - h) / 2.0f);
-    DrawRectangleRec({ x, y, w, h }, Ui::PANEL_BG);
-    DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Ui::PANEL_BORDER);
+    const auto& t = Ui::CurrentTheme();
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    if (overlay)
+        Ui::DrawSurface({ x, y, w, h });
+    else
+    {
+        DrawRectangleRec({ x, y, w, h }, Ui::PANEL_BG);
+        DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Ui::PANEL_BORDER);
+    }
     Ui::Text("Where do you begin?", (int)x + 24, (int)y + 22, 26, Ui::TEXT);
     Ui::Text(starts_.randomOnly ? "This server deals every new pilot a start."
                                 : "The capital of each civilisation, and what each is like. "
@@ -554,8 +562,13 @@ void Game::DrawStartChoice()
         {
             const Rectangle r = { x + 24.0f, row, w - 48.0f, rowH };
             const bool      over = Ui::MouseOver(r);
-            DrawRectangleRec(r, Fade(over ? Ui::ACCENT : Ui::TITLE_BG, over ? 0.35f : 0.6f));
-            DrawRectangleLinesEx(r, 1.0f, Ui::PANEL_BORDER);
+            if (overlay)
+                DrawRectangleRec(r, Ui::CommandFill(t, over, false));
+            else
+            {
+                DrawRectangleRec(r, Fade(over ? Ui::ACCENT : Ui::TITLE_BG, over ? 0.35f : 0.6f));
+                DrawRectangleLinesEx(r, 1.0f, Ui::PANEL_BORDER);
+            }
             FactionId f = Factions::Unaffiliated();
             Factions::Find(o.owner, f);
             // No colour stripe: a faction's colour is how the instruments say who is friend or

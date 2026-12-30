@@ -586,7 +586,7 @@ bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open
             .Width(Size::Fixed(size.x))
             .Height(Size::Fixed(size.y))
             .Pad(0, mark, 0, 0)
-            .Fill(shown ? t.colors.selected : Color{}),
+            .Fill(shown ? CommandFill(t, hover, true) : Color{}),
         [&]
         {
             Open(Box()
@@ -622,12 +622,14 @@ bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role
     const bool   hover = enabled && Hovered(id);
     const bool   primary = enabled && role == ButtonRole::Primary;
     const bool   selected = enabled && role == ButtonRole::Selected;
-    const Color  face = primary ? t.colors.accent : selected ? t.colors.selected : t.colors.title;
-    const Color  ink = !enabled            ? Fade(t.colors.dim, 0.6f)
-                       : primary           ? t.colors.onAccent
-                       : hover || selected ? t.colors.accent
-                                           : t.colors.text;
-    const float  pad = icon ? t.metrics.rowGap : t.metrics.padding;
+    const bool   overlay = t.style.panel == PanelStyle::Overlay;
+    const Color  face =
+        primary && !overlay ? t.colors.accent : CommandFill(t, hover, primary || selected, enabled);
+    const Color ink = !enabled            ? Faded(t.colors.dim, 0.6f)
+                      : primary           ? (overlay ? t.colors.titleText : t.colors.onAccent)
+                      : hover || selected ? t.colors.accent
+                                          : t.colors.text;
+    const float pad = icon ? t.metrics.rowGap : t.metrics.padding;
     // A label too long for the room wraps and the button grows taller, rather than holding
     // the row wider than its window and being cut off at the edge.
     Row(Box()
@@ -639,16 +641,16 @@ bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role
             .Align(Align::Center, Align::Center)
             // A button that cannot be pressed is dimmed through: fill, edge and text, so it
             // never reads as an ordinary one that merely does nothing (#648).
-            .Fill(!enabled            ? Fade(t.colors.title, 0.45f)
-                  : hover && !primary ? t.colors.hover
-                                      : face)
-            .Border(!enabled                       ? Fade(t.colors.border, 0.45f)
+            .Fill(face)
+            .Border(overlay                        ? Color{}
+                    : !enabled                     ? Faded(t.colors.border, 0.45f)
                     : primary && hover             ? t.colors.text
                     : primary || selected || hover ? t.colors.accent
                     : icon                         ? Color{}
                                                    : t.colors.border,
                     t.metrics.border)
             .ThemeCorners()
+            .Paint(primary && overlay ? PAINT_MARK : 0)
             // The lit one glows in a glowing theme: what is on stands out of the row.
             .Paint((primary || selected) && t.style.glow > 0.0f ? PAINT_GLOW : 0)
             .Glow(t.colors.accent),
@@ -659,7 +661,8 @@ bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role
                 const Size side = Size::Fixed(t.fontSize.title * 1.18f);
                 Row(Box().Width(side).Height(side).Icon(*icon).Fill(ink), [] {});
             }
-            Text(label, (icon ? TextStyle::Strong() : TextStyle::Caption()).Tint(ink).Wrap());
+            Text(label,
+                 (icon || overlay ? TextStyle::Strong() : TextStyle::Caption()).Tint(ink).Wrap());
         });
     return hover && pointer_.pressed;
 }
@@ -916,6 +919,11 @@ void Layout::Draw() const
                     FillFadeUp(r, c.color);
                 else
                     FillShape(r, corner, c.radius, c.color);
+                if (c.paint & PAINT_MARK)
+                {
+                    const auto& t = CurrentTheme();
+                    DrawRectangleRec({ r.x, r.y, U(t.metrics.rowMark), r.height }, t.colors.accent);
+                }
                 break;
             }
             case DrawCommand::Kind::Border:
@@ -1019,8 +1027,7 @@ void DrawTooltip()
     if (box.y + box.height > (float)GetScreenHeight())
         box.y = std::max(0.0f, g_tipAt.y - box.height - Px(4.0f));
     box.x = std::round(box.x), box.y = std::round(box.y);
-    DrawRectangleRec(box, t.colors.title);
-    DrawRectangleLinesEx(box, std::max(1.0f, Px(t.metrics.border)), t.colors.border);
+    DrawPopup(box, t.colors.title, t.colors.border, std::max(1.0f, Px(t.metrics.border)));
     DrawString(Face::Regular, g_tip,
                { box.x + pad, CentredTop(Face::Regular, px, box.y, box.height) }, px,
                t.colors.text);
@@ -1524,6 +1531,8 @@ bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, i
                 switch (style)
                 {
                     case TabStyle::Underline:
+                        if (t.style.panel == PanelStyle::Overlay)
+                            fill = hover ? t.colors.hover : CLEAR;
                         // Glass lights the chosen tab from its rule up, rather than all over.
                         if (on && t.style.panel == PanelStyle::Glass)
                             tab.Paint(PAINT_FADE_UP);
@@ -1626,10 +1635,12 @@ void Layout::FieldBox(std::string_view id, std::string_view shown, bool dim, boo
             .Height(Size::Fixed(t.metrics.buttonHeight))
             .Pad(pad, 0.0f)
             .Align(Align::Start, Align::Center)
-            .Fill(t.colors.title)
-            .Border(focused ? t.colors.accent
-                    : hover ? t.colors.dim
-                            : t.colors.border,
+            .Fill(t.style.panel == PanelStyle::Overlay ? CommandFill(t, hover, focused)
+                                                       : t.colors.title)
+            .Border(focused                                ? t.colors.accent
+                    : hover                                ? t.colors.dim
+                    : t.style.panel == PanelStyle::Overlay ? Faded(t.colors.border, 0.6f)
+                                                           : t.colors.border,
                     t.metrics.border)
             .ThemeCorners(),
         [&] { Text(text, style); });

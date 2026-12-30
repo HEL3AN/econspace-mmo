@@ -33,8 +33,8 @@ should leave the controls for acting on it in reach.
 | Read a fraction | `Gauge(label, fraction, color, note)` pairs tabular digits with a bar, with an optional short note | The same shield reading on Status and Target |
 | Switch windows | `WindowSwitch` marks open windows with a leading stripe and tint | The menu uses the desk's slots and fits them to the screen |
 | Choose one view | `Tabs` inside a window, or a stack on the desk | Active missions and offers, or the windows at a station |
-| Reflect a continuing state | `ButtonRole::Selected` lights the outline and caption. The boolean button overload selects this role when true | The manoeuvre the ship is flying |
-| Commit a choice | `ButtonRole::Primary` uses `accent` with `onAccent` text | Dock, accept a mission, buy the specified quantity, apply a fit |
+| Reflect a continuing state | `ButtonRole::Selected` highlights the command and its label. The boolean button overload selects this role when true | The manoeuvre the ship is flying |
+| Commit a choice | `ButtonRole::Primary` adds a leading rule in EconSpace. Solid buttons use `accent` with `onAccent` text | Dock, accept a mission, buy the specified quantity, apply a fit |
 | Offer another action | `ButtonRole::Normal`, the default | Undock or buy the maximum instead of the chosen amount |
 
 Use one primary action per decision. Keep bulk operations, destructive alternatives
@@ -502,7 +502,7 @@ Fleet console, takes precedence over the new default.
 
 | Id | Name | Faces | What it looks like |
 |---|---|---|---|
-| `shipyard` | EconSpace (**the default**) | IBM Plex Sans, IBM Plex Mono | square graphite panels, warm white labels, cool highlights, amber flight readings and segmented gauges |
+| `shipyard` | EconSpace (**the default**) | IBM Plex Sans, IBM Plex Mono | square translucent surfaces, warm white labels, cool highlights, amber flight readings and segmented gauges |
 | `fleet` | Fleet console | Barlow Condensed, Barlow Semi Condensed | dense, steel blue, square, 1 px frames, an accent stripe on each title |
 | `glass` | Glass HUD | Oxanium, Exo 2 | cyan on dark glass, chamfered corners, a soft glow on titles and the selection; blur behind windows as a setting |
 | `industrial` | Industrial | Chakra Petch, IBM Plex Mono for figures | amber, 2 px frames, solid chosen tabs, dashed dividers, striped bars, a hard shadow |
@@ -529,9 +529,8 @@ The theme loader rejects unknown fields and missing required fields. An optional
 It defaults to `colors.accent` for older themes. A failed load preserves the active
 theme. At startup the fallback is the default theme, then the built-in values in
 `Theme.h` matching `shipyard.json`. Colours are `"#RRGGBB"` or
-`"#RRGGBBAA"`, and a window's `panel` is opaque in every shipped theme but glass, whose
-panel lets a few percent through -- translucent, the text of the window behind ran into the
-one in front. The `standing` colours are allegiance
+`"#RRGGBBAA"`. Keep `colors.panel` opaque for popups and menus in EconSpace.
+The `standing` colours are allegiance
 as the *instruments* say it -- radar, overview (a chip before each name), sensor screen,
 target panel, and the brackets laid over the world view on your own ship and the ships
 around it (#361, "Brackets in space" in Settings) -- and never an object's colour in the
@@ -554,9 +553,29 @@ words that are.
 | `divider` | `solid`, `dashed` | `Layout::Divider` and a table's rule |
 | `barStyle` | `solid`, `striped`, `segmented` | `Layout::Bar` draws a solid strip, framed stripes or ten fixed cells with a fractional fill |
 | `shadow` | `none`, `soft`, `offset` | under each window: nothing; one blurred square stretched round it (a nine-patch, so it costs one fill); a hard copy down and to the right |
-| `panel` | `flat`, `glass` | glass adds a sheen down from the top, a lit row and a chosen tab that fade, and the cut corners drawn in the accent |
+| `panel` | `flat`, `glass`, `overlay` | Glass adds sheen, fading selections and accented corners. Overlay shares a translucent surface with the flight instruments. |
 | `glow` | 0 to 1 | a halo on titles, the chosen tab's underline, a lit button and bars; 0 draws none and costs nothing |
 | `blurPanel` | a colour, or `null` | the panel over the blurred world; `null` is a theme that never blurs |
+
+### EconSpace surfaces
+
+Use compact Overview as the reference. `DrawSurface` draws a single layer for the
+title and content of a window or the full row of flight instruments. `SurfaceColor`
+uses the theme backdrop at 88% opacity. The fade ends inside the leading padding
+so text keeps its contrast even over a bright station. The desk masks intersections
+between ordinary windows to keep text from showing through. Window controls appear
+on hover and stay visible while pinned or collapsed.
+
+Use the title face and a rule below it. Use mixed-case labels for commands and
+`CommandFill` for their idle, hover, selected and disabled states. Flight modules
+share the hover and selected states with buttons. Fine dividers separate their
+idle hit areas. Keep the key, active state and cycle progress independent.
+Use `Box::Panel` for a sidebar and `DrawPopup` for menus, tooltips, notifications
+and drag labels. Popups use a dense backing and a leading rule because they can
+cover other text.
+
+Check the whole group with Target, Cargo and Overview open together on bright
+and dark backgrounds. Include an overlap and a stack when reviewing the frame.
 
 A widget asks for its corners with `Box::ThemeCorners()` rather than `Radius(metrics.radius)`,
 and a box can ask the painter for more with `Box::Paint(Ui::PAINT_...)` -- the flags travel

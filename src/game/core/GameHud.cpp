@@ -724,87 +724,84 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
     table.tooltip = [&](int r)
     { return std::string(TextFormat("%s  -  %.0f", rows[r].name.c_str(), rows[r].distance)); };
 
-    if (compact)
-    {
-        // The list fades into space at its inner edge. The grip above it stays clear.
-        const Rectangle area = f.Area();
-        const Color     shade = Ui::Faded(t.colors.backdrop, 0.88f);
-        const int       x = (int)std::round(area.x), y = (int)std::round(area.y);
-        const int       w = (int)std::round(area.width), h = (int)std::round(area.height);
-        DrawRectangleGradientH(x, y, w / 5, h, Ui::Faded(shade, 0.0f), shade);
-        DrawRectangle(x + w / 5, y, w - w / 5, h, shade);
-    }
+    const bool overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    if (compact && !overlay)
+        Ui::DrawSurface(f.Area());
 
     L.Begin(f);
-    L.Column(Box().Grow().Gap(compact ? t.metrics.rowGap : t.metrics.gap),
-             [&]
-             {
-                 if (compact)
-                 {
-                     const auto& m = t.metrics;
-                     L.Row(Box()
-                               .GrowX()
-                               .Height(Size::Fixed(m.titleHeight + 2 * m.gap))
-                               .Gap(m.padding)
-                               .Align(Ui::Align::Start, Ui::Align::Center),
-                           [&]
-                           {
-                               const auto side = Size::Fixed(m.rowHeight);
-                               L.Open(Box()
-                                          .Width(side)
-                                          .Height(side)
-                                          .Fill(t.colors.titleText)
-                                          .Icon(Icon::Radar));
-                               L.Close();
-                               L.Text("Overview", Ui::TextStyle::Title().Tint(t.colors.titleText));
-                               if (overviewTab_ != 0)
-                                   L.Text(Overview::Label(filters[overviewTab_]),
-                                          Ui::TextStyle::Small());
-                               L.Spacer();
-                               const bool hot = L.Hovered("full");
-                               L.Row(Box()
-                                         .Id("full")
-                                         .Pad(m.padding, m.rowGap)
-                                         .Fill(hot && canSwitch ? t.colors.hover : Color{}),
-                                     [&]
-                                     {
-                                         L.Text("Full", Ui::TextStyle::Body().Tint(
-                                                            hot && canSwitch ? t.colors.text
-                                                                             : t.colors.dim));
-                                     });
-                               L.Tooltip("full", canSwitch ? "Show filters and all columns"
-                                                           : "Unpin to expand");
-                               if (canSwitch && L.Clicked("full"))
-                                   desk_.ToggleSize(window);
-                           });
-                     L.Divider();
-                 }
-                 else
-                 {
-                     std::vector<std::string> tabs;
-                     for (Overview::Filter filter : filters)
-                         tabs.push_back(Overview::Label(filter));
-                     L.Tabs("tabs", tabs, overviewTab_);
-                 }
-                 const Ui::TableEvents ev = L.Table(table);
-                 if (!compact && canSwitch)
-                     L.Row(Box().GrowX().Align(Ui::Align::End, Ui::Align::Center),
-                           [&]
-                           {
-                               if (L.Button("compact", "Compact"))
-                                   desk_.ToggleSize(window);
-                           });
-                 // Left: select it. Right: what to do about it -- approach, orbit, warp, dock.
-                 const int hit = ev.clicked >= 0 ? ev.clicked : ev.rightClicked;
-                 if (hit >= 0)
-                 {
-                     selected_ = FindEntityById(rows[hit].entity->id);
-                     if (selected_ != nullptr && ev.clicked >= 0)
-                         ShowSelection();
-                     else if (selected_ != nullptr)
-                         OpenContextMenu(selected_);
-                 }
-             });
+    L.Column(
+        Box()
+            .Grow()
+            .Pad(compact && overlay ? t.metrics.padding : 0, 0)
+            .Gap(compact ? t.metrics.rowGap : t.metrics.gap),
+        [&]
+        {
+            if (compact)
+            {
+                const auto& m = t.metrics;
+                L.Row(Box()
+                          .GrowX()
+                          .Height(Size::Fixed(overlay ? m.titleHeight : m.titleHeight + 2 * m.gap))
+                          .Gap(m.padding)
+                          .Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          const auto side = Size::Fixed(m.rowHeight);
+                          L.Open(Box()
+                                     .Width(side)
+                                     .Height(side)
+                                     .Fill(t.colors.titleText)
+                                     .Icon(Icon::Radar));
+                          L.Close();
+                          L.Text("Overview", Ui::TextStyle::Title().Tint(t.colors.titleText));
+                          if (overviewTab_ != 0)
+                              L.Text(Overview::Label(filters[overviewTab_]),
+                                     Ui::TextStyle::Small());
+                          L.Spacer();
+                          const bool hot = L.Hovered("full");
+                          L.Row(Box()
+                                    .Id("full")
+                                    .Pad(m.padding, m.rowGap)
+                                    .Fill(hot && canSwitch ? t.colors.hover : Color{}),
+                                [&]
+                                {
+                                    L.Text("Full", Ui::TextStyle::Body().Tint(hot && canSwitch
+                                                                                  ? t.colors.text
+                                                                                  : t.colors.dim));
+                                });
+                          L.Tooltip("full",
+                                    canSwitch ? "Show filters and all columns" : "Unpin to expand");
+                          if (canSwitch && L.Clicked("full"))
+                              desk_.ToggleSize(window);
+                      });
+                L.Divider();
+            }
+            else
+            {
+                std::vector<std::string> tabs;
+                for (Overview::Filter filter : filters)
+                    tabs.push_back(Overview::Label(filter));
+                L.Tabs("tabs", tabs, overviewTab_);
+            }
+            const Ui::TableEvents ev = L.Table(table);
+            if (!compact && canSwitch)
+                L.Row(Box().GrowX().Align(Ui::Align::End, Ui::Align::Center),
+                      [&]
+                      {
+                          if (L.Button("compact", "Compact"))
+                              desk_.ToggleSize(window);
+                      });
+            // Left: select it. Right: what to do about it -- approach, orbit, warp, dock.
+            const int hit = ev.clicked >= 0 ? ev.clicked : ev.rightClicked;
+            if (hit >= 0)
+            {
+                selected_ = FindEntityById(rows[hit].entity->id);
+                if (selected_ != nullptr && ev.clicked >= 0)
+                    ShowSelection();
+                else if (selected_ != nullptr)
+                    OpenContextMenu(selected_);
+            }
+        });
     L.End();
     L.Draw();
 }
@@ -1658,6 +1655,8 @@ void Game::DrawModuleBar(Ui::Layout& L)
     const std::vector<Proto::ModuleView>& mods = snapshot_.player.modules;
     if (mods.empty())
         return;
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    const Color emptyAmmo = overlay ? t.colors.warn : t.colors.bad;
     L.Column(Box().GrowX().Gap(t.metrics.rowGap).Id("modbar"),
              [&]
              {
@@ -1666,16 +1665,21 @@ void Game::DrawModuleBar(Ui::Layout& L)
                      const Proto::ModuleView& m = mods[i];
                      const bool               weapon = m.kind == (int)Ships::ModuleKind::Weapon;
                      const bool               hot = L.Hovered("slot", (uint32_t)i);
-                     const Color              ink = m.on ? t.colors.accent : t.colors.dim;
+                     const Color              ink = !m.on     ? t.colors.dim
+                                                    : overlay ? t.colors.instrument
+                                                              : t.colors.accent;
                      L.Column(
                          Box()
                              .Id("slot", (uint32_t)i)
                              .GrowX()
                              .Pad(t.metrics.gap * 0.5f, t.metrics.rowGap)
-                             .Fill(m.on ? Fade(t.colors.accent, 0.22f) : Color{ 0, 0, 0, 0 })
-                             .Border(m.on  ? t.colors.accent
-                                     : hot ? t.colors.dim
-                                           : t.colors.track,
+                             .Fill(overlay ? Ui::CommandFill(t, hot, m.on)
+                                   : m.on  ? Fade(t.colors.accent, 0.22f)
+                                           : Color{})
+                             .Border(overlay ? Color{}
+                                     : m.on  ? t.colors.accent
+                                     : hot   ? t.colors.dim
+                                             : t.colors.track,
                                      t.metrics.border)
                              .ThemeCorners(),
                          [&]
@@ -1685,12 +1689,13 @@ void Game::DrawModuleBar(Ui::Layout& L)
                                    {
                                        L.Text(TextFormat("%d  %s", (int)i + 1,
                                                          Obs::ModuleName(m.id).c_str()),
-                                              TextStyle::Caption().Tint(ink));
+                                              (overlay ? TextStyle::Strong() : TextStyle::Caption())
+                                                  .Tint(ink));
                                        // Shots left, for a gun that fires from the hold.
                                        if (m.ammo >= 0)
                                            L.Text(TextFormat("%d", m.ammo),
                                                   TextStyle::Caption().Tint(
-                                                      m.ammo == 0 ? t.colors.bad : t.colors.text));
+                                                      m.ammo == 0 ? emptyAmmo : t.colors.text));
                                        L.Spacer();
                                        // Why a slot that is on is not firing replaces its
                                        // group, in the warning colour: "no energy", "no ammo".
@@ -1940,9 +1945,7 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
                             .Id("plate")
                             .Pad(flying ? 0 : t.metrics.padding, flying ? 0 : t.metrics.rowGap)
                             .Align(flying ? Ui::Align::Start : Ui::Align::Center, Ui::Align::Start)
-                            .Fill(flying ? Color{} : t.colors.panel)
-                            .Border(flying ? Color{} : t.colors.border, t.metrics.border)
-                            .ThemeCorners(),
+                            .Panel(t.colors.border, !flying),
                         [&]
                         {
                             L.Row(
@@ -2012,9 +2015,7 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
                               .Pad(flying ? 0 : t.metrics.padding, t.metrics.rowGap)
                               .Gap(t.metrics.gap)
                               .Align(Ui::Align::Start, Ui::Align::Center)
-                              .Fill(flying ? Color{} : t.colors.panel)
-                              .Border(flying ? Color{} : t.colors.accent, t.metrics.border)
-                              .ThemeCorners(),
+                              .Panel(t.colors.accent, !flying),
                           [&]
                           {
                               L.Text("NEXT", TextStyle::Label().Tint(t.colors.dim));
@@ -2437,8 +2438,8 @@ void Game::DrawCentreColumn(bool flying, bool dockHintShown)
         const int lineH = l.font + 4;
         if (l.plate)
         {
-            DrawRectangle(px, y, widths[i], heights[i], Fade(Ui::PANEL_BG, 0.96f));
-            DrawRectangleLines(px, y, widths[i], heights[i], l.colour);
+            Ui::DrawPopup({ (float)px, (float)y, (float)widths[i], (float)heights[i] },
+                          Fade(Ui::PANEL_BG, 0.96f), l.colour);
         }
         for (size_t k = 0; k < l.text.size(); k++)
         {
@@ -2579,9 +2580,7 @@ void Game::DrawSensorScreen()
                               .Height(Size::Grow())
                               .Pad(t.metrics.padding)
                               .Gap(t.metrics.gap)
-                              .Fill(t.colors.panel)
-                              .Border(t.colors.border, t.metrics.border)
-                              .ThemeCorners(),
+                              .Panel(t.colors.border),
                           [&]
                           {
                               L.Text("ALLEGIANCE", TextStyle::Label());

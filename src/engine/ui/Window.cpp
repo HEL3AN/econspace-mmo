@@ -69,6 +69,7 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
     const float      cut = corner == Ui::Corner::Chamfer ? wr : 0.0f;
     const float      line = std::max(1.0f, std::floor(t.metrics.border * Ui::Scale()));
     const bool       glass = t.style.panel == Ui::PanelStyle::Glass;
+    const bool       overlay = t.style.panel == Ui::PanelStyle::Overlay;
     const Color      glow = Ui::Faded(t.colors.accent, t.style.glow);
 
     Ui::DrawShadow(bounds, corner, wr, t.style.shadow, Ui::Scale());
@@ -80,6 +81,8 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
         Ui::FillShapeFromScreen(bounds, corner, wr, *backdrop.texture, backdrop.screen, WHITE);
         Ui::FillShape(bounds, corner, wr, t.style.blurPanel);
     }
+    else if (overlay)
+        Ui::DrawSurface(bounds);
     else
         Ui::FillShape(bounds, corner, wr, t.colors.panel);
     if (glass)  // a sheen from the top, as light on a pane
@@ -108,8 +111,12 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
             break;
         case Ui::TitleBar::Clear:
             if (!chrome.collapsed)
-                DrawRectangleRec({ bar.x, bar.y + bar.height - line, bar.width, line },
-                                 t.colors.border);
+            {
+                const float inset = overlay ? Ui::Px(t.metrics.padding) : 0.0f;
+                DrawRectangleRec(
+                    { bar.x + inset, bar.y + bar.height - line, bar.width - 2 * inset, line },
+                    t.colors.border);
+            }
             break;
     }
     if (t.metrics.titleMark > 0.0f)  // the theme marks a title bar with a stripe down its left
@@ -150,11 +157,14 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
                                       t.colors.title);
                         break;
                     }
-                    default: DrawRectangleRec(tr, t.colors.panel); break;
+                    default:
+                        if (!overlay)
+                            DrawRectangleRec(tr, t.colors.panel);
+                        break;
                 }
             else if (over)
                 DrawRectangleRec(tr, t.colors.hover);
-            if (i > 0)
+            if (i > 0 && !overlay)
                 DrawLineEx({ tr.x, tr.y + 3.0f }, { tr.x, tr.y + tr.height - 3.0f }, 1.0f,
                            t.colors.border);
             const float inner = pad * 0.5f;
@@ -166,8 +176,11 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
                     ink, front ? glow : Color{ 0, 0, 0, 0 });
             if (front &&
                 (t.style.tabs == Ui::TabStyle::Underline || t.style.tabs == Ui::TabStyle::Boxed))
-                DrawLineEx({ tr.x, tr.y + 1.0f }, { tr.x + tr.width, tr.y + 1.0f }, 2.0f,
-                           t.colors.accent);
+            {
+                const float mark = overlay ? Ui::Px(t.metrics.tabMark) : 2.0f;
+                const float y = overlay ? tr.y + tr.height - mark : tr.y;
+                DrawRectangleRec({ tr.x, y, tr.width, mark }, t.colors.accent);
+            }
         }
     }
     else
@@ -188,7 +201,8 @@ void Window::DrawPanel(Rectangle bounds, const Chrome& chrome) const
                                { x, Ui::CentredTop(Ui::Face::Heading, px, bar.y, bar.height) }, px,
                                t.colors.titleText, glow);
     }
-    Ui::OutlineShape(bounds, corner, wr, line, t.colors.border);
+    if (!overlay)
+        Ui::OutlineShape(bounds, corner, wr, line, t.colors.border);
     if (glass && cut > 0.0f)
     {
         // The cut corners drawn in the accent: what makes the plate read as one.
@@ -207,7 +221,9 @@ void Window::DrawButtons(Rectangle bounds, const Chrome& chrome) const
     auto             button = [&](Rectangle r, Ui::Icon icon, bool lit = false)
     {
         const bool hot = chrome.owner && CheckCollisionPointRec(mouse, r);
-        if (hot || lit || chrome.instrument)
+        if ((hot || lit) && !chrome.instrument && t.style.panel == Ui::PanelStyle::Overlay)
+            DrawRectangleRec(r, Ui::CommandFill(t, hot, lit));
+        else if (hot || lit || chrome.instrument)
             DrawRectangleRec(r, hot ? t.colors.border : lit ? t.colors.selected : t.colors.shade);
         const float side = std::min(r.height, Ui::Px(t.fontSize.title));
         Ui::DrawIcon(icon,
@@ -224,7 +240,10 @@ void Window::Draw(Rectangle bounds, const Chrome& chrome, Ui::Focus* focus,
 {
     const Ui::Theme& t = Ui::CurrentTheme();
     const Rectangle  bar = TitleBar(bounds);
-    const bool       controls = chrome.ShowControls();
+    const bool       overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    const bool       controls = chrome.ShowControls(overlay);
+    if (chrome.instrument && overlay)
+        Ui::DrawSurface(ContentArea(bounds, true));
     if (chrome.instrument && controls)
     {
         // The strip still takes a drag while the grip is hidden.

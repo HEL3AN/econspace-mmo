@@ -263,10 +263,34 @@ void DrawGoodsIcon(Icon icon, Rectangle bounds, float side, Color color)
 }
 }  // namespace
 
-Color Faded(Color c, float alpha)
+void DrawSurface(Rectangle bounds)
 {
-    c.a = (unsigned char)std::clamp((float)c.a * alpha, 0.0f, 255.0f);
-    return c;
+    const auto& t = CurrentTheme();
+    const Color shade = SurfaceColor(t, true);
+    const int   x = (int)std::round(bounds.x), y = (int)std::round(bounds.y);
+    const int   w = (int)std::round(bounds.x + bounds.width) - x;
+    const int   h = (int)std::round(bounds.y + bounds.height) - y;
+    if (w <= 0 || h <= 0)
+        return;
+    const int edge =
+        t.style.panel == PanelStyle::Overlay ? std::min(w / 5, (int)Px(t.metrics.padding)) : w / 5;
+    if (edge > 0)
+        DrawRectangleGradientH(x, y, edge, h, Faded(shade, 0.0f), shade);
+    DrawRectangle(x + edge, y, w - edge, h, shade);
+}
+
+void DrawPopup(Rectangle bounds, Color fill, Color edge, float width)
+{
+    const auto& t = CurrentTheme();
+    if (t.style.panel == PanelStyle::Overlay)
+    {
+        DrawRectangleRec(bounds, t.colors.panel);
+        DrawRectangleRec({ bounds.x, bounds.y, Px(t.metrics.rowMark), bounds.height },
+                         t.colors.accent);
+        return;
+    }
+    DrawRectangleRec(bounds, fill);
+    DrawRectangleLinesEx(bounds, width, edge);
 }
 
 void DrawIcon(Icon icon, Rectangle bounds, Color color)
