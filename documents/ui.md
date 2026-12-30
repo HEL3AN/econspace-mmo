@@ -356,8 +356,8 @@ mouse into calls.
 
 A spec with `covers = true` -- the map, the sensor screen -- hides every window on a lower
 layer while it is open: they are neither drawn nor under the cursor (`DeskLayout::Covered`).
-The map is drawn translucent over the world, and the panels used to show through it. The
-menu bar is on a higher layer and stays.
+Both screens have an opaque ground so the ship sprite cannot show through the chart.
+The menu bar is on a higher layer and stays.
 
 A screen is a picture with furniture around it. The furniture -- the heading, the legend,
 the news -- is a `Ui::Layout` over the whole screen, with a box (`Id("graph")`, `Id("grid")`)
@@ -368,6 +368,23 @@ area)`, so the news scrolls only while the map owns the mouse. A side column is
 right of the screen. When the picture has to be made before the legend that lists what is in
 it (the sensor screen scans, then lists what it found), it uses the box from the frame
 before, and a guess on the first frame.
+
+On the galaxy map (#708), a primary click inspects a system on release. The picture uses
+`Ui::PanGesture` to distinguish a click from a pan by the desk's drag threshold in screen
+pixels. A pan cannot select the star under the press. Leaving the picture, losing a frame
+of input or changing the view cancels the gesture. A secondary click selects and opens the
+menu. Show and Locate ship also centre the selection. None of these actions moves the ship.
+
+The map uses the same subject, command icons and theme colours as the other screens.
+Its sidebar measures both tab strips and reserves the scrollbar gutter. The active tab
+scrolls as a unit so even a long list of waypoints leaves the other tabs reachable.
+If the picture would have less than 240 units left, Map and Details share that space.
+Selecting a star brings up its details, and Show returns to the picture.
+`Layout::ScrollToStart` brings a fresh selection or the name field back into view.
+Name keeps the discovery rule and the reason for refusal in flight and at a station.
+Plot route prepares an itinerary. Travel starts it, Stop keeps it, and Resume asks to fly
+what remains. Rerouting an active flight sends one replacement order. Reopening the game
+does not resume travel.
 
 ## Where a window belongs
 

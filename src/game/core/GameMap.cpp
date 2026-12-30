@@ -42,6 +42,15 @@ constexpr int                  NAVIGATION_FILE_VERSION = 1;
 const std::vector<std::string> MAP_TABS{ "Route", "Favourites", "Legend", "Charts" };
 const std::vector<std::string> ROUTE_TABS{ "Shortest", "Safer", "Less secure" };
 
+const std::vector<std::string> SMALL_MAP_TABS{ "Route", "Saved", "Key", "Charts" };
+const std::vector<std::string> SMALL_ROUTE_TABS{ "Short", "Safer", "Riskier" };
+
+Color SecurityColor(float security)
+{
+    const auto& colors = Ui::CurrentTheme().colors;
+    return security >= 0.7f ? colors.good : security >= 0.4f ? colors.warn : colors.bad;
+}
+
 std::string NavigationPath()
 {
     return std::string(GetApplicationDirectory()) + "ui_navigation.json";
@@ -60,7 +69,7 @@ std::string Game::MapSystemName(const std::string& id) const
     for (const auto& system : universe_.systems)
         if (system.id == id)
             return system.name;
-    return id;
+    return "Unknown system";
 }
 
 // What the ship weighs, for the mouths and holes a route crosses: the design it flies, as the
@@ -140,75 +149,52 @@ void Game::MapRouteChanged(bool wasActive)
     mapNotice_.clear();
     if (wasActive)
         StartMapRoute();
-    SaveNavigation();
+    else
+        SaveNavigation();
 }
 
-bool Game::PlotMapRoute(const std::string& system)
+bool Game::PlotMapRoute(const std::string& system, Navigation::Action action)
 {
-    std::string why;
-    const bool  active = navigation_.Active();
-    if (!navigation_.SetDestination(universe_, snapshot_.systemId, system, NavigationMass(),
-                                    snapshot_.time, why))
+    const Navigation::Result plan =
+        navigation_.PlanRoute(action, system, universe_, snapshot_, NavigationMass());
+    if (!plan.reason.empty())
     {
-        mapNotice_ = "No route: " + why;
+        mapNotice_ =
+            (action == Navigation::Action::Travel ? "Cannot travel: " : "No route: ") + plan.reason;
         FlashMessage(mapNotice_);
+        if (navigation_.State() == Navigation::Status::Blocked)
+            SaveNavigation();
         return false;
     }
-    mapTab_ = 0;
-    MapRouteChanged(active);
+    if (!system.empty())
+    {
+        mapTab_ = 0;
+        mapDetails_ = true;
+        revealMapSelection_ = true;
+    }
+    if (plan.order)
+    {
+        if (mode_ == GameMode::Docked)
+            Undock();  // sent now: the order below goes out after it
+        cmd_.navMode = 0;
+        cmd_.thrust = cmd_.brake = false;
+        cmd_.turn = 0.0f;
+        SendAction(Proto::Act::GiveOrder{ *plan.order });
+        navigation_.Begin(snapshot_.player.orderId);
+    }
+    mapNotice_.clear();
+    SaveNavigation();
     return true;
 }
 
 bool Game::AddMapWaypoint(const std::string& system)
 {
-    std::string why;
-    const bool  active = navigation_.Active();
-    if (!navigation_.AddWaypoint(universe_, snapshot_.systemId, system, NavigationMass(),
-                                 snapshot_.time, why))
-    {
-        mapNotice_ = "No route: " + why;
-        FlashMessage(mapNotice_);
-        return false;
-    }
-    mapTab_ = 0;
-    MapRouteChanged(active);
-    return true;
+    return PlotMapRoute(system, Navigation::Action::AddWaypoint);
 }
 
-void Game::StartMapRoute()
+void Game::StartMapRoute(const std::string& system)
 {
-    if (navigation_.Destination().empty())
-        return;
-    std::string why;
-    if (!navigation_.Refresh(universe_, snapshot_.systemId, NavigationMass(), snapshot_.time, why))
-    {
-        mapNotice_ = "Cannot travel: " + why;
-        FlashMessage(mapNotice_);
-        SaveNavigation();
-        return;
-    }
-    if (navigation_.Waypoints().empty() && snapshot_.systemId == navigation_.Destination())
-    {
-        FlashMessage("You are already there.");
-        return;
-    }
-    if (mode_ == GameMode::Docked)
-        Undock();  // sent now: the order below goes out after it
-    // One order for the whole journey, sent as an action after the undock; the server plans each
-    // hop again as it goes, by the same rule and over the same index.
-    cmd_.navMode = 0;
-    cmd_.thrust = cmd_.brake = false;
-    cmd_.turn = 0.0f;
-    Orders::Order order;
-    order.kind = Orders::Kind::Route;
-    order.destSystem = navigation_.Destination();
-    order.waypoints = navigation_.Waypoints();
-    order.preference = (int)navigation_.Preference();
-    order.useWarp = true;
-    SendAction(Proto::Act::GiveOrder{ order });
-    navigation_.Begin(snapshot_.player.orderId);
-    mapNotice_.clear();
-    SaveNavigation();
+    PlotMapRoute(system, Navigation::Action::Travel);
 }
 
 void Game::StopMapRoute()
@@ -218,18 +204,59 @@ void Game::StopMapRoute()
     SaveNavigation();
 }
 
+void Game::SelectMapSystem(const std::string& id)
+{
+    // The galaxy index can change between pressing a star and releasing it.
+    if (std::none_of(universe_.systems.begin(), universe_.systems.end(),
+                     [&](const auto& system) { return system.id == id; }))
+        return;
+    if (MapSelection() != id)
+    {
+        desk_.KeyboardFocus().ReleaseOwner(WIN_MAP, Ui::Focus::Blur::Cancel);
+        if (navigationWritable_)  // keep the warning about an unreadable route file
+            mapNotice_.clear();
+    }
+    mapSelected_ = id;
+    revealMapSelection_ = true;
+}
+
 void Game::FocusMapSystem(const std::string& id)
 {
     for (const auto& system : universe_.systems)
         if (system.id == id)
         {
+            SelectMapSystem(id);
+            mapDetails_ = false;
             galaxyCenter_ = system.mapPos;
             galaxyInit_ = true;
             galaxyFitSize_ = { 0.0f, 0.0f };
-            galaxyDragging_ = false;
+            galaxyPan_.Cancel();
             return;
         }
     mapNotice_ = MapSystemName(id) + " is not on the map now.";
+}
+
+void Game::HandleMapKeys()
+{
+    if (IsKeyPressed(KEY_G))
+        desk_.Toggle(WIN_MAP);
+    if (!IsKeyPressed(KEY_N) || !desk_.IsOpen(WIN_MAP) ||
+        !desk_.Layout().Shown(desk_.Layout().Find(WIN_MAP)))
+        return;
+    const auto id = MapSelection();
+    if (!NamingRefusal(id).empty())
+        return;
+    BeginNaming(id);
+    while (GetCharPressed() != 0)
+    {
+        // Keep the shortcut out of the name field.
+    }
+}
+
+void Game::ToggleMapFavorite(const std::string& system)
+{
+    navigation_.ToggleFavorite(system);
+    SaveNavigation();
 }
 
 // A star's menu (#432), the same popup as the world's: what can be done about that system.
@@ -238,14 +265,10 @@ void Game::OpenMapMenu(const std::string& system, Vector2 at)
     std::vector<ContextMenu::Item> items;
     if (system != snapshot_.systemId)
     {
-        items.push_back({ "Plot route", [this, system] { PlotMapRoute(system); } });
-        items.push_back(
-            { "Travel", [this, system]
-              {
-                  if ((navigation_.Destination() == system && navigation_.Waypoints().empty()) ||
-                      PlotMapRoute(system))
-                      StartMapRoute();
-              } });
+        if (navigation_.Destination() != system)
+            items.push_back({ navigation_.Active() ? "Reroute here" : "Plot route",
+                              [this, system] { PlotMapRoute(system); } });
+        items.push_back({ "Travel", [this, system] { StartMapRoute(system); } });
         if (!navigation_.Destination().empty() && navigation_.Destination() != system)
             items.push_back({ "Add waypoint", [this, system] { AddMapWaypoint(system); } });
     }
@@ -258,11 +281,7 @@ void Game::OpenMapMenu(const std::string& system, Vector2 at)
     items.push_back(
         { "Name this system", [this, system] { BeginNaming(system); }, NamingRefusal(system) });
     items.push_back({ navigation_.Favorite(system) ? "Remove from favourites" : "Add to favourites",
-                      [this, system]
-                      {
-                          navigation_.ToggleFavorite(system);
-                          SaveNavigation();
-                      } });
+                      [this, system] { ToggleMapFavorite(system); } });
     contextMenu_.Open(at, std::move(items), MapSystemName(system));
 }
 
@@ -281,9 +300,27 @@ void Game::DrawMapSystemInfo(Ui::Layout& L)
             si = &s;
     if (si == nullptr)
         return;
-    L.Text(si->name, TextStyle::Title().Wrap());
+    const bool here = id == snapshot_.systemId;
+    const bool destination = id == navigation_.Destination();
+    L.Subject(si->name, here ? "Current system" : destination ? "Destination" : "Selected system");
+    if (!si->charted || si->drifted)
+        L.Text(si->drifted ? "Region out of reach" : "Uncharted",
+               TextStyle::Body().Tint(t.colors.dim));
+    else
+        for (const auto& g : galaxyState_.systems)
+            if (g.id == id)
+            {
+                L.Row(Box().GrowX().Gap(t.metrics.padding),
+                      [&]
+                      {
+                          L.Text(TextFormat("Security %.1f", g.security),
+                                 TextStyle::Body().Tint(SecurityColor(g.security)).Wrap());
+                          L.Text(TextFormat("Pirates %d", g.pirates), TextStyle::Body().Wrap());
+                      });
+                break;
+            }
     if (!si->designation.empty())
-        L.Text(si->designation, TextStyle::Small().Tint(t.colors.dim));
+        L.Text(si->designation, TextStyle::Small().Tint(t.colors.dim).Wrap());
     const std::string charts = Obs::ChartsOf(*si);
     if (!charts.empty())
         L.Text(charts, TextStyle::Small().Tint(t.colors.dim).Wrap());
@@ -316,165 +353,206 @@ void Game::DrawMapSystemInfo(Ui::Layout& L)
         return;
     }
     const std::string why = NamingRefusal(id);
-    if (L.Button("nameSystem", "Name this system  [N]", false, why.empty()))
-        BeginNaming(id);
+    if (!here && !destination)
+        L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+              [&]
+              {
+                  const bool waypoint = !navigation_.Destination().empty();
+                  if (L.Button("plot/" + id, navigation_.Active() ? "Reroute here" : "Plot route",
+                               Ui::ButtonRole::Primary, true, Ui::Icon::Map))
+                      PlotMapRoute(id);
+                  if (waypoint && L.Button("via/" + id, "Add waypoint", Ui::ButtonRole::Normal,
+                                           true, Ui::Icon::Gate))
+                      AddMapWaypoint(id);
+              });
+    L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+          [&]
+          {
+              const bool saved = navigation_.Favorite(id);
+              if (L.Button("save/" + id, saved ? "Unsave" : "Favourite",
+                           saved ? Ui::ButtonRole::Selected : Ui::ButtonRole::Normal, true,
+                           Ui::Icon::Pin))
+                  ToggleMapFavorite(id);
+              if (L.Button("nameSystem/" + id, "Name  [N]", false, why.empty()))
+                  BeginNaming(id);
+          });
     if (!why.empty())
         L.Text("Can't name it: " + why, TextStyle::Small().Tint(t.colors.dim).Wrap());
 }
 
-// The map's sidebar: the route, the favourites, and the legend with the news.
-void Game::DrawMapSidebar(Ui::Layout& L)
+void Game::DrawMapRoute(Ui::Layout& L, bool compact)
 {
     using Ui::Box;
     using Ui::TextStyle;
-    const Ui::Theme& t = Ui::CurrentTheme();
-    const TextStyle  note = TextStyle::Small().Wrap();
-    DrawMapSystemInfo(L);
-    L.Divider();
-    L.Tabs("mapTabs", MAP_TABS, mapTab_);
-    if (!mapNotice_.empty())
-        L.Text(mapNotice_, TextStyle::Small().Tint(t.colors.warn).Wrap());
-
-    if (mapTab_ == 0)
+    const auto& t = Ui::CurrentTheme();
+    const auto  note = TextStyle::Small().Tint(t.colors.dim).Wrap();
+    int         pref = (int)navigation_.Preference();
+    if (L.Tabs("routePref", compact ? SMALL_ROUTE_TABS : ROUTE_TABS, pref))
     {
-        // How the hops are weighed, as EVE has it; a route already plotted is planned again.
-        int pref = (int)navigation_.Preference();
-        if (L.Tabs("routePref", ROUTE_TABS, pref))
-        {
-            std::string why;
-            const bool  active = navigation_.Active();
-            if (navigation_.SetPreference(universe_, snapshot_.systemId, (Route::Preference)pref,
-                                          NavigationMass(), snapshot_.time, why))
-                MapRouteChanged(active);
-            else
-                mapNotice_ = "No route: " + why;
-        }
-        if (navigation_.Destination().empty())
-        {
-            L.Text("No destination", TextStyle::Title());
-            L.Text("Right-click a star: plot a route to it, or travel there at once. Add "
-                   "waypoints the same way to pass through other systems on the way.",
-                   TextStyle::Body().Wrap());
-            L.Text("Routes keep to the gates you know: charted systems and the ones a gate "
-                   "from them leads to.",
-                   note);
-            return;
-        }
-        const std::vector<std::string>& path = navigation_.Path();
-        const size_t                    at = navigation_.Reached();
-        const size_t                    left = path.size() > at + 1 ? path.size() - 1 - at : 0;
-        L.Text(MapSystemName(navigation_.Destination()), TextStyle::Title().Wrap());
-        L.Field("Status", navigation_.Label(),
-                navigation_.State() == Navigation::Status::Blocked ? t.colors.warn
-                                                                   : t.colors.accent);
-        L.Field("Jumps left", std::to_string(left), t.colors.text);
-        if (!navigation_.Detail().empty())
-            L.Text(navigation_.Detail(), note);
-        L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-              [&]
+        std::string why;
+        const bool  active = navigation_.Active();
+        if (navigation_.SetPreference(universe_, snapshot_.systemId, (Route::Preference)pref,
+                                      NavigationMass(), snapshot_.time, why))
+            MapRouteChanged(active);
+        else
+            mapNotice_ = "No route: " + why;
+    }
+    const auto& dest = navigation_.Destination();
+    if (dest.empty())
+    {
+        L.Text("Plan a trip", TextStyle::Title());
+        L.Text("Select a star and plot a route through known gates. Travel starts the autopilot.",
+               TextStyle::Body().Wrap());
+        L.Text("Right-click a star for direct travel and more actions.", note);
+        return;
+    }
+    const auto&  path = navigation_.Path();
+    const size_t at = navigation_.Reached();
+    const size_t left = path.size() > at + 1 ? path.size() - 1 - at : 0;
+    const bool   blocked = navigation_.State() == Navigation::Status::Blocked;
+    L.Text("Route to " + MapSystemName(dest), TextStyle::Title().Wrap());
+    L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+          [&]
+          {
+              L.Text(navigation_.Label(),
+                     TextStyle::Body().Tint(blocked ? t.colors.warn : t.colors.accent).Wrap());
+              L.Spacer();
+              if (!blocked)
+                  L.Text(std::to_string(left) + (left == 1 ? " jump left" : " jumps left"),
+                         TextStyle::Body().Wrap());
+          });
+    if (!navigation_.Detail().empty())
+        L.Text(navigation_.Detail(), note);
+    L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+          [&]
+          {
+              if (navigation_.Active())
+              {
+                  if (L.Button("stopRoute", "Stop", Ui::ButtonRole::Normal, true, Ui::Icon::Stop))
+                      StopMapRoute();
+              }
+              else
+              {
+                  const char* travel = mode_ == GameMode::Docked ? "Undock and travel"
+                                       : navigation_.State() == Navigation::Status::Paused
+                                           ? "Resume"
+                                           : "Travel";
+                  if (L.Button("startRoute/" + dest, travel, Ui::ButtonRole::Primary,
+                               left > 0 || blocked, Ui::Icon::Flight))
+                      StartMapRoute();
+              }
+              if (L.Button("clearRoute/" + dest, "Clear", Ui::ButtonRole::Normal, true,
+                           Ui::Icon::Close))
               {
                   if (navigation_.Active())
-                  {
-                      if (L.Button("stopRoute", "Stop"))
-                          StopMapRoute();
-                  }
-                  else if (L.Button("startRoute", "Travel", true, left > 0))
-                      StartMapRoute();
-                  if (L.Button("clearRoute", "Clear"))
-                  {
-                      if (navigation_.Active())
-                          StopMapRoute();
-                      navigation_.Clear();
-                      SaveNavigation();
-                  }
-              });
-        if (!navigation_.Waypoints().empty())
-        {
-            L.Text("WAYPOINTS", TextStyle::Label());
-            const std::vector<std::string> waypoints = navigation_.Waypoints();
-            for (size_t i = 0; i < waypoints.size(); ++i)
-                L.Row(
-                    Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
-                    [&]
-                    {
-                        L.Column(Box().GrowX(),
-                                 [&]
-                                 {
-                                     L.Text(std::to_string(i + 1) + ".  " +
-                                                MapSystemName(waypoints[i]),
-                                            TextStyle::Body().Wrap());
-                                 });
-                        if (L.Button("dropWaypoint" + std::to_string(i), "Remove"))
-                        {
-                            std::string why;
-                            const bool  active = navigation_.Active();
-                            if (navigation_.RemoveWaypoint(universe_, snapshot_.systemId, i,
-                                                           NavigationMass(), snapshot_.time, why))
-                                MapRouteChanged(active);
-                            else
-                                mapNotice_ = "No route: " + why;
-                        }
-                    });
-        }
-        L.Divider();
-        L.Scroll(Box().Grow().Id("routeStops").Gap(t.metrics.gap),
-                 [&]
-                 {
-                     for (size_t i = 0; i < path.size(); ++i)
-                     {
-                         const std::string mark = i < at    ? "passed  "
-                                                  : i == at ? "here  "
-                                                            : std::to_string(i - at) + ".  ";
-                         L.Text(mark + MapSystemName(path[i]), TextStyle::Body()
-                                                                   .Tint(i == at  ? t.colors.accent
-                                                                         : i < at ? t.colors.dim
-                                                                                  : t.colors.text)
-                                                                   .Wrap());
-                     }
-                 });
-    }
-    else if (mapTab_ == 1)
+                      StopMapRoute();
+                  navigation_.Clear();
+                  if (navigationWritable_)
+                      mapNotice_.clear();
+                  SaveNavigation();
+              }
+          });
+    if (dest.empty())
+        return;
+    if (!navigation_.Waypoints().empty())
     {
-        L.Text("Favourites", TextStyle::Title());
-        const std::vector<std::string> favourites = navigation_.Favorites();
-        L.Scroll(Box().Grow().Id("favourites").Gap(t.metrics.rowGap),
-                 [&]
-                 {
-                     if (favourites.empty())
-                         L.Text("Right-click a star and add it to your favourites.",
-                                TextStyle::Body().Wrap());
-                     for (size_t i = 0; i < favourites.size(); ++i)
-                     {
-                         const std::string& id = favourites[i];
-                         L.Row(Box()
-                                   .GrowX()
-                                   .Gap(t.metrics.rowGap)
-                                   .Align(Ui::Align::Start, Ui::Align::Center),
+        L.Text("WAYPOINTS", TextStyle::Label());
+        const std::vector<std::string> waypoints = navigation_.Waypoints();
+        for (size_t i = 0; i < waypoints.size(); ++i)
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
+                  [&]
+                  {
+                      L.Column(Box().GrowX(),
                                [&]
                                {
-                                   L.Column(
-                                       Box().GrowX(), [&]
-                                       { L.Text(MapSystemName(id), TextStyle::Body().Wrap()); });
-                                   if (L.Button("showFav" + std::to_string(i), "Show"))
-                                       FocusMapSystem(id);
-                                   if (L.Button("plotFav" + std::to_string(i), "Plot", false,
-                                                id != snapshot_.systemId))
-                                       PlotMapRoute(id);
+                                   L.Text(std::to_string(i + 1) + ".  " +
+                                              MapSystemName(waypoints[i]),
+                                          TextStyle::Body().Wrap());
                                });
-                     }
-                 });
+                      if (L.Button("dropWaypoint/" + std::to_string(i) + "/" + waypoints[i],
+                                   "Remove"))
+                      {
+                          std::string why;
+                          const bool  active = navigation_.Active();
+                          if (navigation_.RemoveWaypoint(universe_, snapshot_.systemId, i,
+                                                         NavigationMass(), snapshot_.time, why))
+                              MapRouteChanged(active);
+                          else
+                              mapNotice_ = "No route: " + why;
+                      }
+                  });
     }
-    else if (mapTab_ == 3)
-        DrawMapCharts(L);
-    else
+    L.Divider();
+
+    if (navigation_.State() == Navigation::Status::Blocked)
+        return;
+    for (size_t i = 0; i < path.size(); ++i)
     {
-        L.Text("LEGEND", TextStyle::Label());
-        // Scrolled, as the news is (#427): laid out with the news under it in a column that
-        // could not hold both, the wrapped lines were squeezed onto each other.
-        L.Scroll(
-            Box().GrowX().Height(Ui::Size::Percent(0.6f)).Id("legend").Gap(t.metrics.gap),
-            [&]
+        const auto        reached = navigation_.Reached();
+        const std::string mark = i < reached        ? "Passed  "
+                                 : i == reached     ? "Here  "
+                                 : i == reached + 1 ? "Next  "
+                                                    : std::to_string(i - reached) + ".  ";
+        L.Text(mark + MapSystemName(path[i]), TextStyle::Body()
+                                                  .Tint(i == reached  ? t.colors.accent
+                                                        : i < reached ? t.colors.dim
+                                                                      : t.colors.text)
+                                                  .Wrap());
+    }
+}
+
+// One scroll per tab. A long itinerary or a wrapped name must never hide the controls.
+void Game::DrawMapSidebar(Ui::Layout& L, bool compact)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto& t = Ui::CurrentTheme();
+    const auto  note = TextStyle::Small().Wrap();
+    L.Tabs("mapTabs", compact ? SMALL_MAP_TABS : MAP_TABS, mapTab_);
+    if (revealMapSelection_)
+    {
+        L.ScrollToStart("mapBody", mapTab_);
+        revealMapSelection_ = false;
+    }
+    L.Scroll(
+        Box().Grow().Id("mapBody", mapTab_).Gap(t.metrics.gap),
+        [&]
+        {
+            DrawMapSystemInfo(L);
+            if (!mapNotice_.empty())
+                L.Text(mapNotice_, TextStyle::Small().Tint(t.colors.warn).Wrap());
+            L.Divider();
+            if (mapTab_ == 0)
+                DrawMapRoute(L, compact);
+            else if (mapTab_ == 1)
             {
+                const auto& favourites = navigation_.Favorites();
+                if (favourites.empty())
+                    L.Text("Select a star and choose Favourite to save it here.",
+                           TextStyle::Body().Wrap());
+                for (const auto& id : favourites)
+                    L.Row(Box()
+                              .GrowX()
+                              .Gap(t.metrics.rowGap)
+                              .Align(Ui::Align::Start, Ui::Align::Center),
+                          [&]
+                          {
+                              L.Column(Box().GrowX(), [&]
+                                       { L.Text(MapSystemName(id), TextStyle::Body().Wrap()); });
+                              if (L.Button("showFav/" + id, "Show"))
+                                  FocusMapSystem(id);
+                              if (L.Button("plotFav/" + id,
+                                           navigation_.Active() ? "Reroute" : "Plot", false,
+                                           id != snapshot_.systemId &&
+                                               id != navigation_.Destination()))
+                                  PlotMapRoute(id);
+                          });
+            }
+            else if (mapTab_ == 3)
+                DrawMapCharts(L);
+            else
+            {
+                L.Text("Reading the map", TextStyle::Title());
                 L.Text(
                     "Filled: charted. A ring alone: uncharted -- a gate leads there, and nothing "
                     "more is known.",
@@ -509,22 +587,17 @@ void Game::DrawMapSidebar(Ui::Layout& L)
                     "Your route: bright ahead, dim behind. A ring round the destination, a number "
                     "over each waypoint, a diamond on a favourite.",
                     note);
-            });
-        L.Divider();
-        // Galactic news (system captures, reconquests) from the server's galaxy snapshot,
-        // newest first, wrapped and scrolled.
-        const std::vector<std::string>& news = galaxyState_.events;
-        L.Text("GALACTIC NEWS", TextStyle::Label());
-        L.Scroll(Box().Grow().Id("news").Gap(t.metrics.gap),
-                 [&]
-                 {
-                     if (news.empty())
-                         L.Text("Nothing has changed hands yet.",
-                                TextStyle::Small().Tint(t.colors.dim).Wrap());
-                     for (size_t i = news.size(); i-- > 0;)
-                         L.Text(news[i], TextStyle::Small().Wrap());
-                 });
-    }
+
+                L.Divider();
+                const std::vector<std::string>& news = galaxyState_.events;
+                L.Text("GALACTIC NEWS", TextStyle::Label());
+                if (news.empty())
+                    L.Text("Nothing has changed hands yet.",
+                           TextStyle::Small().Tint(t.colors.dim).Wrap());
+                for (size_t i = news.size(); i-- > 0;)
+                    L.Text(news[i], TextStyle::Small().Wrap());
+            }
+        });
 }
 
 void Game::SellChart(const std::string& system)
@@ -576,31 +649,25 @@ void Game::DrawMapCharts(Ui::Layout& L)
     L.Tooltip("sellAllCharts", "Every system below, the dearest first, while its treasury pays. "
                                "Once sold, it is on its charts -- and on everybody's.");
     L.Divider();
-    L.Scroll(
-        Box().Grow().Id("chartOffers").Gap(t.metrics.rowGap),
-        [&]
-        {
-            for (size_t i = 0; i < offers.size(); ++i)
-            {
-                const Proto::GalaxySystemStat& g = *offers[i];
-                L.Row(
-                    Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
-                    [&]
-                    {
-                        L.Column(Box().GrowX(),
-                                 [&]
-                                 {
-                                     L.Text(MapSystemName(g.id), TextStyle::Body().Wrap());
-                                     L.Text(g.chartWhat, note);
-                                 });
-                        if (L.Button("showChart" + std::to_string(i), "Show"))
-                            FocusMapSystem(g.id);
-                        if (L.Button("sellChart" + std::to_string(i),
-                                     TextFormat("%d cr", g.chartPrice)))
-                            SellChart(g.id);
-                    });
-            }
-        });
+    for (size_t i = 0; i < offers.size(); ++i)
+    {
+        const Proto::GalaxySystemStat& g = *offers[i];
+        L.Row(Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
+              [&]
+              {
+                  L.Column(Box().GrowX(),
+                           [&]
+                           {
+                               L.Text(MapSystemName(g.id), TextStyle::Body().Wrap());
+                               L.Text(g.chartWhat, note);
+                           });
+                  if (L.Button("showChart/" + g.id, "Show"))
+                      FocusMapSystem(g.id);
+                  if (L.Button("sellChart/" + g.id + "/" + std::to_string(g.chartPrice),
+                               TextFormat("%d cr", g.chartPrice)))
+                      SellChart(g.id);
+              });
+    }
     L.Text("Fresh and rare is worth most: an old look pays less, and so does a system other "
            "factions know.",
            note);
@@ -625,39 +692,84 @@ void Game::DrawGalaxyMap()
     Ui::Layout& L = mapLayout_;
     L.Begin(desk_.SurfaceFrame(
         WIN_MAP, { MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ }));
-    // Leave room for both tab strips even when the heading face uses tracked capitals.
-    const float tabs = std::max(L.TabsWidth(MAP_TABS), L.TabsWidth(ROUTE_TABS));
-    const float sidebar = std::max(
-        { 280.0f, t.metrics.sidePanel, tabs + 2 * L.U(t.metrics.padding) / L.ScaleFactor() });
+    const auto& metrics = t.metrics;
+    const float room = (screenWidth_ - MenuBarW()) / L.ScaleFactor();
+    const bool  compact = room < 650.0f;
+    const float margin = metrics.padding * (compact ? 1.0f : 2.0f);
+    const float tabs =
+        std::max(L.TabsWidth(compact ? SMALL_MAP_TABS : MAP_TABS),
+                 L.TabsWidth(compact ? SMALL_ROUTE_TABS : ROUTE_TABS) + L.ScrollGutter());
+    const float sidebar = std::max(compact ? 0.0f : std::max(320.0f, metrics.sidePanel),
+                                   tabs + 2 * L.U(metrics.padding) / L.ScaleFactor());
+    const bool  single = room - sidebar - 3 * margin < 240.0f;
+    bool        graph = true;
+    const bool  station = mode_ == GameMode::Docked;
+    const bool  sensors = desk_.IsOpen(WIN_SENSOR) && !station;
+    bool        back = false;
     L.Column(
-        Box().Grow().Pad(t.metrics.padding * 2.0f).Gap(t.metrics.gap),
+        Box().Grow().Pad(margin).Gap(metrics.gap),
         [&]
         {
-            L.Row(Box().GrowX().Gap(t.metrics.padding).Align(Ui::Align::Start, Ui::Align::Center),
+            L.Row(Box().GrowX().Gap(metrics.padding).Align(Ui::Align::Start, Ui::Align::Center),
                   [&]
                   {
-                      L.Text("GALAXY MAP", TextStyle::Heading().Tint(t.colors.accent));
-                      L.Text("right-click a star  ·  drag to pan  ·  wheel to zoom  ·  [G] / "
-                             "[Esc] close",
-                             TextStyle::Small().Tint(t.colors.dim));
+                      if (single)
+                      {
+                          if (L.Button("details", mapDetails_ ? "Map" : "Details"))
+                              mapDetails_ = !mapDetails_;
+                      }
+                      else
+                          L.Text(compact ? "Map" : "Galaxy map", TextStyle::Title());
+                      if (room >= 820.0f)
+                          L.Text("Drag to pan   /   Wheel to zoom",
+                                 TextStyle::Small().Tint(t.colors.dim));
+                      if (!single)
+                          L.Spacer();
+                      L.Column(Box().Width(Size::Fixed(compact ? 94 : 144)),
+                               [&]
+                               {
+                                   if (L.Button("locate", compact ? "Locate" : "Locate ship",
+                                                Ui::ButtonRole::Normal,
+                                                CurrentSystemInfo() != nullptr, Ui::Icon::Target))
+                                       FocusMapSystem(snapshot_.systemId);
+                               });
+                      L.Column(Box().Width(Size::Fixed(compact ? 108 : 184)),
+                               [&]
+                               {
+                                   const char* label = station   ? "Back to station  [G]"
+                                                       : sensors ? "Back to sensors  [G]"
+                                                                 : "Back to flight  [G]";
+                                   back = L.Button("back", compact ? "Back  [G]" : label,
+                                                   Ui::ButtonRole::Normal, true,
+                                                   station   ? Ui::Icon::Station
+                                                   : sensors ? Ui::Icon::Sensor
+                                                             : Ui::Icon::Flight);
+                               });
                   });
-            L.Row(Box().Grow().Gap(t.metrics.padding * 2.0f),
+            L.Row(Box().Grow().Gap(margin),
                   [&]
                   {
-                      L.Row(Box().Id("graph").Grow(), [] {});
+                      graph = !single || !mapDetails_;
+                      if (graph)
+                          L.Row(Box().Id("graph").Grow(), [] {});
+                      if (single && graph)
+                          return;
                       L.Column(Box()
-                                   .Width(Size::Fixed(sidebar))
+                                   .Width(single ? Size::Grow() : Size::Fixed(sidebar))
                                    .Height(Size::Grow())
-                                   .Pad(t.metrics.padding)
-                                   .Gap(t.metrics.gap)
+                                   .Pad(metrics.padding)
+                                   .Gap(metrics.gap)
                                    .Panel(t.colors.border),
-                               [&] { DrawMapSidebar(L); });
+                               [&] { DrawMapSidebar(L, compact); });
                   });
         });
     L.End();
-    // The picture's room; the furniture around it is drawn over the shade.
-    const Rectangle area = L.BoxOf("graph");
     L.Draw();
+    if (back)
+        desk_.SetOpen(WIN_MAP, false);
+    if (!graph)
+        return;
+    const Rectangle area = L.BoxOf("graph");
 
     // The picture's own text, at the theme's sizes and the player's scale like every window
     // (#366): a system's name a step above body text, what is known about it at the label
@@ -688,9 +800,9 @@ void Game::DrawGalaxyMap()
         maxX = fmaxf(maxX, s.mapPos.x);
         maxY = fmaxf(maxY, s.mapPos.y);
     }
-    float spanX = fmaxf(1.0f, maxX - minX), spanY = fmaxf(1.0f, maxY - minY);
-    float pad = u(80.0f);
-    float baseScale = fminf((area.width - 2 * pad) / spanX, (area.height - 2 * pad) / spanY);
+    float       spanX = fmaxf(1.0f, maxX - minX), spanY = fmaxf(1.0f, maxY - minY);
+    const float pad = fminf(u(80.0f), 0.2f * fminf(area.width, area.height));
+    float       baseScale = fminf((area.width - 2 * pad) / spanX, (area.height - 2 * pad) / spanY);
 
     // On first display: where you are, close enough to read your own civilisation and the
     // frontier beside it (#342 S2). The whole galaxy -- several centres thousands of map
@@ -740,8 +852,8 @@ void Game::DrawGalaxyMap()
                     }
                 galaxyCenter_ = { (nx0 + nx1) * 0.5f, (ny0 + ny1) * 0.5f };
                 // Room for a name beside the outermost nodes, and for the lines under one.
-                const float roomX = area.width - u(260.0f);
-                const float roomY = area.height - u(120.0f);
+                const float roomX = fmaxf(area.width - u(260.0f), area.width * 0.65f);
+                const float roomY = fmaxf(area.height - u(120.0f), area.height * 0.65f);
                 const float reachX = nx1 - nx0, reachY = ny1 - ny0;
                 if (reachX + reachY > 0.0f && roomX > 0.0f && roomY > 0.0f && baseScale > 0.0f)
                 {
@@ -750,48 +862,72 @@ void Game::DrawGalaxyMap()
                     galaxyZoom_ = Clamp(fit / baseScale, 1.0f, MAX_ZOOM);
                 }
             }
-        galaxyInit_ = true;
+        // The galaxy index can arrive before the first snapshot on login.
+        galaxyInit_ = CurrentSystemInfo() != nullptr;
     }
 
-    // Input: wheel zoom and drag-to-pan — like the radar. Drawn by the desk, which says
-    // whether the map owns the mouse (#297).
-    Vector2 m = GetMousePosition();
-    bool    over = Ui::MouseOver(area);
-    if (over)
+    // A held button can keep capture even after another screen covers the map.
+    const Vector2 m = GetMousePosition();
+    const auto&   desk = desk_.Layout();
+    const bool    over = Ui::MouseOver(area) && desk.HitTest(m) == desk.Owner();
+    const float   wheel = over ? Ui::MouseWheel() : 0.0f;
+    if (wheel != 0.0f)
     {
-        float wheel = Ui::MouseWheel();
-        if (wheel != 0.0f)
+        galaxyZoom_ = Clamp(galaxyZoom_ * (1.0f + wheel * 0.12f), 0.3f, MAX_ZOOM);
+        galaxyFitSize_ = { 0.0f, 0.0f };
+    }
+
+    const float   scale = baseScale * galaxyZoom_;
+    const Vector2 c{ area.x + area.width / 2.0f, area.y + area.height / 2.0f };
+    auto          toScreen = [&](Vector2 mp) -> Vector2
+    { return { c.x + (mp.x - galaxyCenter_.x) * scale, c.y + (mp.y - galaxyCenter_.y) * scale }; };
+
+    // Right-click opens the menu immediately. A left press can still become a pan.
+    std::string clickedSystem;
+    const bool  menu = over && Ui::MousePressed(MOUSE_BUTTON_RIGHT);
+    if (menu || (over && Ui::MousePressed(MOUSE_BUTTON_LEFT)))
+    {
+        float       nearest = u(14.0f);
+        std::string picked;
+        for (const auto& s : systems)
         {
-            galaxyZoom_ = Clamp(galaxyZoom_ * (1.0f + wheel * 0.12f), 0.3f, MAX_ZOOM);
-            galaxyFitSize_ = { 0.0f, 0.0f };
+            const float d = Vector2Distance(m, toScreen(s.mapPos));
+            if (d <= nearest)
+            {
+                nearest = d;
+                picked = s.id;
+            }
         }
-    }
-
-    float scale = baseScale * galaxyZoom_;
-
-    if (over && Ui::MousePressed(MOUSE_BUTTON_LEFT))
-    {
-        galaxyDragging_ = true;
-        galaxyFitSize_ = { 0.0f, 0.0f };  // the player has the view now
-        galaxyDragLast_ = m;
-    }
-    if (galaxyDragging_)
-    {
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT))
+        if (menu)
         {
-            galaxyCenter_.x -= (m.x - galaxyDragLast_.x) / scale;
-            galaxyCenter_.y -= (m.y - galaxyDragLast_.y) / scale;
-            galaxyDragLast_ = m;
+            galaxyPan_.Cancel();
+            if (!picked.empty())
+            {
+                SelectMapSystem(picked);
+                clickedSystem = picked;
+            }
         }
         else
+            galaxyPan_.Press(frameIndex_, m, picked);
+    }
+    else if (wheel != 0.0f || resized)
+        galaxyPan_.Cancel();
+    else
+    {
+        const auto step = galaxyPan_.Update(frameIndex_, m, over, Ui::MouseDown(MOUSE_BUTTON_LEFT),
+                                            u(Ui::Drag::THRESHOLD));
+        if (!step.clicked.empty())
         {
-            galaxyDragging_ = false;
+            SelectMapSystem(step.clicked);
+            mapDetails_ = true;
+        }
+        if (step.pan.x != 0.0f || step.pan.y != 0.0f)
+        {
+            galaxyFitSize_ = { 0.0f, 0.0f };
+            galaxyCenter_.x -= step.pan.x / scale;
+            galaxyCenter_.y -= step.pan.y / scale;
         }
     }
-
-    Vector2 c{ area.x + area.width / 2.0f, area.y + area.height / 2.0f };
-    auto    toScreen = [&](Vector2 mp) -> Vector2
-    { return { c.x + (mp.x - galaxyCenter_.x) * scale, c.y + (mp.y - galaxyCenter_.y) * scale }; };
     auto posById = [&](const std::string& id, Vector2& out) -> bool
     {
         for (const auto& s : systems)
@@ -848,33 +984,10 @@ void Game::DrawGalaxyMap()
         DrawLineEx(tip, Vector2Subtract(tail, wing), u(2.0f), col);
     }
 
-    // A right click on a star opens its menu (#432): the nearest within reach of the cursor.
-    std::string clickedSystem;
-    // Either click selects it (#513): the sidebar is about the star last clicked.
-    if (over && (Ui::MousePressed(MOUSE_BUTTON_RIGHT) || Ui::MousePressed(MOUSE_BUTTON_LEFT)))
-    {
-        float       nearest = u(14.0f);
-        std::string picked;
-        for (const auto& s : systems)
-        {
-            const float d = Vector2Distance(m, toScreen(s.mapPos));
-            if (d <= nearest)
-            {
-                nearest = d;
-                picked = s.id;
-            }
-        }
-        if (!picked.empty())
-        {
-            mapSelected_ = picked;
-            if (Ui::MousePressed(MOUSE_BUTTON_RIGHT))
-                clickedSystem = picked;
-        }
-    }
-
     // Which system the player is in, according to the server. The client has no
     // simulation of its own to ask (#3).
-    std::string activeSys = snapshot_.systemId;
+    const auto& activeSys = snapshot_.systemId;
+    const auto  selected = MapSelection();
 
     // Labels are placed, not just drawn (#259, #313): the system you are in and the one under
     // the cursor claim their text first, and any other label that would land on a claimed
@@ -887,9 +1000,10 @@ void Game::DrawGalaxyMap()
     {
         if (s->id == activeSys)
             return 0;
-        return CheckCollisionPointCircle(m, toScreen(s->mapPos), u(12.0f)) ? 1
-               : s->id == MapSelection()                                   ? 1
-                                                                           : 2;
+        return s->id == selected ||
+                       (over && CheckCollisionPointCircle(m, toScreen(s->mapPos), u(12.0f)))
+                   ? 1
+                   : 2;
     };
     std::stable_sort(order.begin(), order.end(),
                      [&](const WorldLoader::SystemInfo* a, const WorldLoader::SystemInfo* b)
@@ -902,13 +1016,23 @@ void Game::DrawGalaxyMap()
                 return false;
         return true;
     };
-    // Every node first: a label never runs across another system's disc (#366). A label
-    // starts clear of its own node, so this costs it nothing.
+    // Reserve the outer ring too. Otherwise it runs through the first letter of a stop.
+    const auto& stops = navigation_.Waypoints();
+    const auto  waypoint = [&](const std::string& id)
+    { return std::find(stops.begin(), stops.end(), id) != stops.end(); };
+    const auto radius = [&](const std::string& id)
+    {
+        if (id == navigation_.Destination() || waypoint(id))
+            return u(19.0f);
+        return u(id == activeSys ? 16.0f : id == selected ? 13.0f : 11.0f);
+    };
     for (const auto& s : systems)
     {
         const Vector2 q = toScreen(s.mapPos);
-        const float   r = u(11.0f);
+        const float   r = radius(s.id);
         claimed.push_back({ q.x - r, q.y - r, 2.0f * r, 2.0f * r });
+        if (waypoint(s.id))
+            claimed.push_back({ q.x - u(6.0f), q.y - r - line, u(18.0f), line });
     }
 
     // What building in a system takes (#509), as its detail says it: whose leave and what it
@@ -959,12 +1083,9 @@ void Game::DrawGalaxyMap()
     for (const WorldLoader::SystemInfo* sp : order)
     {
         const WorldLoader::SystemInfo& s = *sp;
-        int                            termsKind = 0;
-        const std::string              terms = buildTerms(s.id, termsKind);
-        const std::string              fits = fitsOf(s.id);
         Vector2                        p = toScreen(s.mapPos);
         bool                           cur = (s.id == activeSys);
-        const bool                     hovered = CheckCollisionPointCircle(m, p, u(12.0f));
+        const bool hovered = over && tip.empty() && CheckCollisionPointCircle(m, p, u(12.0f));
         // Every star has its name and, where it fits, one short line (#671); the full block is
         // a tooltip for the one under the cursor, and the sidebar says the rest of a selection.
         bool named = false;
@@ -1006,9 +1127,7 @@ void Game::DrawGalaxyMap()
         // The hovered star's block (#671): all there is to say, set out when the loop is done.
         if (hovered)
         {
-            const Color secCol = security >= 0.7f   ? Color{ 120, 210, 130, 255 }
-                                 : security >= 0.4f ? GOLD
-                                                    : Color{ 230, 120, 60, 255 };
+            const Color secCol = SecurityColor(security);
             tip.push_back({ s.name + (s.designation.empty() ? "" : "  " + s.designation),
                             cur ? Ui::ACCENT : Ui::TEXT });
             if (!s.charted)
@@ -1032,6 +1151,9 @@ void Game::DrawGalaxyMap()
                               ? (held->holder == corpView_.id ? t.standing.friendly : Ui::TEXT)
                               : FactionColor(controller) });
                 }
+                int        termsKind = 0;
+                const auto terms = buildTerms(s.id, termsKind);
+                const auto fits = fitsOf(s.id);
                 tip.push_back({ terms, termsKind == 1   ? t.standing.friendly
                                        : termsKind == 2 ? Ui::TEXT_DIM
                                                         : Ui::TEXT });
@@ -1054,7 +1176,7 @@ void Game::DrawGalaxyMap()
         // Where its label goes (#427, #671): to the right of the node, then the left, each
         // first with the short line and then the name alone, then above and below. The short
         // line is dropped before the name is; a label is skipped only where nothing fits.
-        const float gapX = u(14.0f);
+        const float gapX = radius(s.id) + u(3.0f);
         float       lx = p.x + gapX;
         float       nameY = p.y - (float)namePx * 0.5f;
         auto        lineY = [&](int i)
@@ -1089,9 +1211,8 @@ void Game::DrawGalaxyMap()
             }
             places.push_back({ { p.x + gapX, nameY, nameW, nameH }, false });
             places.push_back({ { p.x - gapX - nameW, nameY, nameW, nameH }, false });
-            places.push_back(
-                { { p.x - nameW * 0.5f, p.y - u(16.0f) - nameH, nameW, nameH }, false });
-            places.push_back({ { p.x - nameW * 0.5f, p.y + u(16.0f), nameW, nameH }, false });
+            places.push_back({ { p.x - nameW * 0.5f, p.y - gapX - nameH, nameW, nameH }, false });
+            places.push_back({ { p.x - nameW * 0.5f, p.y + gapX, nameW, nameH }, false });
             for (const Place& pl : places)
                 if (ok(pl.box))
                 {
@@ -1103,6 +1224,8 @@ void Game::DrawGalaxyMap()
                     break;
                 }
         }
+        if (s.id == selected)
+            DrawCircleLines((int)p.x, (int)p.y, u(13.0f), Fade(Ui::TEXT, 0.8f));
         // Uncharted (#144): a gate from somewhere known leads there, and that is all anyone
         // knows -- an empty ring and a designation, no numbers.
         if (!s.charted)
@@ -1119,8 +1242,6 @@ void Game::DrawGalaxyMap()
                                 : Ui::TEXT_DIM);
         if (cur)
             DrawCircleLines((int)p.x, (int)p.y, u(16.0f), Fade(Ui::ACCENT, 0.6f));
-        if (s.id == MapSelection())  // the star the sidebar is about (#513)
-            DrawCircleLines((int)p.x, (int)p.y, u(13.0f), Fade(Ui::TEXT, 0.8f));
         if (named)
         {
             Ui::Text(s.name.c_str(), (int)lx, (int)nameY, namePx, cur ? Ui::ACCENT : Ui::TEXT);
@@ -1150,20 +1271,22 @@ void Game::DrawGalaxyMap()
             // The controller as the ring's colour, and one short line under the name.
             DrawCircleLines((int)p.x, (int)p.y, ring, Fade(FactionColor(controller), 0.7f));
             if (showShort)
-                Ui::Text(shortText.c_str(), (int)lx, lineY(1), notePx,
-                         security >= 0.7f   ? Color{ 120, 210, 130, 255 }
-                         : security >= 0.4f ? GOLD
-                                            : Color{ 230, 120, 60, 255 });
+                Ui::Text(shortText.c_str(), (int)lx, lineY(1), notePx, SecurityColor(security));
         }
     }
 
     // The hovered star's block, last, over everything and inside the map (#671).
     if (!tip.empty())
     {
-        float w = 0.0f;
-        for (const TipLine& l : tip)
-            w = fmaxf(w, (float)Ui::TextWidth(l.text.c_str(), notePx));
+        float       w = 0.0f;
         const float pad = u(6.0f);
+        auto        width = [notePx](std::string_view text)
+        { return (float)Ui::TextWidth(std::string(text).c_str(), notePx); };
+        for (TipLine& l : tip)
+        {
+            l.text = Ui::Ellipsize(l.text, area.width - 2 * pad, width);
+            w = fmaxf(w, width(l.text));
+        }
         w += 2.0f * pad;
         const float h = (float)tip.size() * line + 2.0f * pad;
         float       x = m.x + u(18.0f);

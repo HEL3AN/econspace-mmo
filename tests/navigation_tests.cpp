@@ -126,6 +126,99 @@ TEST_CASE("an itinerary follows the ship, passes its waypoints, and keeps them t
     CHECK(n.Reached() == n.Path().size() - 1);
 }
 
+TEST_CASE("a map action produces at most one route order, including Travel while flying (#708)")
+{
+    using Action = Navigation::Action;
+    const WorldLoader::Universe u = Map();
+    Navigation                  n;
+    std::string                 why;
+    REQUIRE(n.SetPreference(u, "a", Route::Preference::Safer, 0, 0, why));
+    const auto plan = n.PlanRoute(Action::Plot, "d", u, At("a"), 0);
+    REQUIRE(plan.reason.empty());
+    CHECK_FALSE(plan.order.has_value());
+    const auto go = n.PlanRoute(Action::Travel, {}, u, At("a"), 0);
+    REQUIRE(go.order.has_value());
+    CHECK(go.order->destSystem == "d");
+    n.Begin(0);
+
+    // A change while the first order is still starting must replace that order too.
+    const auto via = n.PlanRoute(Action::AddWaypoint, "b", u, At("a"), 0);
+    REQUIRE(via.order.has_value());
+    CHECK(via.order->destSystem == "d");
+    CHECK(via.order->waypoints == Path{ "b" });
+    n.Begin(0);
+    n.Observe(At("a", 1), u, 0);
+    REQUIRE(n.State() == Navigation::Status::Travelling);
+
+    const auto before = n.ToJson();
+    for (Action action : { Action::Travel, Action::Plot, Action::AddWaypoint })
+    {
+        const auto failed = n.PlanRoute(action, "unknown", u, At("a", 1), 0);
+        CHECK_FALSE(failed.reason.empty());
+        CHECK_FALSE(failed.order.has_value());
+        CHECK(n.ToJson() == before);
+    }
+
+    const auto next = n.PlanRoute(Action::Travel, "e", u, At("a", 1), 0);
+    REQUIRE(next.reason.empty());
+    REQUIRE(next.order.has_value());
+    CHECK(next.order->kind == Orders::Kind::Route);
+    CHECK(next.order->destSystem == "e");
+    CHECK(next.order->waypoints.empty());
+    CHECK(next.order->preference == (int)Route::Preference::Safer);
+    CHECK(next.order->useWarp);
+    n.Begin(1);
+    n.Observe(At("a", 1), u, 0);
+    CHECK(n.State() == Navigation::Status::Starting);
+    n.Observe(At("a", 2), u, 0);
+    CHECK(n.State() == Navigation::Status::Travelling);
+    const auto edit = n.PlanRoute(Action::Plot, "c", u, At("a", 2), 0);
+    REQUIRE(edit.order.has_value());
+    CHECK(edit.order->destSystem == "c");
+}
+
+TEST_CASE("Travel to the saved destination rejoins the route through its remaining stops (#708)")
+{
+    using Action = Navigation::Action;
+    const WorldLoader::Universe u = Map();
+    Navigation                  n;
+    const auto                  go = n.PlanRoute(Action::Travel, "e", u, At("a"), 0);
+    REQUIRE(go.order.has_value());
+    n.Begin(0);
+    n.Pause("Stopped.");
+    for (const char* stop : { "b", "d" })
+    {
+        const auto via = n.PlanRoute(Action::AddWaypoint, stop, u, At("a", 1), 0);
+        REQUIRE(via.reason.empty());
+        CHECK_FALSE(via.order.has_value());
+    }
+    REQUIRE(n.PlanRoute(Action::Travel, {}, u, At("a", 1), 0).order.has_value());
+    n.Begin(1);
+    n.Observe(At("b", 2), u, 0);
+    Navigation back;
+    REQUIRE(back.FromJson(n.ToJson()));
+    REQUIRE(back.State() == Navigation::Status::Paused);
+
+    WorldLoader::Universe cut = u;
+    cut.links.clear();
+    const auto blocked = back.PlanRoute(Action::Travel, "e", cut, At("b", 2), 0);
+    CHECK_FALSE(blocked.order.has_value());
+    CHECK_FALSE(blocked.reason.empty());
+    CHECK(back.State() == Navigation::Status::Blocked);
+    CHECK(back.Waypoints() == Path{ "d" });
+
+    const auto resume = back.PlanRoute(Action::Travel, "e", u, At("b", 2), 0);
+    REQUIRE(resume.order.has_value());
+    CHECK(resume.order->destSystem == "e");
+    CHECK(resume.order->waypoints == Path{ "d" });
+    CHECK(back.Path() == Path{ "a", "b", "d", "e" });
+    CHECK(back.Reached() == 1);
+    back.Begin(2);
+    back.Observe(At("d", 3), u, 0);
+    back.Observe(At("e", 3, Orders::Status::Done), u, 0);
+    CHECK_FALSE(back.PlanRoute(Action::Travel, "e", u, At("e", 3), 0).order.has_value());
+}
+
 TEST_CASE("an itinerary is saved as it is and restored paused, and nonsense is refused")
 {
     const WorldLoader::Universe u = Map();

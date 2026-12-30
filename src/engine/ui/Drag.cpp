@@ -117,4 +117,45 @@ void Draw()
 }
 
 }  // namespace Drag
+
+void PanGesture::Press(int frame, Vector2 at, std::string_view target)
+{
+    frame_ = frame;
+    anchor_ = at;
+    target_ = target;
+    panning_ = false;
+}
+
+PanGesture::Step PanGesture::Update(int frame, Vector2 at, bool over, bool down, float threshold)
+{
+    Step step;
+    if (frame_ < 0)
+        return step;
+    if (!over || frame != frame_ + 1)
+    {
+        Cancel();
+        return step;
+    }
+
+    frame_ = frame;
+    // Include the last movement on release. Once panning, even returning
+    // exactly to the press point cannot turn this gesture back into a click.
+    if (panning_ || Vector2Distance(at, anchor_) >= threshold)
+    {
+        panning_ = true;
+        step.pan = Vector2Subtract(at, anchor_);
+        anchor_ = at;
+    }
+    else if (!down)
+        step.clicked = target_;
+    if (!down)
+        Cancel();
+    return step;
+}
+
+void PanGesture::Cancel()
+{
+    frame_ = -1;
+    target_.clear();
+}
 }  // namespace Ui

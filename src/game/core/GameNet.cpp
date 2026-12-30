@@ -262,7 +262,17 @@ void Game::BuildClientSnapshot()
             // and again whenever the server's index changes.
             WorldLoader::Universe u;
             if (Proto::DecodeUniverse(msg, u))
+            {
+                // The first observation can add a gate after the map opened at login.
+                // Fit it too, until the pilot has moved or zoomed the map (#708).
+                if (galaxyFitSize_.x > 0.0f && (u.systems.size() != universe_.systems.size() ||
+                                                u.links.size() != universe_.links.size()))
+                {
+                    galaxyInit_ = false;
+                    galaxyPan_.Cancel();
+                }
                 universe_ = std::move(u);
+            }
         }
         else if (type == "layout")
         {

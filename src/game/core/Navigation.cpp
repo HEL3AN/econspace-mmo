@@ -1,10 +1,49 @@
 #include "core/Navigation.h"
 
-#include "sim/Orders.h"
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <utility>
+
+Navigation::Result Navigation::PlanRoute(Action action, const std::string& system,
+                                         const WorldLoader::Universe& known,
+                                         const Proto::Snapshot& snapshot, double mass)
+{
+    // Replan resets Active(). Decide once, before the edit, whether the ship should fly it.
+    const bool         fly = action == Action::Travel || Active();
+    const std::string& here = snapshot.systemId;
+    std::string        why;
+    if (action == Action::Travel && (system.empty() || system == destination_))
+    {
+        if (destination_.empty())
+            return { {}, "No destination." };
+        if (!Refresh(known, here, mass, snapshot.time, why))
+            return { {}, why };
+    }
+    else if (action == Action::AddWaypoint)
+    {
+        if (!AddWaypoint(known, here, system, mass, snapshot.time, why))
+            return { {}, why };
+    }
+    else
+    {
+        if (system == here)
+            return { {}, "You are already there." };
+        if (!SetDestination(known, here, system, mass, snapshot.time, why))
+            return { {}, why };
+    }
+    if (!fly)
+        return {};
+    if (reached_ + 1 >= path_.size())
+        return { {}, "You are already there." };
+    Orders::Order order;
+    order.kind = Orders::Kind::Route;
+    order.destSystem = destination_;
+    order.waypoints = waypoints_;
+    order.preference = (int)preference_;
+    order.useWarp = true;
+    return { std::move(order), {} };
+}
 
 bool Navigation::Replan(const WorldLoader::Universe& known, const std::string& from, double mass,
                         double now, std::string& reason, const std::string& destination,

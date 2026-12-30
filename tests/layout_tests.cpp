@@ -555,6 +555,45 @@ TEST_CASE("content taller than its scrolling box is clipped, not spilled")
     CHECK(l.BoxOf("list").height == doctest::Approx(100.0f));
 }
 
+TEST_CASE("returning to the top of an overflowing list moves only the requested view (#708)")
+{
+    Layout l;
+    Monospaced(l);
+    const Rectangle area{ 0.0f, 0.0f, 200.0f, 160.0f };
+    auto            lists = [&]
+    {
+        for (uint32_t i = 0; i < 2; ++i)
+            l.Scroll(Box().Id("view", i).Grow(),
+                     [&]
+                     {
+                         l.Open(Box().Id("rows", i).GrowX().Height(Size::Fixed(240.0f)));
+                         l.Close();
+                     });
+        l.End();
+    };
+    l.Begin(area, 1.0f);
+    lists();
+    l.Begin(area, 1.0f);
+    REQUIRE_FALSE(l.ScrollAtEnd("view"));
+    REQUIRE_FALSE(l.ScrollAtEnd("view", 1));
+    l.ScrollToEnd("view");
+    l.ScrollToEnd("view", 1);
+    lists();
+    l.Begin(area, 1.0f);
+    lists();  // the indicators now have their measured extents
+    REQUIRE(l.BoxOf("rows", 1).y < l.BoxOf("view", 1).y);
+
+    l.Begin(area, 1.0f);
+    REQUIRE(l.ScrollAtEnd("view", 1));
+    l.ScrollToStart("view", 1);
+    CHECK_FALSE(l.ScrollAtEnd("view", 1));
+    CHECK(l.ScrollAtEnd("view"));
+    lists();
+    CHECK(l.BoxOf("rows", 1).y == doctest::Approx(l.BoxOf("view", 1).y));
+    CHECK(l.BoxOf("rows").y < l.BoxOf("view").y);
+    CHECK_MESSAGE(l.LastError().empty(), l.LastError());
+}
+
 TEST_CASE("what scrolls is laid out as wide as its view, and no wider")
 {
     // A scrolling box clips sideways as well, and a clipped axis lets children be as wide as

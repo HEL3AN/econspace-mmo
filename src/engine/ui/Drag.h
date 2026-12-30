@@ -69,4 +69,27 @@ bool Accepts(std::string_view accepts, std::string_view kind);
 void Draw();
 
 }  // namespace Drag
+
+// A pannable view keeps its own gesture, separate from drag-and-drop. A short
+// click belongs to the item under the press, even if its neighbours move.
+class PanGesture
+{
+public:
+    struct Step
+    {
+        Vector2     pan{};
+        std::string clicked;
+    };
+
+    void Press(int frame, Vector2 at, std::string_view target);
+    // Once per subsequent frame. Leaving the view or hiding it cancels the press.
+    Step Update(int frame, Vector2 at, bool over, bool down, float threshold);
+    void Cancel();
+
+private:
+    int         frame_ = -1;
+    Vector2     anchor_{};
+    std::string target_;
+    bool        panning_ = false;
+};
 }  // namespace Ui
