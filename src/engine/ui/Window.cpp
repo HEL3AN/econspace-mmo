@@ -221,14 +221,18 @@ void Window::DrawButtons(Rectangle bounds, const Chrome& chrome) const
     auto             button = [&](Rectangle r, Ui::Icon icon, bool lit = false)
     {
         const bool hot = chrome.owner && CheckCollisionPointRec(mouse, r);
-        if ((hot || lit) && !chrome.instrument && t.style.panel == Ui::PanelStyle::Overlay)
-            DrawRectangleRec(r, Ui::CommandFill(t, hot, lit));
+        const bool overlay = t.style.panel == Ui::PanelStyle::Overlay;
+        if (overlay)
+        {
+            if ((hot || lit) && !chrome.instrument)
+                DrawRectangleRec(r, Ui::CommandFill(t, hot, lit));
+        }
         else if (hot || lit || chrome.instrument)
             DrawRectangleRec(r, hot ? t.colors.border : lit ? t.colors.selected : t.colors.shade);
         const float side = std::min(r.height, Ui::Px(t.fontSize.title));
-        Ui::DrawIcon(icon,
-                     { r.x + (r.width - side) * 0.5f, r.y + (r.height - side) * 0.5f, side, side },
-                     hot || lit ? t.colors.accent : t.colors.dim);
+        const auto  draw = overlay && chrome.instrument ? Ui::DrawHudIcon : Ui::DrawIcon;
+        draw(icon, { r.x + (r.width - side) * 0.5f, r.y + (r.height - side) * 0.5f, side, side },
+             hot || lit ? t.colors.accent : t.colors.dim);
     };
     button(CloseButton(bounds), Ui::Icon::Close);
     button(CollapseButton(bounds), chrome.collapsed ? Ui::Icon::Expand : Ui::Icon::Collapse);
@@ -242,8 +246,6 @@ void Window::Draw(Rectangle bounds, const Chrome& chrome, Ui::Focus* focus,
     const Rectangle  bar = TitleBar(bounds);
     const bool       overlay = t.style.panel == Ui::PanelStyle::Overlay;
     const bool       controls = chrome.ShowControls(overlay);
-    if (chrome.instrument && overlay)
-        Ui::DrawSurface(ContentArea(bounds, true));
     if (chrome.instrument && controls)
     {
         // The strip still takes a drag while the grip is hidden.

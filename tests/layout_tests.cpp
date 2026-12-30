@@ -429,8 +429,11 @@ TEST_CASE("a scaled window switch keeps its icon and label in the allotted slot"
         }
 }
 
-TEST_CASE("the switch of a tab behind another window keeps its mark without the fill")
+TEST_CASE("a flat menu keeps a tab's mark but drops its fill behind another window")
 {
+    auto&      panel = Ui::MutableTheme().style.panel;
+    const auto saved = panel;
+    panel = Ui::PanelStyle::Flat;
     Layout l;
     Monospaced(l);
     for (bool shown : { false, true })
@@ -441,6 +444,43 @@ TEST_CASE("the switch of a tab behind another window keeps its mark without the 
         CHECK(Count(cmds, DrawCommand::Kind::Text) == 1);
         CHECK(Count(cmds, DrawCommand::Kind::Rect) == (shown ? 2 : 1));
     }
+    panel = saved;
+}
+
+TEST_CASE("an overlay menu marks an open window without a plate, even under the pointer")
+{
+    auto&      panel = Ui::MutableTheme().style.panel;
+    const auto saved = panel;
+    panel = Ui::PanelStyle::Overlay;
+    Layout l;
+    Monospaced(l);
+    auto frame = [&](bool open, bool shown, bool hover)
+    {
+        l.Begin(AREA, 1.5f, { hover, { AREA.x + 10, AREA.y + 10 } });
+        CHECK(l.Hovered("settings") == hover);
+        l.WindowSwitch("settings", "Settings", open, shown, { 64, 40 });
+        const auto& cmds = l.End();
+        CHECK(Count(cmds, DrawCommand::Kind::Text) == 1);
+        CHECK(Count(cmds, DrawCommand::Kind::Border) == 0);
+        CHECK(Count(cmds, DrawCommand::Kind::Rect) == (open ? 1 : 0));
+        int alpha = 0;
+        for (const auto& c : cmds)
+            if (c.kind == DrawCommand::Kind::Rect)
+            {
+                CHECK(c.box.x == doctest::Approx(AREA.x));
+                CHECK(c.box.width == doctest::Approx(l.U(Ui::CurrentTheme().metrics.tabMark)));
+                alpha = c.color.a;
+            }
+        return alpha;
+    };
+    for (bool hover : { false, true })
+    {
+        CHECK(frame(false, false, hover) == 0);
+        const int behind = frame(true, false, hover);
+        CHECK(behind > 0);
+        CHECK(frame(true, true, hover) > behind);
+    }
+    panel = saved;
 }
 
 TEST_CASE("a switch click belongs to its window, even when docking replaces the same slot")

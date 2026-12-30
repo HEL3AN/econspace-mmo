@@ -512,6 +512,16 @@ TEST_CASE("EconSpace keeps rows readable over bright and dark scenes")
     }
 }
 
+TEST_CASE("EconSpace HUD ink contrasts with its shadow even over a white object")
+{
+    const Ui::Theme t = Load("shipyard");
+    const auto&     c = t.colors;
+    const Color     shadow = Ui::Over(Ui::HudShadowColor(t), WHITE);
+    for (Color ink : { c.titleText, c.text, c.dim, c.accent, c.instrument, c.good, c.warn, c.bad,
+                       t.standing.own, Ui::ColourBlindStanding().own })
+        CHECK(Ui::Contrast(ink, shadow) >= Ui::MIN_TEXT_CONTRAST);
+}
+
 TEST_CASE("EconSpace commands stay translucent and distinguish hover and selection")
 {
     const Ui::Theme t = Load("shipyard");

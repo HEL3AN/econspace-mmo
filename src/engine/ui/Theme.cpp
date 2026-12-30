@@ -578,6 +578,11 @@ Color SurfaceColor(const Theme& t, bool instrument)
                                                               : t.colors.panel;
 }
 
+Color HudShadowColor(const Theme& t)
+{
+    return Faded(t.colors.backdrop, 0.86f);
+}
+
 Color CommandFill(const Theme& t, bool hot, bool selected, bool enabled)
 {
     const auto& c = t.colors;

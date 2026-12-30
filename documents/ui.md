@@ -31,7 +31,7 @@ should leave the controls for acting on it in reach.
 | Identify what the details describe | `Subject(name, context)` sets the context in the caption face above a wrapping name in the heading face | Station and role, good and tier, hull and berth, mission and board |
 | Read a value | `Field(label, value, color)` puts the value at the far edge | Volume, fee, estimated cost |
 | Read a fraction | `Gauge(label, fraction, color, note)` pairs tabular digits with a bar, with an optional short note | The same shield reading on Status and Target |
-| Switch windows | `WindowSwitch` marks open windows with a leading stripe and tint | The menu uses the desk's slots and fits them to the screen |
+| Switch windows | `WindowSwitch` marks open windows with a leading stripe. In EconSpace the stripe brightens for the visible tab | The menu uses the desk's slots and fits them to the screen |
 | Choose one view | `Tabs` inside a window, or a stack on the desk | Active missions and offers, or the windows at a station |
 | Reflect a continuing state | `ButtonRole::Selected` highlights the command and its label. The boolean button overload selects this role when true | The manoeuvre the ship is flying |
 | Commit a choice | `ButtonRole::Primary` adds a leading rule in EconSpace. Solid buttons use `accent` with `onAccent` text | Dock, accept a mission, buy the specified quantity, apply a fit |
@@ -425,6 +425,9 @@ placements keep working. Esc passes over it.
   along the bottom of a slot shows the cycle finishing even after switching off. Hover a
   slot for its state, cost, ammunition and reason for waiting when applicable. Where
   the horizontal rack has room next to one or two modules, P opens the scanner.
+  In EconSpace a short line above a slot marks hover. A running module changes
+  colour and shows On when space permits. A waiting module shows the reason.
+  Compact slots with no room for the state use a dot at the top right.
 - The manoeuvre follows the ship's destination even if a different object is selected.
   Hover over the speed to see the destination. Click Release there to leave an orbit,
   hold or follow. With Flight put away, the manoeuvre stays in
@@ -553,29 +556,36 @@ words that are.
 | `divider` | `solid`, `dashed` | `Layout::Divider` and a table's rule |
 | `barStyle` | `solid`, `striped`, `segmented` | `Layout::Bar` draws a solid strip, framed stripes or ten fixed cells with a fractional fill |
 | `shadow` | `none`, `soft`, `offset` | under each window: nothing; one blurred square stretched round it (a nine-patch, so it costs one fill); a hard copy down and to the right |
-| `panel` | `flat`, `glass`, `overlay` | Glass adds sheen, fading selections and accented corners. Overlay shares a translucent surface with the flight instruments. |
+| `panel` | `flat`, `glass`, `overlay` | Glass adds sheen, fading selections and accented corners. Overlay gives windows a translucent surface and leaves standalone instruments over the world. |
 | `glow` | 0 to 1 | a halo on titles, the chosen tab's underline, a lit button and bars; 0 draws none and costs nothing |
 | `blurPanel` | a colour, or `null` | the panel over the blurred world; `null` is a theme that never blurs |
 
 ### EconSpace surfaces
 
 Use compact Overview as the reference. `DrawSurface` draws a single layer for the
-title and content of a window or the full row of flight instruments. `SurfaceColor`
+title and content of a window. Compact Overview keeps this layer too. `SurfaceColor`
 uses the theme backdrop at 88% opacity. The fade ends inside the leading padding
 so text keeps its contrast even over a bright station. The desk masks intersections
 between ordinary windows to keep text from showing through. Window controls appear
 on hover and stay visible while pinned or collapsed.
 
 Use the title face and a rule below it. Use mixed-case labels for commands and
-`CommandFill` for their idle, hover, selected and disabled states. Flight modules
-share the hover and selected states with buttons. Fine dividers separate their
-idle hit areas. Keep the key, active state and cycle progress independent.
-Use `Box::Panel` for a sidebar and `DrawPopup` for menus, tooltips, notifications
+`CommandFill` for their idle, hover, selected and disabled states inside windows.
+Use `Box::Panel` for an inset sidebar and `DrawPopup` for context menus, tooltips, notifications
 and drag labels. Popups use a dense backing and a leading rule because they can
 cover other text.
 
+Standalone Flight, the cargo shortcut and the left window switches have no backing,
+including on hover and while active. Use `DrawHudText`, `DrawHudIcon` or
+`Layout::Draw(true)` to put the shadow on the strokes. Shadow each gauge division
+separately. Keep the spaces between readings clear and the full hit areas intact.
+Use marks for hover and open windows. Keep the module key, state and cycle legible
+independently. A stack containing Flight keeps its ordinary window surface.
+
 Check the whole group with Target, Cargo and Overview open together on bright
 and dark backgrounds. Include an overlap and a stack when reviewing the frame.
+Move Flight across a lit station ring and check idle, hovered and running modules,
+the scanner shortcut and the open menu.
 
 A widget asks for its corners with `Box::ThemeCorners()` rather than `Radius(metrics.radius)`,
 and a box can ask the painter for more with `Box::Paint(Ui::PAINT_...)` -- the flags travel

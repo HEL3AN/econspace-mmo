@@ -569,7 +569,14 @@ bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open
     const Theme& t = CurrentTheme();
     const auto&  m = t.metrics;
     const bool   hover = Hovered(id);
-    TextStyle    st = TextStyle::Strong().Tint(shown || hover ? t.colors.accent : t.colors.text);
+    const bool   overlay = t.style.panel == PanelStyle::Overlay;
+    // A window behind another tab still has a mark, fainter than the one in front.
+    const Color edge = overlay && !shown ? Faded(t.colors.accent, 0.5f) : t.colors.accent;
+    const Color ink = overlay && hover ? t.colors.titleText
+                      : shown || hover ? t.colors.accent
+                      : overlay        ? t.colors.dim
+                                       : t.colors.text;
+    TextStyle   st = TextStyle::Strong().Tint(ink);
     st.size = t.fontSize.small;
     // Use the rounded lengths Clay receives. On a short screen the icon moves beside
     // the label. With less than one line left the whole slot still takes the click.
@@ -586,15 +593,12 @@ bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open
             .Width(Size::Fixed(size.x))
             .Height(Size::Fixed(size.y))
             .Pad(0, mark, 0, 0)
-            .Fill(shown ? CommandFill(t, hover, true) : Color{}),
+            .Fill(shown && !overlay ? CommandFill(t, hover, true) : Color{}),
         [&]
         {
-            Open(Box()
-                     .Width(Size::Fixed(mark))
-                     .Height(Size::Grow())
-                     .Fill(open ? t.colors.accent : Color{}));
+            Open(Box().Width(Size::Fixed(mark)).Height(Size::Grow()).Fill(open ? edge : Color{}));
             Close();
-            Box body = Box().Grow().Fill(hover ? t.colors.hover : Color{});
+            Box body = Box().Grow().Fill(hover && !overlay ? t.colors.hover : Color{});
             if (stacked || !showLabel)
                 body.Column().Align(Align::Center, Align::Center);
             else
@@ -758,7 +762,7 @@ Rectangle Layout::BoxOf(std::string_view id, uint32_t index) const
 
 // --- Drawing --------------------------------------------------------------------------
 
-void Layout::Draw() const
+void Layout::Draw(bool overWorld) const
 {
     Render::Perf::Scope timed(Render::Perf::Section::Paint);
     // Clips nest -- a table's cells inside its scrolling body -- and raylib has one scissor
@@ -813,9 +817,15 @@ void Layout::Draw() const
                     clips.pop_back();
                 continue;
         }
-        ink[i] = at;
         if (at.width <= 0.0f || at.height <= 0.0f)
             continue;  // nothing to draw
+        if (overWorld && (c.kind == DrawCommand::Kind::Text || c.icon))
+        {
+            // A shadow may touch the clip even when its glyph fits just inside.
+            const float d = HudShadowWidth();
+            at = { at.x - d, at.y - d, at.width + d * 2, at.height + d * 2 };
+        }
+        ink[i] = at;
         if (clips.empty())
             place[i] = Place::Inside;
         else if (!Overlaps(clips.back(), at))
@@ -870,13 +880,9 @@ void Layout::Draw() const
                 break;
             case Place::Crossing: setScissor(&clipOf[i]); break;
         }
-        if (place[i] == Place::Cut)
+        if (place[i] == Place::Cut && c.kind == DrawCommand::Kind::Rect)
         {
-            if (c.kind == DrawCommand::Kind::Text)
-                DrawString(c.face, c.text, { r.x, CentredTop(c.face, c.px, r.y, r.height) }, c.px,
-                           c.color, &clipOf[i]);
-            else
-                DrawRectangleRec(Intersect(r, clipOf[i]), c.color);
+            DrawRectangleRec(Intersect(r, clipOf[i]), c.color);
             continue;
         }
         switch (c.kind)
@@ -887,7 +893,10 @@ void Layout::Draw() const
                     break;
                 if (c.icon)
                 {
-                    DrawIcon(*c.icon, r, c.color);
+                    if (overWorld)
+                        DrawHudIcon(*c.icon, r, c.color);
+                    else
+                        DrawIcon(*c.icon, r, c.color);
                     break;
                 }
                 if (c.mark != Mark::None)
@@ -938,8 +947,12 @@ void Layout::Draw() const
             case DrawCommand::Kind::Text:
             {
                 // The box is a line; the capitals sit in its middle, by the font's own metrics.
-                DrawString(c.face, c.text, { r.x, CentredTop(c.face, c.px, r.y, r.height) }, c.px,
-                           c.color);
+                const Vector2    pos{ r.x, CentredTop(c.face, c.px, r.y, r.height) };
+                const Rectangle* clip = place[i] == Place::Cut ? &clipOf[i] : nullptr;
+                if (overWorld)
+                    DrawHudText(c.face, c.text, pos, c.px, c.color, clip);
+                else
+                    DrawString(c.face, c.text, pos, c.px, c.color, clip);
                 break;
             }
             case DrawCommand::Kind::ClipBegin:

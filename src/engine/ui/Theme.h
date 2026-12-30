@@ -76,7 +76,7 @@ enum class PanelStyle
 {
     Flat,
     Glass,    // a sheen down from the top, and the cut corners drawn in the accent
-    Overlay,  // the same translucent surface as the flight instruments
+    Overlay,  // translucent windows and bare flight instruments
 };
 
 constexpr const char* DEFAULT_THEME = "shipyard";
@@ -237,6 +237,7 @@ Color Over(Color top, Color under);
 // Keep opacity relative to the source colour, including on an already translucent control.
 Color Faded(Color c, float alpha);
 Color SurfaceColor(const Theme& theme, bool instrument = false);
+Color HudShadowColor(const Theme& theme);
 Color CommandFill(const Theme& theme, bool hot, bool selected, bool enabled = true);
 // What every shipped theme is held to (theme_tests.cpp): text a player reads -- dim labels
 // included -- against the panel it is drawn on, and the size of body text at a scale of 1.

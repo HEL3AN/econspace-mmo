@@ -261,16 +261,19 @@ void Desk::Draw(Layer layer)
                 }
             c.dropTarget = layout_.Moving() && layout_.DropTarget(GetMousePosition()) == h;
             const Rectangle bounds = layout_.Rect(h);
-            // Reveal the world but mask text from lower windows in either stacking order.
-            // The empty drag strip above a standalone instrument stays transparent.
+            // Windows mask text underneath. A bare instrument has no surface to mask
+            // with, but its readings still need covering when a window crosses them.
             if (overlay)
             {
                 const Rectangle area = c.instrument ? Window::ContentArea(bounds, true) : bounds;
-                for (Rectangle behind : painted)
+                if (!(c.instrument && layout_.Spec(h).instrument))
                 {
-                    const Rectangle overlap = GetCollisionRec(area, behind);
-                    if (overlap.width > 0 && overlap.height > 0)
-                        DrawRectangleRec(overlap, CurrentTheme().colors.backdrop);
+                    for (Rectangle behind : painted)
+                    {
+                        const Rectangle overlap = GetCollisionRec(area, behind);
+                        if (overlap.width > 0 && overlap.height > 0)
+                            DrawRectangleRec(overlap, CurrentTheme().colors.backdrop);
+                    }
                 }
                 painted.push_back(area);
             }

@@ -73,6 +73,12 @@ void DrawPopup(Rectangle bounds, Color fill, Color edge, float width = 1.0f);
 
 void DrawIcon(Icon icon, Rectangle bounds, Color color);
 
+// Over open space the contrast follows the ink, leaving the gaps between controls clear.
+float HudShadowWidth();
+void  DrawHudText(Face face, std::string_view text, Vector2 pos, float px, Color color,
+                  const Rectangle* clip = nullptr);
+void  DrawHudIcon(Icon icon, Rectangle bounds, Color color);
+
 // --- Standing as a shape (#362) ---------------------------------------------------------
 // An instrument never says whose a thing is by colour alone: a red "hostile" and a green
 // "you" are one colour to a deuteranope. So every standing also has a shape, the same on

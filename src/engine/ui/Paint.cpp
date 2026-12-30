@@ -884,6 +884,43 @@ void DrawStripes(Rectangle r, Color color, float on, float off)
         DrawRectangleRec({ r.x + at, r.y, std::min(on, r.width - at), r.height }, color);
 }
 
+float HudShadowWidth()
+{
+    return std::max(1.0f, std::round(Px(CurrentTheme().metrics.border)));
+}
+
+namespace
+{
+// A close shadow on both sides of each stroke keeps even a one-pixel line readable
+// as a bright object moves past it. Whole pixels keep the font atlas aligned.
+template <typename Draw> void HudShadow(Color ink, Draw draw)
+{
+    const auto& t = CurrentTheme();
+    const float d = HudShadowWidth();
+    const Color shadow = Faded(HudShadowColor(t), ink.a / 255.0f);
+    draw(-d, 0, shadow);
+    draw(d, 0, shadow);
+    draw(0, -d, shadow);
+    draw(0, d, shadow);
+}
+}  // namespace
+
+void DrawHudText(Face face, std::string_view text, Vector2 pos, float px, Color color,
+                 const Rectangle* clip)
+{
+    HudShadow(color, [&](float dx, float dy, Color shadow)
+              { DrawString(face, text, { pos.x + dx, pos.y + dy }, px, shadow, clip); });
+    DrawString(face, text, pos, px, color, clip);
+}
+
+void DrawHudIcon(Icon icon, Rectangle bounds, Color color)
+{
+    HudShadow(
+        color, [&](float dx, float dy, Color shadow)
+        { DrawIcon(icon, { bounds.x + dx, bounds.y + dy, bounds.width, bounds.height }, shadow); });
+    DrawIcon(icon, bounds, color);
+}
+
 void DrawGlowString(Face face, std::string_view text, Vector2 pos, float px, Color color,
                     Color glow)
 {

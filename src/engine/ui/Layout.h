@@ -399,7 +399,9 @@ public:
     void Begin(Rectangle area, float scale);  // no pointer at all: a test, or a picture
     // Solves the layout; the commands are valid until the next Begin.
     const std::vector<DrawCommand>& End();
-    void                            Draw() const;  // draws End()'s commands through raylib
+    // Draw End()'s commands through raylib. On a bare HUD, give the lettering and icons
+    // a shadow so they stay readable when a bright object passes underneath.
+    void Draw(bool overWorld = false) const;
 
     // --- Structure -----------------------------------------------------------------
     void                       Open(const Box& box);

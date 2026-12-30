@@ -725,7 +725,7 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
     { return std::string(TextFormat("%s  -  %.0f", rows[r].name.c_str(), rows[r].distance)); };
 
     const bool overlay = t.style.panel == Ui::PanelStyle::Overlay;
-    if (compact && !overlay)
+    if (compact)
         Ui::DrawSurface(f.Area());
 
     L.Begin(f);
@@ -1496,6 +1496,7 @@ void Game::DrawQuick()
     const auto& m = t.metrics;
     const auto& c = t.colors;
     const auto& p = snapshot_.player;
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
     const bool  open = desk_.IsOpen(WIN_FLYOUT);
     Ui::Layout& L = quickLayout_;
     L.Begin(desk_.SurfaceFrame(WIN_MENUBAR, quickBounds_));
@@ -1533,8 +1534,14 @@ void Game::DrawQuick()
                                 .Width(badge)
                                 .Height(badge)
                                 .Align(Align::Center, Align::Center)
-                                .Border(c.border, m.border),
-                            [&] { L.Text("I", digits); });
+                                .Border(overlay ? Color{} : c.border, m.border),
+                            [&]
+                            {
+                                if (overlay)
+                                    L.Text("[I]", { Ui::Face::Strong, t.fontSize.label, c.dim });
+                                else
+                                    L.Text("I", digits);
+                            });
                   });
               L.Row(Box()
                         .Id(WIN_FLYOUT)
@@ -1555,9 +1562,10 @@ void Game::DrawQuick()
     if (L.Clicked(WIN_FLYOUT))
         menuToggle_ = WIN_FLYOUT;
     L.End();
-    L.Draw();
-    Ui::DrawIcon(Ui::Icon::Cargo, L.BoxOf("box"), c.text);
-    Ui::DrawIcon(open ? Ui::Icon::Close : Ui::Icon::Overview, L.BoxOf("list"), c.text);
+    L.Draw(overlay);
+    const auto icon = overlay ? Ui::DrawHudIcon : Ui::DrawIcon;
+    icon(Ui::Icon::Cargo, L.BoxOf("box"), c.text);
+    icon(open ? Ui::Icon::Close : Ui::Icon::Overview, L.BoxOf("list"), c.text);
 }
 
 // The menu bar down the left edge, laid out like a window (#297): one button per window,
@@ -1574,6 +1582,7 @@ void Game::DrawMenuBar(const char* owner)
 
     const Ui::Theme& t = Ui::CurrentTheme();
     const auto&      m = t.metrics;
+    const bool       overlay = t.style.panel == Ui::PanelStyle::Overlay;
     Ui::Layout&      L = menuLayout_;
     const Rectangle  area{ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ };
     L.Begin(desk_.SurfaceFrame(owner, area));
@@ -1595,7 +1604,7 @@ void Game::DrawMenuBar(const char* owner)
     const float scale = L.ScaleFactor();
     const Vector2 size{ m.menuBar, height / scale };
 
-    L.Column(Box().Grow().Pad(0, gap / scale).Fill(t.colors.shade),
+    L.Column(Box().Grow().Pad(0, gap / scale).Fill(overlay ? Color{} : t.colors.shade),
              [&]
              {
                  for (size_t i = 0; i < items.size(); ++i)
@@ -1618,15 +1627,20 @@ void Game::DrawMenuBar(const char* owner)
                  }
              });
     L.End();
-    L.Draw();
+    L.Draw(overlay);
+    const auto icon = overlay ? Ui::DrawHudIcon : Ui::DrawIcon;
     for (const auto& slot : items)
     {
-        const Color ink = slot.shown || L.Hovered(slot.id) ? t.colors.accent
-                          : slot.open                      ? t.colors.text
-                                                           : t.colors.dim;
-        Ui::DrawIcon(slot.style.icon, L.BoxOf(slot.id, 1), ink);
+        const bool  hot = L.Hovered(slot.id);
+        const Color ink = overlay && hot      ? t.colors.titleText
+                          : slot.shown || hot ? t.colors.accent
+                          : slot.open         ? t.colors.text
+                                              : t.colors.dim;
+        icon(slot.style.icon, L.BoxOf(slot.id, 1), ink);
     }
-    DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, L.U(m.border), t.colors.border);
+    if (!overlay)
+        DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, L.U(m.border),
+                   t.colors.border);
 }
 
 // The module bar (#619 slice 3, documents/combat_and_flight.md 3.5): the status window's WPN chip
@@ -2068,10 +2082,12 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
     }
     build({ full.x + shift.x, full.y + shift.y, full.width, full.height }, !hintPass, hintPass,
           hintPass ? plateBottom : 0.0f);
-    L.Draw();
+    const bool overWorld = flying && t.style.panel == Ui::PanelStyle::Overlay;
+    L.Draw(overWorld);
     if (flying && !hintPass && si)
     {
-        Ui::DrawIcon(Ui::Icon::Station, L.BoxOf("system-mark"), t.colors.instrument);
+        const auto icon = overWorld ? Ui::DrawHudIcon : Ui::DrawIcon;
+        icon(Ui::Icon::Station, L.BoxOf("system-mark"), t.colors.instrument);
         if (quick)
             quickBounds_ = L.BoxOf("quick");
     }
