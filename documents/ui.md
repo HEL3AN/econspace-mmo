@@ -165,8 +165,10 @@ values come from the window's model.
 | Scrolling column | `L.Scroll(Box().Id("list").Grow(), [&]{ ... })` | -- |
 | Table | `L.Table(spec)` | `TableEvents`: `hovered`, `clicked`, `rightClicked`, `sorted` |
 | Tabs | `L.Tabs("tabs", labels, selected)` | true when `selected` changed |
+| Picker | `L.Picker("source", index, count, label)` | selected index, or -1 for an empty list |
 | Text field | `L.TextField("name", text, options)` | `EditResult`: `changed`, `submitted` |
 | Number field | `L.NumberField("range", value, lo, hi, "%.0f")` | true when `value` changed |
+| Whole units | `L.WholeField("units", value, lo, hi)` | true when the integral value changed |
 | Slider | `L.Slider("zoom", value, lo, hi, logarithmic)` | true while it moves `value` |
 | Tooltip | `L.Tooltip("orbit", "Circle it at this range")` | -- |
 
@@ -195,6 +197,12 @@ values come from the window's model.
   A cell too long for its column ends in `..` (`Ui::Ellipsize`). Clicking the sorted
   heading again reverses the order only if `reversible` -- the overview's model always
   lists hostiles first, which a reversed list would put last.
+  Supply `rowKey` for a changing list with stable ids. A press follows the row shown
+  under the pointer into the refreshed list and is discarded if that row disappeared.
+  The event still gives the row's current index.
+- **Picker** calls `label(index)` on the new selection in the frame an arrow is pressed.
+  Both arrows disappear with fewer than two choices. Store the selected item's identity
+  between frames if the list can change.
 - **TextField** edits a `std::string` in place. A click takes the keyboard; Enter submits
   and lets go; Esc lets go. `TakeFocus(id)` hands it the keyboard without a click (N on the
   map).
@@ -202,6 +210,8 @@ values come from the window's model.
   shown dim. Enter, or a click anywhere else, takes the number, clamped to `[lo, hi]`; Esc
   puts the old one back. Paired with a `Slider` on the same value, it is how a window asks
   for a distance (the selected-item window's range).
+  **WholeField** takes the same input but drops the fractional part when committing it.
+  The resulting units match the integer sent in an exchange order.
 - **Tooltip** shows its text once the cursor has rested on the element a moment. It is drawn
   by `Ui::DrawTooltip()` at the end of the HUD, after the popups, so nothing covers it.
 
@@ -485,6 +495,8 @@ The windows in the `docked` context resize, group and stack as tabs like any oth
 | Market | `market` | a table of commodities (price, hold, what the hold is worth here); sell an amount or all |
 | Hangar | `hangar` | a table of hulls (flown, owned, or the price here); switch, or buy |
 | Missions | `missions` | the same window as in space, opened on the board's offers or on a mission to hand in |
+| Trade | `trade` | invite a pilot or review both sides of a direct exchange |
+| Contracts | `board` | browse offers, post an exchange or hire a courier |
 
 Status, missions, settings and the map are in no context and stay; the selected item, the
 overview, the radar and the sensor screen are `space`'s and come back on undocking as they
@@ -495,6 +507,17 @@ What the market and hangar list is `StationList` (`src/game/core/StationList.h`)
 `station_list_tests.cpp`: a sale pays the price times the trading skill times the standing
 multiplier, the server's sum, and a hull whose hold is smaller than the cargo, or that costs
 more than the account holds, says so instead of offering a button the server would refuse.
+
+Trade keeps the partner, fee and final actions in view. The two sides stack on narrow
+windows. Each change brings the review back to the top. Confirm applies only to the
+displayed revision after the review delay. A pilot can take back a line or cancel.
+
+Contracts keeps the chosen contract by id. If it disappears, the pilot must select
+another before acting. The courier terms show the route, reward, collateral at risk
+and deadline. A posting draft accepts goods dragged from Cargo and tracks the source
+and type. Missing goods and assets block publication until the pilot resolves them.
+Both forms show the posting charge with the payment due. A click that changes those
+terms cannot also publish them. The server validates and settles every order.
 
 ## Theme and scale
 

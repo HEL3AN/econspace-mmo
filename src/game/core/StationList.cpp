@@ -1,9 +1,51 @@
 #include "core/StationList.h"
+#include "sim/Protocol.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace StationList
 {
+
+const Proto::DealView* SelectedContract(const std::vector<Proto::DealView>& board, int& id)
+{
+    if (id == 0 && !board.empty())
+        id = board.front().id;
+    for (const auto& deal : board)
+        if (deal.id == id)
+            return &deal;
+    return nullptr;
+}
+
+int OfferIndex(const std::vector<const Proto::OfferView*>& offers, const std::string& ref)
+{
+    if (!ref.empty())
+        for (size_t i = 0; i < offers.size(); ++i)
+            if (offers[i]->ref == ref)
+                return (int)i;
+    return -1;
+}
+
+std::string PostingProblem(const Proto::Act::Board& order, bool feeKnown, double fee,
+                           double balance)
+{
+    if (!feeKnown)
+        return "Waiting for the posting fee.";
+    if (order.kind == "courier")
+    {
+        if (order.giving.goods.empty())
+            return "Choose cargo and enter the quantity to deliver.";
+        if (order.giving.credits < 1)
+            return "Enter a reward for the courier.";
+        if (order.dest.empty())
+            return "Choose a destination station.";
+    }
+    else if (order.giving.Empty())
+        return "Offer goods, credits or an asset to post an exchange.";
+    if (!order.corp && order.giving.credits + fee > std::floor(balance))
+        return "You need enough credits for both the offer and the posting fee.";
+    return {};
+}
 
 int MarketRow::BuyLimit(int freeVolume, double money) const
 {

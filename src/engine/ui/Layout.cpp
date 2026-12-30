@@ -702,6 +702,33 @@ void Layout::Chip(std::string_view label, bool on, Color onColor)
         [&] { Text(label, TextStyle::Caption().Tint(on ? onColor : t.colors.dim)); });
 }
 
+int Layout::Picker(const std::string& id, int current, int count,
+                   const std::function<std::string(int)>& label)
+{
+    const auto& m = CurrentTheme().metrics;
+    current = count > 0 ? std::clamp(current, 0, count - 1) : -1;
+    // Both arrows must update the label in the same frame as the dependent fields.
+    if (count > 1 && Clicked(id + "/prev"))
+        current = (current + count - 1) % count;
+    else if (count > 1 && Clicked(id + "/next"))
+        current = (current + 1) % count;
+    auto step = [&](const char* key, const char* text)
+    {
+        if (count > 1)
+            Row(Box().Width(Size::Fixed(m.buttonHeight + m.padding)),
+                [&] { Button(id + key, text); });
+    };
+    Row(Box().GrowX().Gap(m.gap).Align(Align::Start, Align::Center),
+        [&]
+        {
+            step("/prev", "<");
+            Column(Box().GrowX(), [&]
+                   { Text(current < 0 ? "None" : label(current), TextStyle::Strong().Wrap()); });
+            step("/next", ">");
+        });
+    return current;
+}
+
 void Layout::FormRowBegin(std::string_view label)
 {
     const Theme& t = CurrentTheme();
@@ -1436,11 +1463,12 @@ TableEvents Layout::Table(const TableSpec& s)
                                  {
                                      for (int r = 0; r < s.rows; r++)
                                      {
-                                         const bool hover = inView && Hovered(row, (uint32_t)r);
+                                         const uint32_t key = s.rowKey ? s.rowKey(r) : (uint32_t)r;
+                                         const bool     hover = inView && Hovered(row, key);
                                          if (hover)
                                          {
                                              if (s.tooltip)
-                                                 Tooltip(row, s.tooltip(r), (uint32_t)r);
+                                                 Tooltip(row, s.tooltip(r), key);
                                              ev.hovered = r;
                                              if (pointer_.pressed)
                                              {
@@ -1457,7 +1485,7 @@ TableEvents Layout::Table(const TableSpec& s)
                                          if (!lit && hover)
                                              fill = t.colors.hover;
                                          Row(Box()
-                                                 .Id(row, (uint32_t)r)
+                                                 .Id(row, key)
                                                  .GrowX()
                                                  .Height(Size::Fixed(rowHeight))
                                                  .Fill(fill)
@@ -1707,6 +1735,17 @@ EditResult Layout::TextField(std::string_view id, std::string& text, const TextF
 
 bool Layout::NumberField(std::string_view id, float& value, float lo, float hi, const char* format)
 {
+    return NumericField(id, value, lo, hi, format, false);
+}
+
+bool Layout::WholeField(std::string_view id, float& value, float lo, float hi)
+{
+    return NumericField(id, value, lo, hi, "%.0f", true);
+}
+
+bool Layout::NumericField(std::string_view id, float& value, float lo, float hi, const char* format,
+                          bool whole)
+{
     bool              changed = false;
     const std::string key(id);
     // What was typed becomes the value -- if it is a number -- clamped to what is allowed.
@@ -1720,9 +1759,10 @@ bool Layout::NumberField(std::string_view id, float& value, float lo, float hi, 
         const float v = std::strtof(begin, &end);
         if (end != begin)
         {
-            const float c = std::clamp(v, lo, hi);
-            changed = c != value;
-            value = c;
+            const float clamped = std::clamp(v, lo, hi);
+            const float next = whole ? std::trunc(clamped) : clamped;
+            changed = next != value;
+            value = next;
         }
         edits_.erase(it);
     };

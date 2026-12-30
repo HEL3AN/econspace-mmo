@@ -40,6 +40,7 @@ struct Rules
 {
     WorldRules::Contracts contracts = WorldRules::ContractRules();
     WorldRules::Jobs      jobs = WorldRules::JobRules();
+    WorldRules::Exchange  exchange = WorldRules::ExchangeRules();
     Rules()
     {
         WorldRules::Contracts c;
@@ -52,6 +53,7 @@ struct Rules
     {
         WorldRules::SetContractRules(contracts);
         WorldRules::SetJobRules(jobs);
+        WorldRules::SetExchangeRules(exchange);
     }
 };
 
@@ -162,6 +164,47 @@ TEST_CASE("the contract rules read, and an impossible one is an error (#343)")
     CHECK_FALSE(loads("\"premiumShort\": 0.4", "\"premiumShort\": 0.7"));
     CHECK_FALSE(loads("\"maxAmount\": 40", "\"maxAmount\": 5"));
     REQUIRE(WorldRules::Load(DATA + "world_rules.json"));
+}
+
+TEST_CASE("the contract board and receipts name the fractional fees that were paid (#704)")
+{
+    GoodsFile  file;
+    Rules      r;
+    Simulation sim;
+    StartServer(sim);
+    const Scene    scene = FindScene(sim);
+    ClientSession& issuer = DockedAt(sim, scene);
+    ClientSession& taker = DockedAt(sim, scene);
+    issuer.accountName = "issuer";
+    taker.accountName = "taker";
+    issuer.account.SetMoney(1000);
+    taker.account.SetMoney(1000);
+    auto rules = r.exchange;
+    rules.postingFee = 1.25;
+    WorldRules::SetExchangeRules(rules);
+
+    Proto::Act::Board post;
+    post.action = "post";
+    post.giving.credits = 75;
+    sim.ApplyBoard(issuer, post);
+    CHECK(issuer.account.GetMoney() == doctest::Approx(1000 - 75 - 1.25));
+    REQUIRE_FALSE(issuer.journal.empty());
+    CHECK(issuer.journal.back().text.find("1.25 cr to post") != std::string::npos);
+    CHECK(Obs::DescribeDestinations({}, rules.postingFee).find("1.25 cr") != std::string::npos);
+
+    // At the market's 2% rate this costs 1.50 cr, even though a pilot needs 2 whole credits.
+    const auto board = sim.BoardFor(taker);
+    REQUIRE(board.size() == 1);
+    REQUIRE(board.front().fee == doctest::Approx(1.50));
+    CHECK(Obs::DescribeBoard(board, sim.Time()).find("market fee to take it 1.50 cr") !=
+          std::string::npos);
+    Proto::Act::Board accept;
+    accept.action = "accept";
+    accept.id = board.front().id;
+    sim.ApplyBoard(taker, accept);
+    CHECK(taker.account.GetMoney() == doctest::Approx(1000 + 75 - 1.50));
+    REQUIRE_FALSE(taker.journal.empty());
+    CHECK(taker.journal.back().text.find("market fee 1.50 cr") != std::string::npos);
 }
 
 TEST_CASE("a short market posts a contract between selling and buying there, if near is cheaper "

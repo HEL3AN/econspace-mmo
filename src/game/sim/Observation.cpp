@@ -1233,9 +1233,8 @@ std::string DescribeDestinations(const std::vector<std::string>& destinations, d
 {
     std::string out;
     if (postingFee > 0.0)
-        out += Fmt("POSTING a contract costs %.0f cr, and the goods and any reward are held "
-                   "from the moment it is posted\n",
-                   postingFee);
+        out += "POSTING a contract costs " + Exchange::FeeText(postingFee) +
+               ", and the goods and any reward are held from the moment it is posted\n";
     if (destinations.empty())
         return out + "No station you know keeps hangars to send a courier contract to.\n";
     out += "COURIER DESTINATIONS you may name (dest: the whole line, or just the station's name "
@@ -1276,8 +1275,8 @@ std::string DescribeTrade(const Proto::TradeView& t)
         return line;
     };
     out += Fmt("TRADE  with %s, revision %d (a confirm must carry it; any change moves it); fee "
-               "%.0f cr each\n",
-               t.with.c_str(), t.rev, t.fee);
+               "%s each\n",
+               t.with.c_str(), t.rev, Exchange::FeeText(t.fee).c_str());
     out += side(t.mine, "you");
     out += side(t.theirs, t.with.c_str());
     if (!t.problem.empty())
@@ -1323,7 +1322,7 @@ std::string DescribeBoard(const std::vector<Proto::DealView>& board, double now)
                               : "; the issuer bears the rest of the goods' value if they are lost "
                                 "(your risk is the collateral you would put up)";
             if (d.fee > 0.0)
-                out += Fmt("; market fee out of the reward %.0f cr", d.fee);
+                out += "; market fee out of the reward " + Exchange::FeeText(d.fee);
             if (d.quoteFee > 0.0)
                 out += Fmt("; for comparison, the freight service charges %.0f cr and takes %.0f h",
                            d.quoteFee, d.quoteHours);
@@ -1357,8 +1356,8 @@ std::string DescribeBoard(const std::vector<Proto::DealView>& board, double now)
         out += Fmt("#%d  %s%s at %s%s: gives %s, for %s; ", d.id, d.issuer.c_str(),
                    d.to.empty() ? "" : (" -> " + d.to).c_str(), d.place.c_str(),
                    d.here ? " (here)" : "", gives.c_str(), bundle(d.ask, d.askCredits, {}).c_str());
-        out += Fmt("%.1f days left; market fee to take it %.0f cr", (d.deadline - now) / 86400.0,
-                   d.fee);
+        out += Fmt("%.1f days left; market fee to take it ", (d.deadline - now) / 86400.0) +
+               Exchange::FeeText(d.fee);
         if (d.mine)
             out += "  [yours: deal_act cancel with id]";
         else if (d.canAccept)

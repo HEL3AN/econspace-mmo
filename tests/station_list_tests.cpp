@@ -9,7 +9,75 @@
 #include <string>
 #include <vector>
 
-// What the station's market and hangar windows list (#297), decided without a window.
+// What the station windows list, decided without a window.
+
+TEST_CASE("StationList: a contract selection follows its ID and never falls through to a neighbour")
+{
+    int                          id = 0;
+    std::vector<Proto::DealView> board;
+    CHECK_FALSE(StationList::SelectedContract(board, id));
+    board.resize(3);
+    board[0].id = 12;
+    board[1].id = 45;
+    board[2].id = 99;
+    CHECK(StationList::SelectedContract(board, id) == &board[0]);
+    CHECK(id == 12);
+    id = 45;
+    board.erase(board.begin());
+    CHECK(StationList::SelectedContract(board, id) == &board[0]);
+    std::swap(board[0], board[1]);
+    CHECK(StationList::SelectedContract(board, id) == &board[1]);
+    board.pop_back();
+    CHECK_FALSE(StationList::SelectedContract(board, id));
+    CHECK(id == 45);
+    id = 99;
+    CHECK(StationList::SelectedContract(board, id) == &board[0]);
+}
+
+TEST_CASE("StationList: offer pickers resolve the actual stack or asset after a refresh")
+{
+    std::vector<InventoryList::Row> rows(2);
+    rows.front().type = Good::Ice();
+    rows.back().type = Good::Iron();
+    const int iron = Good::Iron().Index();
+    CHECK(InventoryList::RowIndex(rows, iron) == 1);
+    rows.erase(rows.begin());
+    CHECK(InventoryList::RowIndex(rows, iron) == 0);
+    CHECK(InventoryList::RowIndex(rows, Good::Ice().Index()) == -1);
+    Proto::OfferView a, b;
+    a.ref = "ship1";
+    b.ref = "ship2";
+    CHECK(StationList::OfferIndex({ &a, &b }, b.ref) == 1);
+    CHECK(StationList::OfferIndex({ &b }, b.ref) == 0);
+    CHECK(StationList::OfferIndex({ &a }, b.ref) == -1);
+    CHECK(StationList::OfferIndex({ &a }, "") == -1);
+}
+
+TEST_CASE("StationList: posting shows the fee, the giver's funds and the courier's separate risk")
+{
+    Proto::Act::Board order;
+    order.action = "post";
+    const auto problem = [&](double balance)
+    { return StationList::PostingProblem(order, true, 25.0, balance); };
+    CHECK_FALSE(problem(500).empty());
+    order.giving.credits = 100;
+    CHECK_FALSE(StationList::PostingProblem(order, false, 0, 500).empty());
+    CHECK_FALSE(problem(124.9).empty());
+    CHECK(problem(125).empty());
+    order.corp = true;
+    CHECK(problem(0).empty());  // the server checks the treasury
+    order.corp = false;
+    order.kind = "courier";
+    CHECK_FALSE(problem(500).empty());
+    order.giving.goods.push_back({ Good::Iron().Index(), 4, "" });
+    CHECK_FALSE(problem(500).empty());
+    order.dest = "Yards, Solendor";
+    CHECK(problem(125).empty());
+    order.collateral = 350;
+    CHECK(problem(125).empty());  // posted by the carrier
+    order.giving.credits = 0;
+    CHECK_FALSE(problem(500).empty());
+}
 
 TEST_CASE("StationList: buying into the hangar uses its own volume and the same money and stock")
 {

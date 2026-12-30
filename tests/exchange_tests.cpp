@@ -214,6 +214,27 @@ TEST_CASE("a direct trade moves goods and credits at once, when both have confir
     CHECK(w.sim.TradeViewFor(ann).mine.goods.empty());
 }
 
+TEST_CASE("both pilots see the fractional share of the market fee they paid (#704)")
+{
+    World          w;
+    ClientSession& ann = w.Pilot("ann", 1000);
+    ClientSession& bob = w.Pilot("bob", 1000);
+    w.Dock(ann);
+    w.Dock(bob);
+    w.Open(ann, bob);
+    w.Act(ann, "put", "", w.Credits(75));
+    const auto trade = w.sim.TradeViewFor(bob);
+    REQUIRE(trade.fee == doctest::Approx(0.75));
+    CHECK(Obs::DescribeTrade(trade).find("fee 0.75 cr each") != std::string::npos);
+    w.Confirm(ann);
+    w.Confirm(bob);
+
+    CHECK(ann.account.GetMoney() == doctest::Approx(1000 - 75 - 0.75));
+    CHECK(bob.account.GetMoney() == doctest::Approx(1000 + 75 - 0.75));
+    CHECK(Told(ann, "Fee 0.75 cr each."));
+    CHECK(Told(bob, "Fee 0.75 cr each."));
+}
+
 TEST_CASE("what is confirmed is what was seen: a change un-confirms both, an old revision is "
           "refused (#473)")
 {
@@ -241,6 +262,48 @@ TEST_CASE("what is confirmed is what was seen: a change un-confirms both, an old
     CHECK_FALSE(w.sim.TradeViewFor(bob).mine.confirmed);
     CHECK(ann.ship->GetCargoAmount(Good::Iron()) == 40);
     CHECK(bob.ship->GetCargoAmount(Good::Iron()) == 0);
+}
+
+TEST_CASE("taking back a trade line keeps the same good from another container (#704)")
+{
+    World          w;
+    ClientSession& ann = w.Pilot("ann");
+    ClientSession& bob = w.Pilot("bob");
+    w.Dock(ann);
+    w.Dock(bob);
+    const int iron = Good::Iron().Index();
+    REQUIRE(ann.ship->AddCargo(Good::Iron(), 20));
+    REQUIRE(w.sim.MoveGoods(ann, "hold", "hangar", iron, 8) == 8);
+    w.Open(ann, bob);
+    w.Act(ann, "put", "", w.Of(Good::Iron(), 12));
+    Exchange::Bundle stored;
+    stored.goods.push_back({ iron, 8, "hangar" });
+    w.Act(ann, "put", "", stored);
+    w.Act(bob, "put", "", w.Credits(100));
+    w.Confirm(bob);
+
+    // Take back the exact line Ann sees, including the source of the drag from Cargo.
+    const auto before = w.sim.TradeViewFor(ann);
+    REQUIRE(before.theirs.confirmed);
+    REQUIRE(before.mine.goods.size() == 2);
+    Exchange::Bundle back;
+    for (const auto& g : before.mine.goods)
+        if (g.from == "hangar")
+            back.goods.push_back(g);
+    REQUIRE(back.goods.size() == 1);
+    w.Act(ann, "withdraw", "", back);
+    const auto after = w.sim.TradeViewFor(bob);
+    CHECK(after.rev != before.rev);
+    CHECK_FALSE(after.mine.confirmed);
+    CHECK(after.mine.credits == 100);
+    REQUIRE(after.theirs.goods.size() == 1);
+    CHECK(after.theirs.goods[0].from == "hold");
+    CHECK(after.theirs.goods[0].amount == 12);
+
+    w.Act(ann, "cancel");
+    CHECK(w.sim.TradeViewFor(bob).with.empty());
+    CHECK(ann.ship->GetCargoAmount(Good::Iron()) == 12);
+    CHECK(w.sim.HangarViewFor(ann).goods[(size_t)iron] == 8);
 }
 
 TEST_CASE("a trade that fails a check changes nothing, and says why (#473)")

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -9,6 +11,15 @@
 // free text: every line is a thing the server checks and describes back.
 namespace Exchange
 {
+
+// A receipt shows the fee charged, including fractions of a credit. The whole-credit
+// balance required to cover a charge is a separate figure used in refusals.
+inline std::string FeeText(double fee)
+{
+    char text[64];
+    std::snprintf(text, sizeof text, fee == std::floor(fee) ? "%.0f cr" : "%.2f cr", fee);
+    return text;
+}
 
 // Goods and modules (modules are goods, #472 slice 10): `amount` units of resource `type`,
 // taken from the container `from` as InventoryList names them -- "hold" when empty.

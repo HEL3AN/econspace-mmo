@@ -126,6 +126,9 @@ struct Row
 std::vector<Row> Rows(const Container& c, const std::vector<float>& prices,
                       std::string_view filter = {});
 
+// Find a selected good again after a hold update. A missing stack returns -1.
+int RowIndex(const std::vector<Row>& rows, int typeIndex);
+
 // How many of a good a move can carry: no more than wanted, than `from` has, than `to` has
 // room for. The server counts again; this is what a button offers.
 int Movable(const Container& from, const Container& to, ResourceType type, int wanted);

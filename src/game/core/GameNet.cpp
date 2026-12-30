@@ -357,7 +357,18 @@ void Game::BuildClientSnapshot()
                 assets_ = s.player.assets;
                 assetsHeard_ = true;
             }
-            if (s.player.hasOffers)  // the answer to a deal action "list" (#473 slice 5)
+            // Fees, accessible assets and courier routes are specific to the current dock.
+            if (offersStation_ != s.player.dockedStationId)
+            {
+                offersStation_ = s.player.dockedStationId;
+                offers_.clear();
+                destinations_.clear();
+                postingFee_ = 0.0;
+                offersHeard_ = false;
+                offersAsked_ = -1000.0;
+            }
+            if (s.player.hasOffers &&
+                s.player.docked)  // the answer to a deal action "list" (#473 slice 5)
             {
                 offers_ = s.player.offers;
                 destinations_ = s.player.destinations;
