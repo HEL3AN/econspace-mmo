@@ -105,6 +105,8 @@ Entity* Game::FindEntityById(int id) const
 // resets the proxies (they'll be rebuilt from the new layout + snapshot).
 void Game::ApplyLayout(const Proto::SystemLayout& lay)
 {
+    if (layout_.systemId != lay.systemId)
+        contextMenu_.Close();  // a point in the old system has no meaning in the new one
     layout_.Reset(lay);
     clientWorld_.clear();
     interpolation_.Clear();  // another system's interpolation history isn't needed
@@ -122,6 +124,7 @@ void Game::ApplyLayout(const Proto::SystemLayout& lay)
     // The view belongs to the old system's coordinates: re-center the radar, and snap the
     // camera once the new position arrives instead of sliding across the gap.
     radarInit_ = false;
+    radarFrame_ = -1;
     radarDragging_ = false;
     radarBlips_.clear();
     sensorPicture_ = {};

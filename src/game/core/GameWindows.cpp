@@ -366,6 +366,8 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
 // colours (#117); things nobody owns are told apart by shape rather than by colour.
 void Game::DrawRadarContent(const Ui::Frame& f)
 {
+    if (!SystemViewReady())
+        return;
     using Ui::Box;
     using Ui::Size;
     using Ui::TextStyle;
@@ -390,7 +392,8 @@ void Game::DrawRadarContent(const Ui::Frame& f)
 
     // Pick from the last picture the pilot actually saw. A hidden or tabbed-out
     // radar must not carry a press or a stale set of blips into its next showing.
-    if (radarFrame_ + 1 != frameIndex_)
+    const bool previous = radarFrame_ + 1 == frameIndex_;
+    if (!previous)
     {
         radarBlips_.clear();
         radarDragging_ = false;
@@ -476,7 +479,7 @@ void Game::DrawRadarContent(const Ui::Frame& f)
         if (wheel != 0.0f)
             radarZoom_ = Clamp(radarZoom_ * (1.0f + wheel * 0.12f), 0.25f, 12.0f);
     }
-    if (over && f.Pressed(MOUSE_BUTTON_LEFT))
+    if (previous && over && f.Pressed(MOUSE_BUTTON_LEFT))
     {
         radarPressId_ = Sensor::PickBlip(radarBlips_, m, pick);
         radarDragging_ = true;
@@ -510,7 +513,7 @@ void Game::DrawRadarContent(const Ui::Frame& f)
             }
         }
     }
-    if (over && f.Pressed(MOUSE_BUTTON_RIGHT))
+    if (previous && over && f.Pressed(MOUSE_BUTTON_RIGHT))
     {
         const int id = Sensor::PickBlip(radarBlips_, m, pick);
         if (Entity* hit = FindEntityById(id))

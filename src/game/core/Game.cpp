@@ -345,14 +345,12 @@ void Game::Run()
         }
         if (!endReason_.empty())
             break;
-        if (mode_ == GameMode::Flying)
-            ReconcileClientWorld();
-
         // The camera is the player's (#158): it follows the ship until they look away, and
         // pulls back while the ship is in warp. A change of system snaps it, because there
         // is nothing between the old position and the new one to glide across.
-        if (mode_ == GameMode::Flying)
+        if (mode_ == GameMode::Flying && SystemViewReady())
         {
+            ReconcileClientWorld();
             UpdateShipDrawPose();
             if (cameraSnap_)
             {
@@ -1068,7 +1066,7 @@ void Game::HandleInput(float dt)
     // The visible proxies exclude hidden objects and the pilot's own ship.
     const bool left = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     const bool right = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
-    if (toWorld && (left || right))
+    if (toWorld && (left || right) && SystemViewReady())
     {
         const Vector2             worldMouse = GetScreenToWorld2D(GetMousePosition(), camera_);
         std::vector<Render::Item> scene;

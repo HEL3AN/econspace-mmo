@@ -577,6 +577,8 @@ static Ui::Icon ContactIcon(Proto::EntityKind kind, bool hostile)
 // this only draws it. Read from the snapshot (M4c); a click maps back to the proxy by id.
 void Game::DrawOverviewContent(const Ui::Frame& f)
 {
+    if (!SystemViewReady())
+        return;
     using Ui::Box;
     using Ui::Icon;
     using Ui::Size;
@@ -2526,6 +2528,8 @@ void Game::DrawSensorScreen()
     const Rectangle  screen{ MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ };
     // Opaque: a readout over a picture of the same place would be two answers at once.
     DrawRectangleRec(screen, t.colors.sensor);
+    if (!SystemViewReady())
+        return;
 
     // The grid fills the room the heading and the legend leave, as it was laid out last
     // frame: the picture is scanned before the legend that lists what is in it is declared.

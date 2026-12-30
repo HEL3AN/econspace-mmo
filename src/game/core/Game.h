@@ -463,6 +463,12 @@ private:
     // directly.
     void
     BuildClientSnapshot();  // client: receives snapshot/layout from the transport + player view
+    // A gate can deliver the new layout before the next snapshot tick. Bench
+    // scenes supply their own layout and contacts together.
+    bool SystemViewReady() const
+    {
+        return bench_ || (!layout_.systemId.empty() && layout_.systemId == snapshot_.systemId);
+    }
     void ApplyLayout(const Proto::SystemLayout& lay);  // client: accept the layout of a new system
     void ApplyLayoutDelta(const Proto::LayoutDelta& d);  // client: the system changed (#38)
     std::unique_ptr<Entity>

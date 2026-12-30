@@ -26,7 +26,7 @@ void Game::DrawScannerContent(const Ui::Frame& f)
     const bool        running = left > 0 && scan.seconds > 0;
     const bool        flying = mode_ == GameMode::Flying && !pilot.docked;
     const bool        canScan = flying && pilot.warpPhase == 0;
-    const bool        here = layout_.systemId == snapshot_.systemId;
+    const bool        here = SystemViewReady();
     const std::string key = "scan/" + snapshot_.systemId;
     const TextStyle   code{ Face::Numbers, t.fontSize.label, c.dim };
 
