@@ -212,6 +212,40 @@ float DefaultRange(float size)
     return size * HOLD_RANGES[1];
 }
 
+TargetCommands GroupTargetCommands(const std::vector<Action>& actions)
+{
+    TargetCommands out;
+    bool           hasWarp = false;
+    for (const Action& a : actions)
+    {
+        if (a.verb == Verb::Select || a.verb == Verb::SetRange || HoldMode(a.verb) != 0)
+            continue;
+        switch (a.verb)
+        {
+            case Verb::Dock:
+            case Verb::Mine:
+            case Verb::Jump:
+            case Verb::Investigate:
+            case Verb::Lock:
+            case Verb::SetActive:
+            case Verb::Attack: out.interaction.push_back(a); break;
+            case Verb::Unlock: break;  // always after the combat command, even when firing
+            case Verb::Approach: out.travel.push_back(a); break;
+            case Verb::Warp:
+                (hasWarp ? out.more : out.travel).push_back(a);
+                hasWarp = true;
+                break;
+            // Only explicitly chosen verbs get a direct button. An outpost might offer
+            // nothing but Dismantle.
+            default: out.more.push_back(a); break;
+        }
+    }
+    for (const Action& a : actions)
+        if (a.verb == Verb::Unlock)
+            out.interaction.push_back(a);
+    return out;
+}
+
 std::optional<Action> CombatAction(const std::vector<Action>& actions)
 {
     for (const Action& a : actions)

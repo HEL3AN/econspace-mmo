@@ -52,6 +52,16 @@ WindowSpec OverviewPanel()
     return s;
 }
 
+WindowSpec CargoPanel()
+{
+    WindowSpec s = Panel("inventory", Anchor::TopLeft, { 26, 166, 470, 406 });
+    s.resizable = true;
+    s.minSize = { 300, 220 };
+    s.offsetContext = "docked";
+    s.contextOffset = { 872, 96 };
+    return s;
+}
+
 WindowSpec Surface(const char* id, Layer layer, EscRule esc = EscRule::Close)
 {
     WindowSpec s;
@@ -526,6 +536,119 @@ TEST_CASE("Desk: the active Flight tab survives docking and login (#700)")
     CHECK_FALSE(d.TakeChanged());
 }
 
+TEST_CASE("Desk: default Cargo fits beside Market and returns to its flight position")
+{
+    DeskLayout d;
+    d.SetScreen(1920, 1080);
+    d.SetGap(7);
+    const int  cargo = d.Add(CargoPanel(), true);
+    WindowSpec market = Panel("market", Anchor::TopLeft, { 344, 96, 520, 500 });
+    market.context = "docked";
+    const int shop = d.Add(market, true);
+    d.Arrange();
+    const auto saved = d.Save();
+    CHECK(Equal(d.Rect(cargo), CargoPanel().place));
+    d.SetContext("docked", true);
+    d.Arrange();
+    CHECK(d.Shown(cargo));
+    CHECK(Equal(d.Rect(cargo), { 872, 96, 470, 406 }));
+    CHECK(d.Save() == saved);
+
+    d.SetScreen(1280, 720);
+    d.Arrange();
+    CHECK(Equal(d.Rect(cargo), { 872, 96, 401, 406 }));
+    CHECK_FALSE(Ui::Overlapping(d.Rect(cargo), d.Rect(shop)));
+    CHECK(d.Save()["inventory"] == saved["inventory"]);
+    d.SetContext("docked", false);
+    d.Arrange();
+    CHECK(Equal(d.Rect(cargo), CargoPanel().place));
+    CHECK_FALSE(d.TakeChanged());
+}
+
+TEST_CASE("Desk: displacement beside another docked window does not replace Cargo's default")
+{
+    DeskLayout d;
+    d.SetScreen(1920, 1080);
+    const int  cargo = d.Add(CargoPanel(), true);
+    WindowSpec chat = Panel("chat", Anchor::TopLeft, { 872, 96, 400, 320 });
+    chat.context = "docked";
+    const int other = d.Add(chat, true);
+    d.SetPinned(other, true);
+    d.TakeChanged();
+    d.Arrange();
+    const auto saved = d.Save();
+    d.SetContext("docked", true);
+    d.Arrange();
+    CHECK_FALSE(Ui::Overlapping(d.Rect(cargo), d.Rect(other)));
+    CHECK(d.Save() == saved);
+    d.SetContext("docked", false);
+    d.Arrange();
+    CHECK(Equal(d.Rect(cargo), CargoPanel().place));
+    CHECK_FALSE(d.TakeChanged());
+}
+
+TEST_CASE("Desk: the player's arrangement of Cargo survives a context change and login")
+{
+    DeskLayout d;
+    d.SetContext("docked", true);
+    const int  cargo = d.Add(CargoPanel(), true);
+    WindowSpec panel = Panel("target", Anchor::TopLeft, { 80, 80, 240, 200 });
+    panel.resizable = true;
+    panel.minSize = { 240, 160 };
+    const int other = d.Add(panel, true);
+    d.Arrange();
+    const Rectangle dock = d.Rect(cargo);
+    REQUIRE(Equal(dock, { 872, 96, 400, 406 }));
+    SUBCASE("drag")
+    {
+        REQUIRE(d.BeginMove(cargo, false));
+        d.MoveTo({ 440, 188 });
+        d.EndMove({ 455, 198 });
+        CHECK(Equal(d.Rect(cargo), { 440, 188, 400, 406 }));
+    }
+    SUBCASE("resize")
+    {
+        d.Resize(cargo, 320, 280);
+        d.Settle(cargo);
+        CHECK(Equal(d.Rect(cargo), { 872, 96, 320, 280 }));
+    }
+    SUBCASE("pin")
+    {
+        d.SetPinned(cargo, true);
+    }
+    SUBCASE("collapse")
+    {
+        d.SetCollapsed(cargo, true);
+        CHECK(d.Rect(cargo).x == dock.x);
+        CHECK(d.Rect(cargo).y == dock.y);
+    }
+    SUBCASE("stack")
+    {
+        REQUIRE(d.Stack(other, cargo));
+    }
+    SUBCASE("group")
+    {
+        REQUIRE(d.BeginMove(other, false));
+        d.MoveTo({ dock.x - panel.place.width, dock.y });
+        d.EndMove({ dock.x - 100, dock.y + 10 });
+        REQUIRE(d.Group(cargo).size() == 2);
+    }
+    const Rectangle placed = d.Rect(cargo);
+    const auto      saved = d.Save();
+    d.SetContext("docked", false);
+    d.Arrange();
+    CHECK(Equal(d.Rect(cargo), placed));
+    DeskLayout restored;
+    const int  again = restored.Add(CargoPanel(), false);
+    restored.Add(panel, true);
+    restored.Load(saved);
+    restored.Arrange();
+    CHECK(Equal(restored.Rect(again), placed));
+    restored.SetContext("docked", true);
+    restored.Arrange();
+    CHECK(Equal(restored.Rect(again), placed));
+}
+
 TEST_CASE("Desk: Cargo leaves a working Flight panel when it moves beside Overview (#700)")
 {
     for (Rectangle place :
@@ -732,17 +855,28 @@ TEST_CASE("Desk: an instrument keeps its drag strip and uses normal chrome in a 
               flight);
 
     Window::Chrome chrome;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK_FALSE(chrome.ShowControls(true));
+    chrome.pinned = true;
+    CHECK(chrome.ShowControls(true));
+    chrome.pinned = false;
+    chrome.collapsed = true;
+    CHECK(chrome.ShowControls(true));
+    chrome.collapsed = false;
     chrome.instrument = true;
-    CHECK_FALSE(chrome.ShowControls());
+    CHECK_FALSE(chrome.ShowControls(false));
+    CHECK_FALSE(chrome.ShowControls(true));
     chrome.owner = true;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK(chrome.ShowControls(true));
     chrome.owner = false;
     chrome.dragging = true;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK(chrome.ShowControls(true));
     chrome.dragging = false;
     chrome.dropTarget = true;
-    CHECK(chrome.ShowControls());
+    CHECK(chrome.ShowControls(false));
+    CHECK(chrome.ShowControls(true));
 
     d.SetCollapsed(flight, true);
     CHECK_FALSE(d.Instrument(flight));

@@ -208,6 +208,44 @@ TEST_CASE("Table: a row takes a left and a right click, and the columns line up"
     CHECK(head.x + head.width <= AREA.width - t.l.ScrollGutter() + 0.5f);
 }
 
+TEST_CASE("Table: new cargo actions take back space even after the body filled the window")
+{
+    Layout l;
+    Monospaced(l);
+    Ui::TableSpec s;
+    s.id = "goods";
+    s.columns = { { "Goods", Size::Grow() } };
+    s.rows = 20;
+    s.rowHeight = 44.0f;
+    s.cell = [](int, int) { return Ui::Cell{ "Iron", WHITE }; };
+    auto frame = [&](float height, bool selected)
+    {
+        l.Begin({ 0, 0, 320, height }, 1.0f);
+        l.Table(s);
+        if (selected)
+            l.Row(Box().Id("actions").GrowX().Height(Size::Fixed(80)), [] {});
+        l.End();
+        CHECK_MESSAGE(l.LastError().empty(), l.LastError());
+        if (selected)
+        {
+            const Rectangle footer = l.BoxOf("actions");
+            CHECK(footer.height == 80);
+            CHECK(footer.y + footer.height <= height);
+            const Rectangle body = l.BoxOf("goods~b");
+            CHECK(body.y + body.height <= footer.y + 0.01f);
+        }
+    };
+    frame(380, false);
+    frame(380, false);
+    frame(380, true);
+    frame(230, true);
+    frame(230, true);
+    CHECK(l.BoxOf("goods~b").height == 2 * s.rowHeight);
+    frame(380, true);
+    frame(380, true);
+    CHECK(l.BoxOf("goods~b").height == 6 * s.rowHeight);
+}
+
 TEST_CASE("Table: large contact icons scroll and take clicks in whole rows")
 {
     Layout l;
@@ -561,6 +599,35 @@ TEST_CASE("TextField: a field under another window cannot be clicked into")
     l.TextField("name", name);
     l.End();
     CHECK_FALSE(focus.Taken());
+}
+
+TEST_CASE("NumberField: changing targets discards the old draft, including when reselected")
+{
+    Layout l;
+    Monospaced(l);
+    Focus focus;
+    l.UseFocus(&focus, "target");
+    float value = 200.0f;
+    auto  frame = [&](std::string_view id, const KeyInput& keys)
+    {
+        l.Begin(AREA, 1.0f);
+        l.FeedKeys(keys);
+        l.NumberField(id, value, 30.0f, 60000.0f);
+        l.End();
+        focus.EndFrame();
+    };
+    focus.Take("target", "range/11");
+    KeyInput typed;
+    typed.chars = "999";
+    frame("range/11", typed);
+    focus.Release(Focus::Blur::Elsewhere);
+    frame("range/22", {});
+    CHECK(value == 200.0f);
+    focus.Take("target", "range/11");
+    typed.chars = "50";
+    typed.enter = true;
+    frame("range/11", typed);
+    CHECK(value == 50.0f);
 }
 
 TEST_CASE("NumberField: Enter or a click elsewhere takes the number, clamped; Esc does not")

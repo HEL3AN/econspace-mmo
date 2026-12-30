@@ -36,7 +36,11 @@ public:
         bool instrument = false;  // unframed, with a grip where the title would be
         bool dragging = false;    // the desk is moving or resizing this window
 
-        bool ShowControls() const { return !instrument || owner || dragging || dropTarget; }
+        bool ShowControls(bool overlay) const
+        {
+            return owner || dragging || dropTarget ||
+                   (!instrument && (!overlay || pinned || collapsed));
+        }
     };
 
     Window(std::string title, Content content);

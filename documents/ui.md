@@ -30,11 +30,11 @@ should leave the controls for acting on it in reach.
 |---|---|---|
 | Identify what the details describe | `Subject(name, context)` sets the context in the caption face above a wrapping name in the heading face | Station and role, good and tier, hull and berth, mission and board |
 | Read a value | `Field(label, value, color)` puts the value at the far edge | Volume, fee, estimated cost |
-| Read a fraction | `Gauge(label, fraction, color, note)` pairs tabular digits with a bar, with an optional short note | The same shield reading on Status and Selected Item |
-| Switch windows | `WindowSwitch` marks open windows with a leading stripe and tint | The menu uses the desk's slots and fits them to the screen |
+| Read a fraction | `Gauge(label, fraction, color, note)` pairs tabular digits with a bar, with an optional short note | The same shield reading on Status and Target |
+| Switch windows | `WindowSwitch` marks open windows with a leading stripe. In EconSpace the stripe brightens for the visible tab | The menu uses the desk's slots and fits them to the screen |
 | Choose one view | `Tabs` inside a window, or a stack on the desk | Active missions and offers, or the windows at a station |
-| Reflect a continuing state | `ButtonRole::Selected` lights the outline and caption. The boolean button overload selects this role when true | The manoeuvre the ship is flying |
-| Commit a choice | `ButtonRole::Primary` uses `accent` with `onAccent` text | Dock, accept a mission, buy the specified quantity, apply a fit |
+| Reflect a continuing state | `ButtonRole::Selected` highlights the command and its label. The boolean button overload selects this role when true | The manoeuvre the ship is flying |
+| Commit a choice | `ButtonRole::Primary` adds a leading rule in EconSpace. Solid buttons use `accent` with `onAccent` text | Dock, accept a mission, buy the specified quantity, apply a fit |
 | Offer another action | `ButtonRole::Normal`, the default | Undock or buy the maximum instead of the chosen amount |
 
 Use one primary action per decision. Keep bulk operations, destructive alternatives
@@ -42,9 +42,11 @@ and overrides secondary. A disabled command loses its emphasis and cannot report
 Every role uses the same wrapping, input gate and theme corners. Use a word or shape
 alongside colour so a setting or status remains legible without distinguishing hues.
 
-When shields, armour and hull share one row in the target window, pass `stacked = true`
-to `Gauge` to put the percentages below the labels. Two readings fit side by side
-with each percentage beside its label.
+Pass an optional `Icon` to `Layout::Button` for a command with a symbol and a
+mixed-case label. The entire button is one hit area. Its label wraps beside the symbol.
+Use an id that includes the subject and the command when either can change between
+frames. On narrow rows, `Gauge` can stack its percentage under the label so the bars
+share one baseline.
 
 For example, the market separates public bid and ask from what this pilot pays or
 receives. The selected good shows the fee, unit prices, volume and the estimated cost
@@ -423,6 +425,9 @@ placements keep working. Esc passes over it.
   along the bottom of a slot shows the cycle finishing even after switching off. Hover a
   slot for its state, cost, ammunition and reason for waiting when applicable. Where
   the horizontal rack has room next to one or two modules, P opens the scanner.
+  In EconSpace a short line above a slot marks hover. A running module changes
+  colour and shows On when space permits. A waiting module shows the reason.
+  Compact slots with no room for the state use a dot at the top right.
 - The manoeuvre follows the ship's destination even if a different object is selected.
   Hover over the speed to see the destination. Click Release there to leave an orbit,
   hold or follow. With Flight put away, the manoeuvre stays in
@@ -438,14 +443,33 @@ placements keep working. Esc passes over it.
 - Both mouse buttons pick the frontmost visible object at its rendered position and
   size, including a small ship drawn over a station. With brackets and Flight enabled,
   a selected ship can carry an estimate of effective
-  volley damage. It uses the same range, angular velocity and target size as Selected
-  Item. Both ships' positions and velocities come from the same snapshot. The value
+  volley damage. It uses the same range, angular velocity and target size as Target. Both ships' positions and velocities come from the same snapshot. The value
   estimates the fraction of full volley damage at that instant. The server resolves shots.
-  Press T for the full Selected Item controls. They open on selection automatically
+  Press T for the full Target controls. They open on selection automatically
   if the reading would be off screen or obscured. When tracking limits fire on the
-  ship being orbited, Selected Item offers a shortcut
+  ship being orbited, Target offers a shortcut
   to leave orbit and hold at the shortest optimal range of the fitted guns. The regular
   Hold button still uses the pilot's range field.
+
+## Target and Cargo
+
+Target (T) keeps the selected object's name, symbol and distance above the orders.
+In short windows the header scrolls with the orders. `Actions::GroupTargetCommands`
+groups the existing menu actions. The first group handles the contact, such as Dock,
+Mine or Lock. Unlock stays secondary. Approach and the normal warp share a row with
+Release during a manoeuvre. The range control replaces the menu's presets. The other
+warp distance and structure actions keep their original parameters. The ship's layers,
+incoming lock and estimated volley describe the selected ship. The highlighted lock
+identifies the ship the guns address.
+
+Cargo (I, window id `inventory`) opens below the cargo shortcut. At dock the default
+position is beside the market. `WindowSpec::offsetContext` and `contextOffset` set this
+temporary position. A manual layout takes precedence. Here lists reachable containers,
+while Assets shows goods elsewhere. Filter narrows the rows by name. The table shows
+each stack's quantity and volume. Local quotes add a value column. The footer follows
+the quantity being moved and uses volume where no quote is available. Drag a row onto
+a container or use its Move command. Shift takes the whole stack. Actions stay scrollable
+when a reservation or additional destinations need more space.
 
 ## Docked
 
@@ -481,7 +505,7 @@ Fleet console, takes precedence over the new default.
 
 | Id | Name | Faces | What it looks like |
 |---|---|---|---|
-| `shipyard` | EconSpace (**the default**) | IBM Plex Sans, IBM Plex Mono | square graphite panels, warm white labels, cool highlights, amber flight readings and segmented gauges |
+| `shipyard` | EconSpace (**the default**) | IBM Plex Sans, IBM Plex Mono | square translucent surfaces, warm white labels, cool highlights, amber flight readings and segmented gauges |
 | `fleet` | Fleet console | Barlow Condensed, Barlow Semi Condensed | dense, steel blue, square, 1 px frames, an accent stripe on each title |
 | `glass` | Glass HUD | Oxanium, Exo 2 | cyan on dark glass, chamfered corners, a soft glow on titles and the selection; blur behind windows as a setting |
 | `industrial` | Industrial | Chakra Petch, IBM Plex Mono for figures | amber, 2 px frames, solid chosen tabs, dashed dividers, striped bars, a hard shadow |
@@ -508,9 +532,8 @@ The theme loader rejects unknown fields and missing required fields. An optional
 It defaults to `colors.accent` for older themes. A failed load preserves the active
 theme. At startup the fallback is the default theme, then the built-in values in
 `Theme.h` matching `shipyard.json`. Colours are `"#RRGGBB"` or
-`"#RRGGBBAA"`, and a window's `panel` is opaque in every shipped theme but glass, whose
-panel lets a few percent through -- translucent, the text of the window behind ran into the
-one in front. The `standing` colours are allegiance
+`"#RRGGBBAA"`. Keep `colors.panel` opaque for popups and menus in EconSpace.
+The `standing` colours are allegiance
 as the *instruments* say it -- radar, overview (a chip before each name), sensor screen,
 target panel, and the brackets laid over the world view on your own ship and the ships
 around it (#361, "Brackets in space" in Settings) -- and never an object's colour in the
@@ -531,11 +554,38 @@ words that are.
 | `titleBar` | `solid`, `fade`, `clear` | the title bar: `colors.title`; that colour fading out to the right; the panel with a rule under it |
 | `tabStyle` | `underline`, `boxed`, `filled`, `segmented` | tabs, in a window and in a stack's title bar: a strip on a rule, the chosen one underlined; separate boxes; boxes in a frame of the border colour, the chosen one solid accent with `colors.onAccent` text; one sunken track with the chosen tab a raised plate |
 | `divider` | `solid`, `dashed` | `Layout::Divider` and a table's rule |
-| `barStyle` | `solid`, `striped` | `Layout::Bar`: a strip on its track; segments in a frame |
+| `barStyle` | `solid`, `striped`, `segmented` | `Layout::Bar` draws a solid strip, framed stripes or ten fixed cells with a fractional fill |
 | `shadow` | `none`, `soft`, `offset` | under each window: nothing; one blurred square stretched round it (a nine-patch, so it costs one fill); a hard copy down and to the right |
-| `panel` | `flat`, `glass` | glass adds a sheen down from the top, a lit row and a chosen tab that fade, and the cut corners drawn in the accent |
+| `panel` | `flat`, `glass`, `overlay` | Glass adds sheen, fading selections and accented corners. Overlay gives windows a translucent surface and leaves standalone instruments over the world. |
 | `glow` | 0 to 1 | a halo on titles, the chosen tab's underline, a lit button and bars; 0 draws none and costs nothing |
 | `blurPanel` | a colour, or `null` | the panel over the blurred world; `null` is a theme that never blurs |
+
+### EconSpace surfaces
+
+Use compact Overview as the reference. `DrawSurface` draws a single layer for the
+title and content of a window. Compact Overview keeps this layer too. `SurfaceColor`
+uses the theme backdrop at 88% opacity. The fade ends inside the leading padding
+so text keeps its contrast even over a bright station. The desk masks intersections
+between ordinary windows to keep text from showing through. Window controls appear
+on hover and stay visible while pinned or collapsed.
+
+Use the title face and a rule below it. Use mixed-case labels for commands and
+`CommandFill` for their idle, hover, selected and disabled states inside windows.
+Use `Box::Panel` for an inset sidebar and `DrawPopup` for context menus, tooltips, notifications
+and drag labels. Popups use a dense backing and a leading rule because they can
+cover other text.
+
+Standalone Flight, the cargo shortcut and the left window switches have no backing,
+including on hover and while active. Use `DrawHudText`, `DrawHudIcon` or
+`Layout::Draw(true)` to put the shadow on the strokes. Shadow each gauge division
+separately. Keep the spaces between readings clear and the full hit areas intact.
+Use marks for hover and open windows. Keep the module key, state and cycle legible
+independently. A stack containing Flight keeps its ordinary window surface.
+
+Check the whole group with Target, Cargo and Overview open together on bright
+and dark backgrounds. Include an overlap and a stack when reviewing the frame.
+Move Flight across a lit station ring and check idle, hovered and running modules,
+the scanner shortcut and the open menu.
 
 A widget asks for its corners with `Box::ThemeCorners()` rather than `Radius(metrics.radius)`,
 and a box can ask the painter for more with `Box::Paint(Ui::PAINT_...)` -- the flags travel

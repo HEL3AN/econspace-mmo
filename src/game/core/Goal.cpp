@@ -113,15 +113,12 @@ Prompt Next(const State& s, const Flight* flight)
         return Make(Step::DockNow, "Press E to dock at " + s.nearestStationName + " for work", id);
     if (!flight->shown)
         return Make(Step::DockForWork,
-                    flight->selected ? "Press T to open Selected Item" : "Press O to open Overview",
-                    id);
+                    flight->selected ? "Press T to open Target" : "Press O to open Overview", id);
     if (flight->collapsed)
-        return Make(Step::DockForWork,
-                    flight->selected ? "Expand Selected Item" : "Expand Overview", id);
+        return Make(Step::DockForWork, flight->selected ? "Expand Target" : "Expand Overview", id);
     if (flight->selected)
         return Make(Step::DockForWork,
-                    flight->warpOffered ? "In Selected Item, click Warp to"
-                                        : "In Selected Item, click Approach",
+                    flight->warpOffered ? "In Target, click Warp to" : "In Target, click Approach",
                     id);
     if (!flight->stationsListed)
         return Make(Step::DockForWork, "Choose Go in Overview to see stations", id);

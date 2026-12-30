@@ -63,7 +63,8 @@ enum class LineStyle
 enum class BarStyle
 {
     Solid,
-    Striped,  // segments, in a frame of the border colour
+    Striped,    // segments, in a frame of the border colour
+    Segmented,  // ten equal steps, including the unfilled part of each reading
 };
 enum class Shadow
 {
@@ -74,7 +75,8 @@ enum class Shadow
 enum class PanelStyle
 {
     Flat,
-    Glass,  // a sheen down from the top, and the cut corners drawn in the accent
+    Glass,    // a sheen down from the top, and the cut corners drawn in the accent
+    Overlay,  // translucent windows and bare flight instruments
 };
 
 constexpr const char* DEFAULT_THEME = "shipyard";
@@ -86,7 +88,7 @@ struct Theme
 
     struct Colors
     {
-        Color panel{ 20, 23, 25, 255 };         // a window's body: opaque, nothing shows through
+        Color panel{ 20, 23, 25, 255 };         // dense base for menus and conventional windows
         Color border{ 67, 69, 71, 255 };        // its outline, and dividers
         Color title{ 36, 39, 42, 255 };         // its title bar
         Color titleText{ 246, 244, 234, 255 };  // the title written on it
@@ -99,7 +101,7 @@ struct Theme
         Color bad{ 255, 130, 105, 255 };    // damage, failure
         Color money{ 244, 195, 91, 255 };   // credits, wherever they are shown
         Color track{ 69, 72, 73, 255 };     // the empty part of a bar or slider
-        Color hover{ 255, 255, 255, 38 };   // under the cursor
+        Color hover{ 255, 255, 255, 24 };   // under the cursor
         Color selected{ 41, 44, 45, 255 };  // the chosen row of a table, the open tab
         Color onAccent{ 20, 23, 25, 255 };  // text on a solid accent fill
         Color backdrop{ 8, 9, 10, 255 };    // behind the windows where there is no world: docked
@@ -125,7 +127,7 @@ struct Theme
 
     struct Metrics
     {
-        float titleHeight = 24.0f;  // a window's title bar
+        float titleHeight = 32.0f;  // a window's title bar
         float padding = 8.0f;       // inside a window, around its content
         float gap = 7.0f;           // between the blocks of a window
         float rowGap = 3.0f;        // between the rows of one block
@@ -181,12 +183,12 @@ struct Theme
     struct Style
     {
         Corner     corner = Corner::Square;
-        TitleBar   titleBar = TitleBar::Solid;
+        TitleBar   titleBar = TitleBar::Clear;
         TabStyle   tabs = TabStyle::Underline;
         LineStyle  divider = LineStyle::Solid;
-        BarStyle   bar = BarStyle::Striped;
+        BarStyle   bar = BarStyle::Segmented;
         Shadow     shadow = Shadow::None;
-        PanelStyle panel = PanelStyle::Flat;
+        PanelStyle panel = PanelStyle::Overlay;
         // 0..1: how strongly titles, the chosen tab, the lit row and bars glow in their own
         // colour. 0 draws no glow at all, and costs nothing.
         float glow = 0.0f;
@@ -231,6 +233,12 @@ bool ParseColor(const std::string& text, Color& out);
 float Contrast(Color a, Color b);
 // `top` laid over `under` by its alpha; the result is opaque.
 Color Over(Color top, Color under);
+
+// Keep opacity relative to the source colour, including on an already translucent control.
+Color Faded(Color c, float alpha);
+Color SurfaceColor(const Theme& theme, bool instrument = false);
+Color HudShadowColor(const Theme& theme);
+Color CommandFill(const Theme& theme, bool hot, bool selected, bool enabled = true);
 // What every shipped theme is held to (theme_tests.cpp): text a player reads -- dim labels
 // included -- against the panel it is drawn on, and the size of body text at a scale of 1.
 constexpr float MIN_TEXT_CONTRAST = 4.5f;

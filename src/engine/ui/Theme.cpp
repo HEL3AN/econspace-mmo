@@ -327,15 +327,19 @@ bool ParseTheme(const nlohmann::json& j, Theme& into, std::string& error)
                    { { "solid", LineStyle::Solid }, { "dashed", LineStyle::Dashed } }, st.divider,
                    error) ||
         !ReadToken(sj["barStyle"], "style.barStyle",
-                   { { "solid", BarStyle::Solid }, { "striped", BarStyle::Striped } }, st.bar,
-                   error) ||
+                   { { "solid", BarStyle::Solid },
+                     { "striped", BarStyle::Striped },
+                     { "segmented", BarStyle::Segmented } },
+                   st.bar, error) ||
         !ReadToken(
             sj["shadow"], "style.shadow",
             { { "none", Shadow::None }, { "soft", Shadow::Soft }, { "offset", Shadow::Offset } },
             st.shadow, error) ||
         !ReadToken(sj["panel"], "style.panel",
-                   { { "flat", PanelStyle::Flat }, { "glass", PanelStyle::Glass } }, st.panel,
-                   error) ||
+                   { { "flat", PanelStyle::Flat },
+                     { "glass", PanelStyle::Glass },
+                     { "overlay", PanelStyle::Overlay } },
+                   st.panel, error) ||
         !ReadNumbers({ { "glow", sj["glow"] } }, "style", { { "glow", &st.glow } }, error))
         return false;
     if (st.glow > 1.0f)
@@ -562,6 +566,35 @@ Color Over(Color top, Color under)
     return { mix(top.r, under.r), mix(top.g, under.g), mix(top.b, under.b), 255 };
 }
 
+Color Faded(Color c, float alpha)
+{
+    c.a = (unsigned char)std::clamp((float)c.a * alpha, 0.0f, 255.0f);
+    return c;
+}
+
+Color SurfaceColor(const Theme& t, bool instrument)
+{
+    return instrument || t.style.panel == PanelStyle::Overlay ? Faded(t.colors.backdrop, 0.88f)
+                                                              : t.colors.panel;
+}
+
+Color HudShadowColor(const Theme& t)
+{
+    return Faded(t.colors.backdrop, 0.86f);
+}
+
+Color CommandFill(const Theme& t, bool hot, bool selected, bool enabled)
+{
+    const auto& c = t.colors;
+    if (t.style.panel != PanelStyle::Overlay)
+        return !enabled ? Faded(c.title, 0.45f) : hot ? c.hover : selected ? c.selected : c.title;
+    if (!enabled)
+        return Faded(c.accent, 0.025f);
+    if (selected)
+        return Faded(c.accent, hot ? 0.19f : 0.14f);
+    return hot ? c.hover : Faded(c.accent, 0.055f);
+}
+
 const Theme::Standing& ColourBlindStanding()
 {
     // Orange against blue, light against dark: the pair deuteranopia, protanopia and
@@ -570,10 +603,10 @@ const Theme::Standing& ColourBlindStanding()
     // every shipped panel (theme_tests.cpp).
     static const Theme::Standing palette{
         { 244, 246, 248, 255 },  // own: white
-        { 86, 166, 245, 255 },   // friendly: blue
+        { 86, 170, 245, 255 },   // friendly: blue
         { 190, 190, 190, 255 },  // neutral: light grey
         { 255, 158, 44, 255 },   // hostile: orange
-        { 134, 134, 134, 255 },  // unowned: grey
+        { 165, 165, 165, 255 },  // unowned: grey
     };
     return palette;
 }

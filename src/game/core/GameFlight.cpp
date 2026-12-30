@@ -49,6 +49,20 @@ Icon ModuleIcon(const Proto::ModuleView& m)
     return Icon::Module;
 }
 
+// The tape and gauges cast a shadow per mark, leaving the space between them open.
+void Mark(Rectangle r, Color ink, float gap = -1.0f)
+{
+    const auto& t = Ui::CurrentTheme();
+    if (t.style.panel == Ui::PanelStyle::Overlay)
+    {
+        const float d = Ui::HudShadowWidth();
+        const float dx = gap < 0 ? d : std::min(d, gap * 0.5f);
+        DrawRectangleRec({ r.x - dx, r.y - d, r.width + 2 * dx, r.height + 2 * d },
+                         Ui::HudShadowColor(t));
+    }
+    DrawRectangleRec(r, ink);
+}
+
 // A caption and optional symbol centred together. Shorten names, never the number next
 // to one. All geometry is relative to the cell, so a tab or a resized instrument works too.
 void Caption(Rectangle r, std::string_view text, Color ink, Face face, float size,
@@ -61,11 +75,20 @@ void Caption(Rectangle r, std::string_view text, Color ink, Face face, float siz
     const float offset = icon ? side + Px(t.metrics.rowGap) : 0;
     const auto  label = Ui::Ellipsize(text, std::max(0.0f, r.width - offset), width);
     const float x = r.x + (r.width - offset - width(label)) * 0.5f;
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
     if (icon)
-        Ui::DrawIcon(*icon, { x, r.y + (r.height - side) * 0.5f, side, side }, ink);
+    {
+        const auto draw = overlay ? Ui::DrawHudIcon : Ui::DrawIcon;
+        draw(*icon, { x, r.y + (r.height - side) * 0.5f, side, side }, ink);
+    }
     const Vector2 pos{ x + offset, Ui::CentredTop(face, px, r.y, r.height) };
-    Ui::DrawString(face, label, { pos.x, pos.y + Px(1) }, px, t.colors.backdrop, &r);
-    Ui::DrawString(face, label, pos, px, ink, &r);
+    if (overlay)
+        Ui::DrawHudText(face, label, pos, px, ink, &r);
+    else
+    {
+        Ui::DrawString(face, label, { pos.x, pos.y + Px(1) }, px, t.colors.backdrop, &r);
+        Ui::DrawString(face, label, pos, px, ink, &r);
+    }
 }
 
 // The tape is relative to rated speed. The small pointer beside the reading is
@@ -96,12 +119,20 @@ void Speed(Rectangle r, const Ship& ship, std::string_view status, bool hot)
     { return Vector2{ p.x + std::cos(angle) * side * k, p.y + std::sin(angle) * side * k }; };
     const float nose = ship.GetHeading();
     const float line = std::max(1.0f, Px(t.metrics.border) * 1.5f);
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    if (overlay)
+        for (float a : { -1.0f, 1.0f })
+            DrawLineEx(bearing(nose + a * 2.4f, 0.31f), bearing(nose, 0.31f),
+                       line + 2 * Ui::HudShadowWidth(), c.backdrop);
     for (float a : { -1.0f, 1.0f })
         DrawLineEx(bearing(nose + a * 2.4f, 0.31f), bearing(nose, 0.31f), line, c.dim);
     if (speed > 0.1f)
     {
         const Vector2 v = ship.GetVelocity();
-        DrawCircleV(bearing(std::atan2(v.y, v.x), 0.49f), side * 0.09f, c.instrument);
+        const Vector2 dot = bearing(std::atan2(v.y, v.x), 0.49f);
+        if (overlay)
+            DrawCircleV(dot, side * 0.09f + Ui::HudShadowWidth(), c.backdrop);
+        DrawCircleV(dot, side * 0.09f, c.instrument);
     }
     Caption({ p.x + side * 0.5f + gap, top + h, tw, y + height - top - h }, status,
             hot ? c.titleText : c.dim, Face::Regular, t.fontSize.body);
@@ -115,22 +146,24 @@ void Speed(Rectangle r, const Ship& ship, std::string_view status, bool hot)
     const float measured = Ui::MeasureString(Face::Strong, font, value).x;
     const float left = x + (space - measured) * 0.5f;
     const float textY = Ui::CentredTop(Face::Strong, font, y, top - y - gap);
-    Ui::DrawString(Face::Strong, value, { left + line, textY + line }, font, c.backdrop, &r);
-    Ui::DrawString(Face::Strong, value, { left, textY }, font, c.titleText, &r);
+    const auto  text = overlay ? Ui::DrawHudText : Ui::DrawString;
+    if (!overlay)
+        Ui::DrawString(Face::Strong, value, { left + line, textY + line }, font, c.backdrop, &r);
+    text(Face::Strong, value, { left, textY }, font, c.titleText, &r);
     if (showUnits)
     {
         const float unitY = textY + Ui::MetricsAt(Face::Strong, font).baseline -
                             Ui::MetricsAt(Face::Regular, label).baseline;
-        Ui::DrawString(Face::Regular, "u/s", { left + measured + gap, unitY }, label, c.dim, &r);
+        text(Face::Regular, "u/s", { left + measured + gap, unitY }, label, c.dim, &r);
     }
-    DrawRectangleRec({ x, top - gap, width, Px(t.metrics.border) }, Ui::Faded(c.text, 0.42f));
+    Mark({ x, top - gap, width, Px(t.metrics.border) }, Ui::Faded(c.text, 0.42f));
     const int ticks = std::clamp((int)(width / Px(5.0f)), 8, 32);
     for (int i = 0; i < ticks; ++i)
     {
         const float tx = std::round(x + width * i / ticks);
         const float tick = std::max(1.0f, std::floor(width / ticks * 0.48f));
-        DrawRectangleRec({ tx, top, tick, h },
-                         i < fraction * ticks ? c.instrument : Ui::Faded(c.dim, 0.6f));
+        Mark({ tx, top, tick, h }, i < fraction * ticks ? c.instrument : Ui::Faded(c.dim, 0.6f),
+             std::max(0.0f, std::floor(width / ticks) - tick));
     }
 }
 
@@ -140,7 +173,10 @@ void Gauge(Rectangle r, Icon icon, const char* name, float ratio, Color ink)
     const float gap = Px(t.metrics.gap);
     const float side = std::min(r.height, Px(t.metrics.rowHeight));
     const float mid = r.y + r.height * 0.5f;
-    Ui::DrawIcon(icon, { r.x, mid - side * 0.5f, side, side }, ink);
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    const auto  draw = overlay ? Ui::DrawHudIcon : Ui::DrawIcon;
+    const auto  text = overlay ? Ui::DrawHudText : Ui::DrawString;
+    draw(icon, { r.x, mid - side * 0.5f, side, side }, ink);
     const float num = Ui::MeasureString(Face::Numbers, Px(t.fontSize.title), "100%").x + gap;
     const float caption =
         std::max(Ui::MeasureString(Face::Regular, Px(t.fontSize.title), "Armour").x,
@@ -149,10 +185,10 @@ void Gauge(Rectangle r, Icon icon, const char* name, float ratio, Color ink)
     const bool  wide = r.width > side + caption + num + gap * 2 + Px(t.metrics.buttonHeight * 2);
     const float label = wide ? caption : 0.0f;
     if (wide)
-        Ui::DrawString(Face::Regular, icon == Icon::Capacitor ? "Charge" : name,
-                       { r.x + side + gap,
-                         Ui::CentredTop(Face::Regular, Px(t.fontSize.title), r.y, r.height) },
-                       Px(t.fontSize.title), t.colors.text, &r);
+        text(Face::Regular, icon == Icon::Capacitor ? "Charge" : name,
+             { r.x + side + gap,
+               Ui::CentredTop(Face::Regular, Px(t.fontSize.title), r.y, r.height) },
+             Px(t.fontSize.title), t.colors.text, &r);
     const float x = r.x + side + gap + label;
     const float w = r.x + r.width - num - gap - x;
     const float h = std::min(Px(t.metrics.barHeight * 2), r.height * 0.4f);
@@ -164,7 +200,7 @@ void Gauge(Rectangle r, Icon icon, const char* name, float ratio, Color ink)
         {
             const float     start = unit * i;
             const Rectangle cell{ x + start, mid - h * 0.5f, unit * 0.85f, h };
-            DrawRectangleRec(cell, Ui::Faded(t.colors.text, 0.16f));
+            Mark(cell, Ui::Faded(t.colors.text, 0.16f), unit - cell.width);
             DrawRectangleRec({ cell.x, cell.y, std::clamp(w * ratio - start, 0.0f, cell.width), h },
                              ink);
         }
@@ -189,29 +225,59 @@ void Slot(Rectangle r, const Proto::ModuleView* module, int key, bool hot, bool 
     const bool        wide = r.width >= Px(t.metrics.tabWidth) && r.width >= r.height * 1.6f;
     const bool        label = !wide && r.height >= line * 3 && r.width >= line * 3;
     const bool        badge = r.width >= line * 2;
-    DrawRectangleGradientEx(r, c.title, c.panel, c.panel, c.title);
-    if (hot)
-        DrawRectangleRec(r, c.hover);
-    DrawRectangleRec({ r.x, r.y, r.width, rule }, on || hot ? ink : Ui::Faded(c.dim, 0.65f));
+    const bool        overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    const float       inset =
+        overlay && label ? std::min(Px(t.metrics.gap), (r.height - 3 * line) * 0.5f) : 0;
+    const float margin = std::max(pad, inset);
+    const bool  showOn = overlay && label && on && !waiting && r.width >= line * 3 + 2 * margin;
+    if (overlay)
+    {
+        if (hot)
+            Mark({ r.x + r.width * 0.25f, r.y, r.width * 0.5f, rule }, on ? ink : c.accent);
+        // Retain a shape for active modules even when there is no room for the state.
+        if (on && !wide && !showOn && !(label && waiting))
+        {
+            const Vector2 dot{ r.x + r.width - 2 * rule, r.y + 2 * rule };
+            DrawCircleV(dot, rule + Ui::HudShadowWidth(), Ui::HudShadowColor(t));
+            DrawCircleV(dot, rule, ink);
+        }
+    }
+    else
+    {
+        DrawRectangleGradientEx(r, c.title, c.panel, c.panel, c.title);
+        if (hot)
+            DrawRectangleRec(r, c.hover);
+        DrawRectangleRec({ r.x, r.y, r.width, rule }, on || hot ? ink : Ui::Faded(c.dim, 0.65f));
+    }
     if (module && module->left > 0 && module->cycle > 0)
     {
         const float done = std::clamp(1.0f - module->left / module->cycle, 0.0f, 1.0f);
-        DrawRectangleRec({ r.x, r.y + r.height - rule, r.width, rule }, c.track);
+        Mark({ r.x, r.y + r.height - rule, r.width, rule }, c.track);
         DrawRectangleRec({ r.x, r.y + r.height - rule, r.width * done, rule }, c.instrument);
     }
+    // Keep the key and caption clear of the icon as the rack shrinks to two rows.
     const float left = badge && (!label || wide) ? line : 0;
-    const float top = badge && label ? line : rule;
-    const float bottom = label ? line + pad : rule;
-    const float side = std::min({ Px(t.metrics.buttonHeight * 1.8f), r.height - top - bottom - pad,
-                                  r.width - left - 2 * pad });
+    const float top = badge && label ? line + inset : rule;
+    const float bottom = label ? line + std::max(pad, inset) : rule;
+    const float iconSize =
+        overlay ? Px(t.metrics.rowHeight + t.metrics.gap) : Px(t.metrics.buttonHeight * 1.8f);
+    const float side =
+        std::min({ iconSize, r.height - top - bottom - pad, r.width - left - 2 * pad });
     if (badge)
-        Caption({ r.x + pad, r.y + rule, line, line }, module ? std::to_string(key) : "P",
-                on ? ink : c.dim, Face::Numbers, t.fontSize.small);
+    {
+        const float y = r.y + std::max(rule, inset);
+        Caption({ r.x + margin, y, line, line }, module ? std::to_string(key) : "P",
+                on ? ink : c.dim, Face::Numbers, overlay ? t.fontSize.label : t.fontSize.small);
+        if (showOn)
+            Caption({ r.x + r.width - margin - 2 * line, y, 2 * line, line }, "On", ink,
+                    Face::Regular, t.fontSize.label);
+    }
     if (side > 0)
     {
         const float x = r.x + left + (wide ? pad : (r.width - left - side) * 0.5f);
         const float y = r.y + top + (r.height - top - bottom - side) * 0.5f;
-        Ui::DrawIcon(module ? ModuleIcon(*module) : Icon::Scanner, { x, y, side, side }, ink);
+        const auto  draw = overlay ? Ui::DrawHudIcon : Ui::DrawIcon;
+        draw(module ? ModuleIcon(*module) : Icon::Scanner, { x, y, side, side }, ink);
     }
     if (wide)
     {
@@ -257,8 +323,7 @@ void Key(const Control& key, Rectangle r, bool hot)
                       : on         ? light
                                    : c.dim;
     if (hot && key.enabled)
-        DrawRectangleRec(
-            { r.x, r.y + r.height - Px(t.metrics.border), r.width, Px(t.metrics.border) }, light);
+        Mark({ r.x, r.y + r.height - Px(t.metrics.border), r.width, Px(t.metrics.border) }, light);
     const Face  face = Face::Strong;
     const float size = t.fontSize.label;
     // Keep an intelligible verb on compact panels. The icon is the first thing to give.
@@ -555,9 +620,9 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     const float spacing = tall || small ? gap
                                         : std::clamp((width - speedWidth - 538.0f) * 0.5f, gap * 2,
                                                      t.metrics.gap * 5);
+    const int   columns = !tall || slots > 4 ? 4 : slots > 2 ? 2 : 1;
     auto        rack = [&]
     {
-        const int columns = !tall || slots > 4 ? 4 : slots > 2 ? 2 : 1;
         L.Column(Box().Id("rack").Grow().Gap(gap * 2),
                  [&]
                  {

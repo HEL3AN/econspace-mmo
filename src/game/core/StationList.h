@@ -35,6 +35,9 @@ struct MarketRow
     // server may sell a few fewer.
     double buyUnit = 0.0;
     int    canBuy = 0;
+
+    // Both destinations report room in cubic metres. The order is in whole units.
+    int BuyLimit(int freeVolume, double money) const;
 };
 
 // The snapshot's market and what the pilot brings to it.

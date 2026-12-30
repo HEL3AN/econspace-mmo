@@ -472,8 +472,9 @@ private:
     ApplyTradeAcks(const Proto::Snapshot& s);  // net: credit revenue from the server's sale acks
     void BuildNetworkBeams();  // net: combat beams from the snapshot (server computes combat)
 
-    Station* StationById(int id) const;             // station by stable id (for missions)
-    void     FlashMessage(const std::string& msg);  // short HUD notification
+    Station*     StationById(int id) const;  // station by stable id (for missions)
+    static float DockReach(const Entity& st);
+    void         FlashMessage(const std::string& msg);  // short HUD notification
 
     int screenWidth_ = 1280;
     int screenHeight_ = 720;
@@ -898,8 +899,9 @@ private:
     Ui::TableSort overviewSort_{ 2, false };  // by distance
     // The range the selected-item window holds at, for orbit, keep and follow (#298): the
     // player's own, starting from the target's default and kept until the target changes.
-    float holdRange_ = 0.0f;
-    int   holdRangeFor_ = 0;  // the target it was chosen for
+    float       holdRange_ = 0.0f;
+    int         holdRangeFor_ = 0;  // the target it was chosen for
+    std::string HoldRangeField() const { return "range/" + std::to_string(holdRangeFor_); }
     // The rules of engagement being edited in that window (#340): the structure's as the
     // layout last said, until the player changes them and they are sent.
     int         defenceFor_ = 0;

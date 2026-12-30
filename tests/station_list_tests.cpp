@@ -2,6 +2,7 @@
 
 #include "goods_named.h"
 #include "core/StationList.h"
+#include "sim/InventoryList.h"
 
 #include "core/Archetype.h"
 #include <algorithm>
@@ -9,6 +10,28 @@
 #include <vector>
 
 // What the station's market and hangar windows list (#297), decided without a window.
+
+TEST_CASE("StationList: buying into the hangar uses its own volume and the same money and stock")
+{
+    StationList::MarketInput in;
+    in.asks = { 10.0f };
+    in.fee = 0.0;
+    in.stock = { 120 };
+    in.money = 2000;
+    in.holdFree = 9;
+    const auto iron = StationList::Market(in).front();
+    REQUIRE(iron.type == Good::Iron());
+    CHECK(iron.canBuy == 0);
+    std::vector<int> stored((size_t)Goods::Count(), 0);
+    stored[(size_t)iron.type.Index()] = 5;
+    const int room = 1000 - InventoryList::Volume(stored);
+    CHECK(room == 950);
+    CHECK(iron.BuyLimit(room, in.money) == 95);
+    CHECK(iron.BuyLimit(9, in.money) == 0);
+    CHECK(iron.BuyLimit(10, in.money) == 1);
+    CHECK(iron.BuyLimit(room, 29) == 2);
+    CHECK(iron.BuyLimit(2000, in.money) == 120);
+}
 
 TEST_CASE("StationList: the market lists every good, what selling pays and what buying costs")
 {

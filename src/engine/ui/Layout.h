@@ -147,6 +147,15 @@ struct Box
         borderColor = c, border = w;
         return *this;
     }
+    // Side panels and dock readouts use the same material as a window.
+    Box& Panel(Color edge, bool visible = true)
+    {
+        const auto& t = CurrentTheme();
+        return Fill(visible ? SurfaceColor(t) : Color{})
+            .Border(visible && t.style.panel != PanelStyle::Overlay ? edge : Color{},
+                    t.metrics.border)
+            .ThemeCorners();
+    }
     Box& Radius(float r)
     {
         radius = r;
@@ -390,7 +399,9 @@ public:
     void Begin(Rectangle area, float scale);  // no pointer at all: a test, or a picture
     // Solves the layout; the commands are valid until the next Begin.
     const std::vector<DrawCommand>& End();
-    void                            Draw() const;  // draws End()'s commands through raylib
+    // Draw End()'s commands through raylib. On a bare HUD, give the lettering and icons
+    // a shadow so they stay readable when a bright object passes underneath.
+    void Draw(bool overWorld = false) const;
 
     // --- Structure -----------------------------------------------------------------
     void                       Open(const Box& box);
@@ -427,7 +438,9 @@ public:
     void Divider();
     // Returns true on the frame it was clicked. One that is not `enabled` is drawn dimmed, does
     // not light up under the cursor and is never clicked: there, saying what cannot be done.
-    bool Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled = true);
+    // An icon gives a direct command a taller hit area and a mixed-case label.
+    bool Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled = true,
+                std::optional<Icon> icon = {});
     bool Button(std::string_view id, std::string_view label, bool selected = false,
                 bool enabled = true)
     {
@@ -474,6 +487,8 @@ public:
     // cut short with ".." to its column. Returns what the mouse did to it.
     TableEvents Table(const TableSpec& spec);
 
+    // Minimum width in layout units for this theme's strip, including its padding.
+    float TabsWidth(const std::vector<std::string>& labels) const;
     // A strip of tabs; `selected` changes when one is clicked. True on that frame.
     bool Tabs(std::string_view id, const std::vector<std::string>& labels, int& selected);
 

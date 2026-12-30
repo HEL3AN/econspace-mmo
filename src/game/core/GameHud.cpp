@@ -299,17 +299,16 @@ void Game::SetupWindows()
     flight.fitBottom = true;
     flight.menu = { Icon::Flight, ShipControls };
     desk_.AddWindow(flight, "FLIGHT", true, [this](Ui::Frame& f) { DrawFlightContent(f); });
-    // Both the selected item and the overview belong on the right. The desk finds
-    // room beside the list when the pilot opens the full selection controls.
-    WindowSpec target = panel(WIN_TARGET, "Selected", "Selected item: what to do about it  (T)",
-                              Anchor::TopRight, { 8.0f, 8.0f, 300.0f, 300.0f });
+    // Read the contact and its orders directly under the compact overview.
+    WindowSpec target = panel(WIN_TARGET, "Target", "Selected object and commands  (T)",
+                              Anchor::TopRight, { 26.0f, 210.0f, 366.0f, 384.0f });
     target.resizable = true;
     target.minSize = { 240.0f, 160.0f };
     // The windows that look at space are space's: docked, they are put away and come back
     // as they were on undocking (#297). The station's windows take their place.
     target.context = CTX_SPACE;
     target.menu = { Icon::Target, ShipControls, "Target" };
-    desk_.AddWindow(target, "SELECTED ITEM", false, [this](Ui::Frame& f) { DrawTargetContent(f); });
+    desk_.AddWindow(target, "TARGET", false, [this](Ui::Frame& f) { DrawTargetContent(f); });
     // Open from the start: it is the instrument a player flies by (#157), and a player who
     // has to know a key exists before they can navigate has not been told how to play.
     WindowSpec overview = panel(WIN_OVERVIEW, "Overview", "Overview: what is in the system  (O)",
@@ -398,18 +397,16 @@ void Game::SetupWindows()
     board.reopen = false;
     board.menu = { Icon::Contracts, Commerce, "Board" };
     desk_.AddWindow(board, "CONTRACTS", false, [this](Ui::Frame& f) { DrawBoardContent(f); });
-    // The inventory (#472): the hold and whatever else holds goods here. In space and docked
-    // alike, in the bottom right corner, which nothing else takes in either: beside the
-    // station's stack docked, so a good can be dragged from it onto the market. It is opened
-    // from the cargo line too.
+    // Open below the cargo shortcut. The desk also makes room for station windows at dock.
     WindowSpec inventory =
         panel(WIN_INVENTORY, "Cargo", "Inventory: the hold, and storage where you are  (I)",
-              Anchor::BottomRight, { 8.0f, 8.0f, 520.0f, 340.0f });
+              Anchor::TopLeft, { 26.0f, 166.0f, 470.0f, 406.0f });
     inventory.resizable = true;
     inventory.minSize = { 300.0f, 220.0f };
+    inventory.offsetContext = CTX_DOCKED;
+    inventory.contextOffset = { DOCKED_STACK.x + DOCKED_STACK.width + 8.0f, DOCKED_STACK.y };
     inventory.menu = { Icon::Cargo, Commerce };
-    desk_.AddWindow(inventory, "INVENTORY", false,
-                    [this](Ui::Frame& f) { DrawInventoryContent(f); });
+    desk_.AddWindow(inventory, "CARGO", false, [this](Ui::Frame& f) { DrawInventoryContent(f); });
 
     // The two screens cover the world view and the windows; whichever opened last is on top.
     // Covering means the windows are not drawn at all while one is open: the map is drawn
@@ -550,6 +547,25 @@ void Game::ApplyResolution(int w, int h)
     screenHeight_ = h;
 }
 
+static Ui::Icon ContactIcon(Proto::EntityKind kind, bool hostile)
+{
+    using Ui::Icon;
+    using Kind = Proto::EntityKind;
+    switch (kind)
+    {
+        case Kind::PlayerShip:
+        case Kind::Npc: return hostile ? Icon::Ship : Icon::Flight;
+        case Kind::Station: return Icon::Station;
+        case Kind::Structure: return Icon::Structure;
+        case Kind::Derelict: return Icon::Wreck;
+        case Kind::Gate: return Icon::Gate;
+        case Kind::Field: return Icon::Mine;
+        case Kind::Planet: return Icon::Planet;
+        case Kind::Nebula: return Icon::Sensor;
+        default: return Icon::Target;
+    }
+}
+
 // The overview (#157), on Ui::Layout (#297): the filters as tabs, and a table that sorts by
 // its headings and scrolls -- the playtest found the old list cut off where the window
 // ended. What goes in it and in what order is Overview::Build's, which a test can hold;
@@ -656,21 +672,7 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
                 else
                 {
                     cell.chip = cell.color;
-                    using Kind = Proto::EntityKind;
-                    switch (row.entity->kind)
-                    {
-                        case Kind::PlayerShip:
-                        case Kind::Npc:
-                            cell.chipIcon = row.hostile ? Icon::Ship : Icon::Flight;
-                            break;
-                        case Kind::Station: cell.chipIcon = Icon::Station; break;
-                        case Kind::Structure: cell.chipIcon = Icon::Module; break;
-                        case Kind::Derelict: cell.chipIcon = Icon::Cargo; break;
-                        case Kind::Gate: cell.chipIcon = Icon::Next; break;
-                        case Kind::Field: cell.chipIcon = Icon::Hull; break;
-                        case Kind::Nebula: cell.chipIcon = Icon::Sensor; break;
-                        default: cell.chipIcon = Icon::Target; break;
-                    }
+                    cell.chipIcon = ContactIcon(row.entity->kind, row.hostile);
                 }
                 return cell;
             }
@@ -722,87 +724,84 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
     table.tooltip = [&](int r)
     { return std::string(TextFormat("%s  -  %.0f", rows[r].name.c_str(), rows[r].distance)); };
 
+    const bool overlay = t.style.panel == Ui::PanelStyle::Overlay;
     if (compact)
-    {
-        // The list fades into space at its inner edge. The grip above it stays clear.
-        const Rectangle area = f.Area();
-        const Color     shade = Ui::Faded(t.colors.backdrop, 0.88f);
-        const int       x = (int)std::round(area.x), y = (int)std::round(area.y);
-        const int       w = (int)std::round(area.width), h = (int)std::round(area.height);
-        DrawRectangleGradientH(x, y, w / 5, h, Ui::Faded(shade, 0.0f), shade);
-        DrawRectangle(x + w / 5, y, w - w / 5, h, shade);
-    }
+        Ui::DrawSurface(f.Area());
 
     L.Begin(f);
-    L.Column(Box().Grow().Gap(compact ? t.metrics.rowGap : t.metrics.gap),
-             [&]
-             {
-                 if (compact)
-                 {
-                     const auto& m = t.metrics;
-                     L.Row(Box()
-                               .GrowX()
-                               .Height(Size::Fixed(m.titleHeight + 2 * m.gap))
-                               .Gap(m.padding)
-                               .Align(Ui::Align::Start, Ui::Align::Center),
-                           [&]
-                           {
-                               const auto side = Size::Fixed(m.rowHeight);
-                               L.Open(Box()
-                                          .Width(side)
-                                          .Height(side)
-                                          .Fill(t.colors.titleText)
-                                          .Icon(Icon::Radar));
-                               L.Close();
-                               L.Text("Overview", Ui::TextStyle::Title().Tint(t.colors.titleText));
-                               if (overviewTab_ != 0)
-                                   L.Text(Overview::Label(filters[overviewTab_]),
-                                          Ui::TextStyle::Small());
-                               L.Spacer();
-                               const bool hot = L.Hovered("full");
-                               L.Row(Box()
-                                         .Id("full")
-                                         .Pad(m.padding, m.rowGap)
-                                         .Fill(hot && canSwitch ? t.colors.hover : Color{}),
-                                     [&]
-                                     {
-                                         L.Text("Full", Ui::TextStyle::Body().Tint(
-                                                            hot && canSwitch ? t.colors.text
-                                                                             : t.colors.dim));
-                                     });
-                               L.Tooltip("full", canSwitch ? "Show filters and all columns"
-                                                           : "Unpin to expand");
-                               if (canSwitch && L.Clicked("full"))
-                                   desk_.ToggleSize(window);
-                           });
-                     L.Divider();
-                 }
-                 else
-                 {
-                     std::vector<std::string> tabs;
-                     for (Overview::Filter filter : filters)
-                         tabs.push_back(Overview::Label(filter));
-                     L.Tabs("tabs", tabs, overviewTab_);
-                 }
-                 const Ui::TableEvents ev = L.Table(table);
-                 if (!compact && canSwitch)
-                     L.Row(Box().GrowX().Align(Ui::Align::End, Ui::Align::Center),
-                           [&]
-                           {
-                               if (L.Button("compact", "Compact"))
-                                   desk_.ToggleSize(window);
-                           });
-                 // Left: select it. Right: what to do about it -- approach, orbit, warp, dock.
-                 const int hit = ev.clicked >= 0 ? ev.clicked : ev.rightClicked;
-                 if (hit >= 0)
-                 {
-                     selected_ = FindEntityById(rows[hit].entity->id);
-                     if (selected_ != nullptr && ev.clicked >= 0)
-                         ShowSelection();
-                     else if (selected_ != nullptr)
-                         OpenContextMenu(selected_);
-                 }
-             });
+    L.Column(
+        Box()
+            .Grow()
+            .Pad(compact && overlay ? t.metrics.padding : 0, 0)
+            .Gap(compact ? t.metrics.rowGap : t.metrics.gap),
+        [&]
+        {
+            if (compact)
+            {
+                const auto& m = t.metrics;
+                L.Row(Box()
+                          .GrowX()
+                          .Height(Size::Fixed(overlay ? m.titleHeight : m.titleHeight + 2 * m.gap))
+                          .Gap(m.padding)
+                          .Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          const auto side = Size::Fixed(m.rowHeight);
+                          L.Open(Box()
+                                     .Width(side)
+                                     .Height(side)
+                                     .Fill(t.colors.titleText)
+                                     .Icon(Icon::Radar));
+                          L.Close();
+                          L.Text("Overview", Ui::TextStyle::Title().Tint(t.colors.titleText));
+                          if (overviewTab_ != 0)
+                              L.Text(Overview::Label(filters[overviewTab_]),
+                                     Ui::TextStyle::Small());
+                          L.Spacer();
+                          const bool hot = L.Hovered("full");
+                          L.Row(Box()
+                                    .Id("full")
+                                    .Pad(m.padding, m.rowGap)
+                                    .Fill(hot && canSwitch ? t.colors.hover : Color{}),
+                                [&]
+                                {
+                                    L.Text("Full", Ui::TextStyle::Body().Tint(hot && canSwitch
+                                                                                  ? t.colors.text
+                                                                                  : t.colors.dim));
+                                });
+                          L.Tooltip("full",
+                                    canSwitch ? "Show filters and all columns" : "Unpin to expand");
+                          if (canSwitch && L.Clicked("full"))
+                              desk_.ToggleSize(window);
+                      });
+                L.Divider();
+            }
+            else
+            {
+                std::vector<std::string> tabs;
+                for (Overview::Filter filter : filters)
+                    tabs.push_back(Overview::Label(filter));
+                L.Tabs("tabs", tabs, overviewTab_);
+            }
+            const Ui::TableEvents ev = L.Table(table);
+            if (!compact && canSwitch)
+                L.Row(Box().GrowX().Align(Ui::Align::End, Ui::Align::Center),
+                      [&]
+                      {
+                          if (L.Button("compact", "Compact"))
+                              desk_.ToggleSize(window);
+                      });
+            // Left: select it. Right: what to do about it -- approach, orbit, warp, dock.
+            const int hit = ev.clicked >= 0 ? ev.clicked : ev.rightClicked;
+            if (hit >= 0)
+            {
+                selected_ = FindEntityById(rows[hit].entity->id);
+                if (selected_ != nullptr && ev.clicked >= 0)
+                    ShowSelection();
+                else if (selected_ != nullptr)
+                    OpenContextMenu(selected_);
+            }
+        });
     L.End();
     L.Draw();
 }
@@ -833,7 +832,19 @@ void Game::DrawTargetContent(const Ui::Frame& f)
     L.Begin(f);
     if (e == nullptr)
     {
-        L.Text("No target selected", TextStyle::Body().Tint(t.colors.dim));
+        L.Scroll(
+            Box().Grow().Id("empty").Gap(t.metrics.gap),
+            [&]
+            {
+                L.Text("Select an object", TextStyle::Title());
+                L.Text("Click an object in space or in Overview. Tab cycles through ships.",
+                       TextStyle::Body().Tint(t.colors.dim).Wrap());
+                if (L.Button("cycle", "Next ship", Ui::ButtonRole::Normal, true, Ui::Icon::Next))
+                    CycleTarget(1);
+                if (L.Button("overview", "Overview", Ui::ButtonRole::Normal, true,
+                             Ui::Icon::Overview))
+                    desk_.Reveal(WIN_OVERVIEW);
+            });
         L.End();
         L.Draw();
         return;
@@ -860,242 +871,344 @@ void Game::DrawTargetContent(const Ui::Frame& f)
     const bool               heldHere =
         playerShip_->GetHoldMode() != HoldMode::None && playerShip_->GetHoldTargetId() == e->id;
 
-    // The first warp is the normal arrival, the other offers a stand-off. Keep the
-    // normal one beside Approach, and the lock control there even for a distant ship.
     using Actions::Action;
     using Actions::Verb;
-    std::vector<const Action*> orders, rest;
-    bool                       warp = false;
-    for (const Action& a : actions)
-    {
-        if (a.verb == Verb::Select || a.verb == Verb::SetRange || Actions::HoldMode(a.verb) != 0)
-            continue;
-        if (a.verb == Verb::Approach || (a.verb == Verb::Warp && !warp) || a.verb == Verb::Lock ||
-            a.verb == Verb::Unlock || a.verb == Verb::Dock || a.verb == Verb::Mine)
-            orders.push_back(&a);
-        else
-            rest.push_back(&a);
-        if (a.verb == Verb::Warp)
-            warp = true;
-    }
+    using Ui::ButtonRole;
+    using Ui::Icon;
+    const auto  commands = Actions::GroupTargetCommands(actions);
+    const auto& m = t.metrics;
+    const bool ship = e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::PlayerShip;
+    const bool hostile = allegiance == Sensor::Allegiance::Hostile;
+    const Proto::LockView*     lock = MyLock(e->id);
+    const Proto::LockedByView* by = LockingMe(e->id);
+    const float                room = f.Area().width - L.U(L.ScrollGutter());
+    const bool                 narrow = room < L.U(290.0f);
+    const std::string          key = "target/" + std::to_string(e->id) + "/";
 
-    auto buttons = [&](const std::vector<const Action*>& list, size_t columns)
+    auto subject = [&]
     {
-        for (size_t i = 0; i < list.size(); i += columns)
-            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                  [&]
-                  {
-                      for (size_t k = i; k < std::min(list.size(), i + columns); k++)
-                      {
-                          const Action& a = *list[k];
-                          const auto    role = a.verb == Verb::Dock ? Ui::ButtonRole::Primary
-                                                                    : Ui::ButtonRole::Normal;
-                          if (L.Button("act/" + a.label, a.label, role))
-                              Perform(a, e->id, { 0.0f, 0.0f });
-                      }
-                  });
-    };
-
-    auto card = [&]
-    {
-        // Keep the distance readable even when the name is longer than the card.
         const std::string name = Overview::LabelOf(*e);
-        const std::string distance = "DIST " + Ui::Distance(dist);
-        const auto        title = TextStyle::Title();
+        const std::string distance = Ui::Distance(dist);
+        const float       side = narrow ? m.buttonHeight : m.rowHeight * 2;
+        const TextStyle   title{ Ui::Face::Strong, narrow ? t.fontSize.title : t.fontSize.heading,
+                                 t.colors.titleText };
+        const TextStyle   digits{ Ui::Face::Numbers, t.fontSize.title, t.colors.text };
         const auto        width = [&](std::string_view text)
-        { return Ui::MeasureString(title.face, Ui::Px(title.size), text).x; };
-        const float room =
-            f.Area().width - Ui::Px(L.ScrollGutter() + t.metrics.gap) - width(distance);
-        L.Row(Box().GrowX().Id("subject").Pad(0, t.metrics.rowGap, 0, 0),
+        { return Ui::MeasureString(title.face, L.U(title.size), text).x; };
+        const float right =
+            std::max(Ui::MeasureString(digits.face, L.U(digits.size), distance).x,
+                     Ui::MeasureString(Ui::Face::Regular, L.U(t.fontSize.label), "Distance").x);
+        L.Row(Box().GrowX().Id("subject").Gap(m.gap).Align(Ui::Align::Start, Ui::Align::Center),
               [&]
               {
-                  L.Text(Ui::Ellipsize(name, room, width), title);
-                  L.Spacer();
-                  L.Text(distance, TextStyle::Title().Tint(t.colors.accent));
+                  L.Row(Box()
+                            .Width(Size::Fixed(side))
+                            .Height(Size::Fixed(side))
+                            .Icon(ContactIcon(e->kind, hostile))
+                            .Fill(Sensor::ColorOf(allegiance)),
+                        [] {});
+                  L.Column(
+                      Box().GrowX(),
+                      [&]
+                      {
+                          L.Text(Ui::Ellipsize(name, room - L.U(side + 2 * m.gap) - right, width),
+                                 title);
+                          L.Text(
+                              Overview::KindWord(*e),
+                              TextStyle::Label().Tint(hostile ? t.standing.hostile : t.colors.dim));
+                      });
+                  L.Column(Box().Align(Ui::Align::End, Ui::Align::Center),
+                           [&]
+                           {
+                               L.Text("Distance", TextStyle::Label());
+                               L.Text(distance, digits);
+                           });
               });
         L.Tooltip("subject", Actions::Heading(name, dist));
-
-        const bool ship =
-            e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::PlayerShip;
-        if (ship)
-        {
-            // Three layers split the width of even the narrowest target window. Put the
-            // figures under the labels in that case, keeping the bars on one baseline.
-            ShipStats  shipStats;
-            const bool shield = e->kind == Proto::EntityKind::PlayerShip;
-            const bool armour = StatsOfDesign(e->design, shipStats) && shipStats.armour > 0.0f;
-            const bool stacked = shield && armour;
-            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::End),
-                  [&]
-                  {
-                      if (shield)
-                          L.Gauge("Shield", e->shieldFrac, t.standing.own, {}, stacked);
-                      if (armour)
-                          L.Gauge("Armour", e->armourFrac, t.colors.warn, {}, stacked);
-                      L.Gauge("Hull", e->hullFrac,
-                              e->hullFrac > 0.3f ? t.colors.titleText : t.colors.bad, {}, stacked);
-                  });
-        }
-
-        // A selection alone never aims the guns. Show both pilots' locks independently.
-        const Proto::LockView*     lock = MyLock(e->id);
-        const Proto::LockedByView* by = LockingMe(e->id);
-        const float omega = ship ? Obs::AngularVelocityOf(snapshot_.player, *e) : 0.0f;
-        if (ship || lock || by)
-            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                  [&]
-                  {
-                      if (lock)
-                          L.Text(lock->held ? (lock->active ? "Active lock" : "Lock held")
-                                            : TextFormat("Locking %.0f%%", lock->progress * 100.0f),
-                                 TextStyle::Body().Tint(t.colors.accent));
-                      else
-                          L.Text("No lock", TextStyle::Body().Tint(t.colors.dim));
-                      L.Spacer();
-                      if (by)
-                          L.Text(by->held ? "Locked on you" : "Locking you",
-                                 TextStyle::Body().Tint(t.standing.hostile));
-                      else if (ship)
-                          L.Text(TextFormat("Angular %.2f rad/s", omega),
-                                 TextStyle::Body().Tint(t.colors.dim));
-                  });
-
-        float suggested = 0.0f;
-        if (ship)
-        {
-            const auto  aim = Obs::EstimateVolley(playerShip_->GetGuns(), dist, omega, e->size);
-            const Color tint =
-                aim.trackingLimited || aim.quality <= 0.66f ? t.colors.warn : t.colors.good;
-            L.Row(Box().GrowX().Gap(t.metrics.gap),
-                  [&]
-                  {
-                      L.Text("Volley (est.)", TextStyle::Label());
-                      L.Text(aim.percent, TextStyle::Strong().Tint(tint));
-                      L.Spacer();
-                      if (aim.trackingLimited)
-                      {
-                          const bool orbit =
-                              heldHere && playerShip_->GetHoldMode() == HoldMode::Orbit;
-                          if (orbit && aim.holdRange >= lo)
-                          {
-                              // Keep the normal range field and Hold button available. This
-                              // shortcut uses the fitted guns' range for this target alone.
-                              const float       range = std::min(aim.holdRange, hi);
-                              const std::string id = "hold-optimal/" + std::to_string(e->id);
-                              if (L.Button(id, "Hold " + Ui::Distance(range),
-                                           Ui::ButtonRole::Primary))
-                                  suggested = range;
-                              L.Tooltip(
-                                  id, "Tracking limit. Leave orbit and hold in range of every gun");
-                          }
-                          else
-                              L.Text("Tracking limit", TextStyle::Body().Tint(tint).Wrap());
-                      }
-                      else if (aim.quality <= 0.33f && !playerShip_->GetGuns().empty())
-                          L.Text(aim.quality == 0.0f ? "Out of reach" : "Move closer",
-                                 TextStyle::Body().Tint(tint).Wrap());
-                  });
-            if (by)
-                L.Field("Angular", TextFormat("%.2f rad/s", omega), t.colors.dim);
-        }
-
-        // --- Holding station at the player's own range ---------------------------
-        if (e->id != 0)
-        {
-            L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
-                  [&]
-                  {
-                      L.Text("Range", TextStyle::Label());
-                      // By ratio: 200 to 400 is as large a step as 20 000 to 40 000.
-                      L.Column(Box().GrowX(),
-                               [&] { L.Slider("rangeSlider", holdRange_, lo, hi, true); });
-                      L.Column(Box().Width(Size::Fixed(72.0f)),
-                               [&] { L.NumberField("range", holdRange_, lo, hi); });
-                  });
-            // Clicking the shortcut also commits any text being edited. Apply
-            // the new order after that commit so the field and the order agree.
-            if (suggested > 0.0f)
-            {
-                holdRange_ = suggested;
-                Action keep;
-                keep.verb = Verb::Keep;
-                keep.distance = suggested;
-                Perform(keep, e->id, {});
-            }
-            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                  [&]
-                  {
-                      struct Hold
-                      {
-                          const char*   id;
-                          Actions::Verb verb;
-                          const char*   tip;
-                      };
-                      // Named as the menu names them (#365): the range is beside them.
-                      static const Hold holds[] = {
-                          { "orbit", Actions::Verb::Orbit, "Circle it at this range" },
-                          { "keep", Actions::Verb::Keep,
-                            "Hold this distance from it, moving only as much as that takes" },
-                          { "follow", Actions::Verb::Follow,
-                            "Hold this distance and match its velocity" },
-                      };
-                      for (const Hold& h : holds)
-                      {
-                          // Lit while it is the order the ship is flying.
-                          const bool on = heldHere && Actions::HoldMode(h.verb) ==
-                                                          (int)playerShip_->GetHoldMode() + 2;
-                          if (L.Button(h.id, Actions::Name(h.verb), on))
-                          {
-                              Actions::Action a;
-                              a.verb = h.verb;
-                              a.distance = holdRange_;
-                              Perform(a, e->id, { 0.0f, 0.0f });
-                          }
-                          L.Tooltip(h.id, h.tip);
-                      }
-                  });
-        }
-
-        buttons(orders, 3);
     };
 
-    // In a short or narrow window the whole card scrolls. Otherwise the orders stay
-    // above the scrollable details. Each new selection starts at the top.
-    // Count in button rows. In a roomier theme even a default window may
-    // otherwise leave less than a clickable row in the details viewport.
-    const float row = t.metrics.buttonHeight + t.metrics.rowGap;
-    const bool  pin = f.Area().height >= Ui::Px(10.0f * row) && f.Area().width >= Ui::Px(270.0f);
+    auto button = [&](const Action& a, bool primary)
+    {
+        // A click belongs to the contact and the verb that was on screen, even if a lock
+        // changes or another contact is selected between frames.
+        const bool        stop = a.verb == Verb::Attack && weaponOn_;
+        const std::string label = stop ? "Stop fire" : a.label;
+        Icon              icon = Icon::Target;
+        switch (a.verb)
+        {
+            case Verb::Lock: icon = Icon::Lock; break;
+            case Verb::Unlock: icon = Icon::Unlock; break;
+            case Verb::Attack: icon = stop ? Icon::Stop : Icon::Fire; break;
+            case Verb::Approach: icon = Icon::Approach; break;
+            case Verb::Warp: icon = Icon::Warp; break;
+            case Verb::Dock: icon = Icon::Dock; break;
+            case Verb::Mine: icon = Icon::Mine; break;
+            case Verb::Jump: icon = Icon::Gate; break;
+            case Verb::Investigate: icon = Icon::Wreck; break;
+            case Verb::Defence: icon = Icon::Shield; break;
+            case Verb::Build: icon = Icon::Structure; break;
+            case Verb::Dismantle: icon = Icon::Repair; break;
+            case Verb::Take: icon = Icon::Station; break;
+            default: break;
+        }
+        const std::string id = key + label;
+        if (L.Button(id, label, primary ? ButtonRole::Primary : ButtonRole::Normal, true, icon))
+        {
+            if (stop)
+                SetWeapons(false);
+            else
+                Perform(a, e->id, {});
+        }
+        if (a.verb == Verb::Lock)
+            L.Tooltip(id, "Acquire a lock. Wait for confirmation before attacking.");
+        else if (a.verb == Verb::SetActive)
+            L.Tooltip(id, "Aim the weapons at this lock");
+        else if (a.verb == Verb::Unlock)
+            L.Tooltip(id, "Release this lock and free its slot");
+    };
+
+    auto interaction = [&]
+    {
+        if (commands.interaction.empty())
+            return;
+        L.Row(Box().GrowX().Gap(m.rowGap),
+              [&]
+              {
+                  for (const Action& a : commands.interaction)
+                      button(a, &a == &commands.interaction.front() && a.verb != Verb::Unlock);
+              });
+    };
+
+    // Keep the subject in view. In short windows it scrolls with the orders,
+    // and the main command comes first so it fits even at the minimum height.
+    const bool pin = f.Area().height >= L.U(7 * (m.buttonHeight + m.rowGap));
     if (pin)
-        L.Column(Box().GrowX().Gap(t.metrics.rowGap).Pad(0, 0, 0, t.metrics.rowGap), card);
+        L.Column(Box().GrowX().Pad(0, 0, 0, m.gap), subject);
     L.Scroll(
-        Box().Grow().Id(pin ? "details" : "target", (uint32_t)e->id).Gap(t.metrics.rowGap),
+        Box()
+            .Grow()
+            .Id(pin ? "details" : "target", (uint32_t)e->id)
+            .Gap(std::max(m.rowGap, m.gap - m.border)),
         [&]
         {
             if (!pin)
-                card();
-            buttons(rest, 2);
-            // The lock strip (#619): one chip per lock, the target's layers beside its name; a
-            // click makes it the one the guns address.
+            {
+                subject();
+                interaction();
+            }
+            if (ship)
+            {
+                ShipStats  shipStats;
+                const bool shield = e->kind == Proto::EntityKind::PlayerShip;
+                const bool armour = StatsOfDesign(e->design, shipStats) && shipStats.armour > 0.0f;
+                const bool stacked = narrow && shield && armour;
+                L.Row(Box().GrowX().Gap(m.gap).Align(Ui::Align::Start, Ui::Align::End),
+                      [&]
+                      {
+                          if (shield)
+                              L.Gauge("Shield", e->shieldFrac, t.standing.own, {}, stacked);
+                          if (armour)
+                              L.Gauge("Armour", e->armourFrac, t.colors.warn, {}, stacked);
+                          L.Gauge("Hull", e->hullFrac,
+                                  e->hullFrac > 0.3f ? t.colors.titleText : t.colors.bad, {},
+                                  stacked);
+                      });
+            }
+
+            // Our lock and the other pilot's lock are independent.
+            const float omega = ship ? Obs::AngularVelocityOf(snapshot_.player, *e) : 0.0f;
+            if (ship || lock || by)
+                L.Row(Box().GrowX().Gap(m.rowGap),
+                      [&]
+                      {
+                          if (lock)
+                              L.Text(lock->held
+                                         ? (lock->active ? "Active lock" : "Lock held")
+                                         : TextFormat("Locking %.0f%%", lock->progress * 100.0f),
+                                     TextStyle::Strong().Tint(t.colors.accent).Wrap());
+                          else
+                              L.Text("No lock", TextStyle::Body().Tint(t.colors.dim));
+                          L.Spacer();
+                          if (by)
+                              L.Text(by->held ? "Locked on you" : "Locking you",
+                                     TextStyle::Strong().Tint(t.standing.hostile).Wrap());
+                          else if (ship)
+                              L.Text(TextFormat("Angular %.2f rad/s", omega), TextStyle::Label());
+                      });
+
+            if (pin)
+                interaction();
+            float suggested = 0.0f;
+            if (ship)
+            {
+                const auto  aim = Obs::EstimateVolley(playerShip_->GetGuns(), dist, omega, e->size);
+                const Color tint =
+                    aim.trackingLimited || aim.quality <= 0.66f ? t.colors.warn : t.colors.good;
+                L.Row(Box().GrowX().Gap(t.metrics.gap),
+                      [&]
+                      {
+                          L.Text("Volley (est.)", TextStyle::Label());
+                          L.Text(aim.percent, TextStyle::Strong().Tint(tint));
+                          L.Spacer();
+                          if (aim.trackingLimited)
+                          {
+                              const bool orbit =
+                                  heldHere && playerShip_->GetHoldMode() == HoldMode::Orbit;
+                              if (orbit && aim.holdRange >= lo)
+                              {
+                                  // Keep the normal range field and Hold button available. This
+                                  // shortcut uses the fitted guns' range for this target alone.
+                                  const float       range = std::min(aim.holdRange, hi);
+                                  const std::string id = "hold-optimal/" + std::to_string(e->id);
+                                  if (L.Button(id, "Hold " + Ui::Distance(range),
+                                               ButtonRole::Normal, true, Icon::Hold))
+                                      suggested = range;
+                                  L.Tooltip(
+                                      id,
+                                      "Tracking limit. Leave orbit and hold in range of every gun");
+                              }
+                              else
+                                  L.Text("Tracking limit", TextStyle::Body().Tint(tint).Wrap());
+                          }
+                          else if (aim.quality <= 0.33f && !playerShip_->GetGuns().empty())
+                              L.Text(aim.quality == 0.0f ? "Out of reach" : "Move closer",
+                                     TextStyle::Body().Tint(tint).Wrap());
+                      });
+                if (by)
+                    L.Field("Angular", TextFormat("%.2f rad/s", omega), t.colors.dim);
+            }
+
+            L.Divider();
+            L.Row(Box().GrowX().Gap(m.rowGap),
+                  [&]
+                  {
+                      for (const Action& a : commands.travel)
+                          button(a, false);
+                      if (heldHere && L.Button(key + "release", "Release", ButtonRole::Normal, true,
+                                               Icon::Release))
+                          ReleaseHold();
+                  });
+            if (e->id != 0)
+            {
+                L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+                      [&]
+                      {
+                          L.Text("Range", TextStyle::Label());
+                          // By ratio: 200 to 400 is as large a step as 20 000 to 40 000.
+                          L.Column(Box().GrowX(), [&]
+                                   { L.Slider(key + "rangeSlider", holdRange_, lo, hi, true); });
+                          L.Column(Box().Width(Size::Fixed(72.0f)),
+                                   [&] { L.NumberField(HoldRangeField(), holdRange_, lo, hi); });
+                      });
+                // Clicking the shortcut also commits any text being edited. Apply
+                // the new order after that commit so the field and the order agree.
+                if (suggested > 0.0f)
+                {
+                    holdRange_ = suggested;
+                    Action keep;
+                    keep.verb = Verb::Keep;
+                    keep.distance = suggested;
+                    Perform(keep, e->id, {});
+                }
+                L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                      [&]
+                      {
+                          struct Hold
+                          {
+                              Icon          icon;
+                              Actions::Verb verb;
+                              const char*   tip;
+                          };
+                          // Named as the menu names them (#365): the range is beside them.
+                          static const Hold holds[] = {
+                              { Icon::Orbit, Actions::Verb::Orbit, "Circle it at this range" },
+                              { Icon::Hold, Actions::Verb::Keep,
+                                "Hold this distance from it, moving only as much as that takes" },
+                              { Icon::Follow, Actions::Verb::Follow,
+                                "Hold this distance and match its velocity" },
+                          };
+                          for (const Hold& h : holds)
+                          {
+                              // Lit while it is the order the ship is flying.
+                              const bool on = heldHere && Actions::HoldMode(h.verb) ==
+                                                              (int)playerShip_->GetHoldMode() + 2;
+                              const std::string id = key + Actions::Name(h.verb);
+                              if (L.Button(id, Actions::Name(h.verb),
+                                           on ? ButtonRole::Selected : ButtonRole::Normal, true,
+                                           h.icon))
+                              {
+                                  Actions::Action a;
+                                  a.verb = h.verb;
+                                  a.distance = holdRange_;
+                                  Perform(a, e->id, { 0.0f, 0.0f });
+                              }
+                              L.Tooltip(id, h.tip);
+                          }
+                      });
+            }
+
+            for (const Action& a : commands.more)
+                button(a, false);
+
+            L.Divider();
+            // The active ship already has its own gauges above. Show the switcher
+            // when there is another lock to address or a different selection.
             for (const Proto::LockView& lk : snapshot_.player.locks)
             {
+                if (ship && lk.active && lk.id == e->id && snapshot_.player.locks.size() == 1)
+                    continue;
                 const Proto::EntitySnapshot* lt = nullptr;
                 for (const auto& es : snapshot_.entities)
                     if (es.id == lk.id)
+                    {
                         lt = &es;
+                        break;
+                    }
                 const std::string name = lt != nullptr ? Overview::LabelOf(*lt) : "(out of sight)";
-                const std::string state =
-                    lk.held ? (lt != nullptr ? std::string(TextFormat(
-                                                   "S%.0f A%.0f H%.0f", lt->shieldFrac * 100.0f,
-                                                   lt->armourFrac * 100.0f, lt->hullFrac * 100.0f))
-                                             : std::string("held"))
-                            : std::string(TextFormat("%.0f%%", lk.progress * 100.0f));
-                if (L.Button("lock" + std::to_string(lk.id), name + "  " + state, lk.active))
+                std::string       state;
+                if (!lk.held)
+                    state = TextFormat("Locking %.0f%%", lk.progress * 100.0f);
+                else if (lt == nullptr)
+                    state = "Lock held";
+                else
+                {
+                    if (lt->kind == Proto::EntityKind::PlayerShip)
+                        state += TextFormat("Shield %.0f%%  ", lt->shieldFrac * 100.0f);
+                    ShipStats stats;
+                    if (StatsOfDesign(lt->design, stats) && stats.armour > 0.0f)
+                        state += TextFormat("Armour %.0f%%  ", lt->armourFrac * 100.0f);
+                    state += TextFormat("Hull %.0f%%", lt->hullFrac * 100.0f);
+                }
+                const std::string id = "lock/" + std::to_string(lk.id);
+                if (L.Button(id, name + "  " + state,
+                             lk.active ? ButtonRole::Selected : ButtonRole::Normal, true,
+                             Icon::Lock))
                     SendAction(Proto::Act::SetActive{ lk.id });
+                L.Tooltip(id, lk.active ? "Active lock" : "Make this lock active");
             }
 
             if (e->kind == Proto::EntityKind::Npc || e->kind == Proto::EntityKind::Station)
                 // Allegiance, in the instruments' colours (#117).
                 L.Field("Faction", FactionName(e->faction), Sensor::ColorOf(allegiance));
+            if (e->kind == Proto::EntityKind::Station)
+            {
+                if (const Station* station = StationById(e->id))
+                {
+                    L.Field("Type", StationRoleName(station->GetRole()), t.colors.text);
+                    const float rep = player_.GetReputation(e->faction);
+                    L.Field("Standing",
+                            TextFormat("%s  %d", Factions::TierName(Factions::TierOf(rep)).c_str(),
+                                       (int)rep),
+                            StandingColor(e->faction));
+                    const float reach = DockReach(*station);
+                    L.Field("Docking range", Ui::Distance(reach), t.colors.text);
+                    L.Text(dist <= reach ? "In range. Press E to request docking."
+                                         : "Dock starts the approach. Press E when in range.",
+                           TextStyle::Body()
+                               .Tint(dist <= reach ? t.colors.good : t.colors.dim)
+                               .Wrap());
+                }
+            }
             // Another pilot's corporation (#347), a corp mate's in the friendly colour.
             if (e->kind == Proto::EntityKind::PlayerShip)
             {
@@ -1383,10 +1496,12 @@ void Game::DrawQuick()
     const auto& m = t.metrics;
     const auto& c = t.colors;
     const auto& p = snapshot_.player;
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
     const bool  open = desk_.IsOpen(WIN_FLYOUT);
     Ui::Layout& L = quickLayout_;
     L.Begin(desk_.SurfaceFrame(WIN_MENUBAR, quickBounds_));
-    const Size  side = Size::Fixed(m.titleHeight);
+    const float glyph = m.rowHeight + m.barHeight;
+    const Size  side = Size::Fixed(glyph);
     const Size  badge = Size::Fixed(m.rowHeight);
     const float gap = open ? m.rowGap : m.gap + m.border;
     const float menu = m.menuBar + t.fontSize.small;
@@ -1407,8 +1522,8 @@ void Game::DrawQuick()
                           const auto measure = [&](std::string_view s)
                           { return Ui::MeasureString(digits.face, L.U(digits.size), s).x; };
                           const float room =
-                              quickBounds_.width - L.U(menu) - L.U(m.titleHeight) -
-                              L.U(m.rowHeight) - 3 * L.U(gap) -
+                              quickBounds_.width - L.U(menu) - L.U(glyph) - L.U(m.rowHeight) -
+                              3 * L.U(gap) -
                               Ui::MeasureString(Ui::Face::Strong, L.U(t.fontSize.title), "Cargo").x;
                           std::string volume = TextFormat("%d / %d", p.cargoUsed, p.cargoCap);
                           if (measure(volume) > room)
@@ -1419,8 +1534,14 @@ void Game::DrawQuick()
                                 .Width(badge)
                                 .Height(badge)
                                 .Align(Align::Center, Align::Center)
-                                .Border(c.border, m.border),
-                            [&] { L.Text("I", digits); });
+                                .Border(overlay ? Color{} : c.border, m.border),
+                            [&]
+                            {
+                                if (overlay)
+                                    L.Text("[I]", { Ui::Face::Strong, t.fontSize.label, c.dim });
+                                else
+                                    L.Text("I", digits);
+                            });
                   });
               L.Row(Box()
                         .Id(WIN_FLYOUT)
@@ -1441,9 +1562,10 @@ void Game::DrawQuick()
     if (L.Clicked(WIN_FLYOUT))
         menuToggle_ = WIN_FLYOUT;
     L.End();
-    L.Draw();
-    Ui::DrawIcon(Ui::Icon::Cargo, L.BoxOf("box"), c.text);
-    Ui::DrawIcon(open ? Ui::Icon::Close : Ui::Icon::Overview, L.BoxOf("list"), c.text);
+    L.Draw(overlay);
+    const auto icon = overlay ? Ui::DrawHudIcon : Ui::DrawIcon;
+    icon(Ui::Icon::Cargo, L.BoxOf("box"), c.text);
+    icon(open ? Ui::Icon::Close : Ui::Icon::Overview, L.BoxOf("list"), c.text);
 }
 
 // The menu bar down the left edge, laid out like a window (#297): one button per window,
@@ -1460,6 +1582,7 @@ void Game::DrawMenuBar(const char* owner)
 
     const Ui::Theme& t = Ui::CurrentTheme();
     const auto&      m = t.metrics;
+    const bool       overlay = t.style.panel == Ui::PanelStyle::Overlay;
     Ui::Layout&      L = menuLayout_;
     const Rectangle  area{ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ };
     L.Begin(desk_.SurfaceFrame(owner, area));
@@ -1481,7 +1604,7 @@ void Game::DrawMenuBar(const char* owner)
     const float scale = L.ScaleFactor();
     const Vector2 size{ m.menuBar, height / scale };
 
-    L.Column(Box().Grow().Pad(0, gap / scale).Fill(t.colors.shade),
+    L.Column(Box().Grow().Pad(0, gap / scale).Fill(overlay ? Color{} : t.colors.shade),
              [&]
              {
                  for (size_t i = 0; i < items.size(); ++i)
@@ -1504,15 +1627,20 @@ void Game::DrawMenuBar(const char* owner)
                  }
              });
     L.End();
-    L.Draw();
+    L.Draw(overlay);
+    const auto icon = overlay ? Ui::DrawHudIcon : Ui::DrawIcon;
     for (const auto& slot : items)
     {
-        const Color ink = slot.shown || L.Hovered(slot.id) ? t.colors.accent
-                          : slot.open                      ? t.colors.text
-                                                           : t.colors.dim;
-        Ui::DrawIcon(slot.style.icon, L.BoxOf(slot.id, 1), ink);
+        const bool  hot = L.Hovered(slot.id);
+        const Color ink = overlay && hot      ? t.colors.titleText
+                          : slot.shown || hot ? t.colors.accent
+                          : slot.open         ? t.colors.text
+                                              : t.colors.dim;
+        icon(slot.style.icon, L.BoxOf(slot.id, 1), ink);
     }
-    DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, L.U(m.border), t.colors.border);
+    if (!overlay)
+        DrawLineEx({ area.width, 0.0f }, { area.width, area.height }, L.U(m.border),
+                   t.colors.border);
 }
 
 // The module bar (#619 slice 3, documents/combat_and_flight.md 3.5): the status window's WPN chip
@@ -1541,6 +1669,8 @@ void Game::DrawModuleBar(Ui::Layout& L)
     const std::vector<Proto::ModuleView>& mods = snapshot_.player.modules;
     if (mods.empty())
         return;
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    const Color emptyAmmo = overlay ? t.colors.warn : t.colors.bad;
     L.Column(Box().GrowX().Gap(t.metrics.rowGap).Id("modbar"),
              [&]
              {
@@ -1549,16 +1679,21 @@ void Game::DrawModuleBar(Ui::Layout& L)
                      const Proto::ModuleView& m = mods[i];
                      const bool               weapon = m.kind == (int)Ships::ModuleKind::Weapon;
                      const bool               hot = L.Hovered("slot", (uint32_t)i);
-                     const Color              ink = m.on ? t.colors.accent : t.colors.dim;
+                     const Color              ink = !m.on     ? t.colors.dim
+                                                    : overlay ? t.colors.instrument
+                                                              : t.colors.accent;
                      L.Column(
                          Box()
                              .Id("slot", (uint32_t)i)
                              .GrowX()
                              .Pad(t.metrics.gap * 0.5f, t.metrics.rowGap)
-                             .Fill(m.on ? Fade(t.colors.accent, 0.22f) : Color{ 0, 0, 0, 0 })
-                             .Border(m.on  ? t.colors.accent
-                                     : hot ? t.colors.dim
-                                           : t.colors.track,
+                             .Fill(overlay ? Ui::CommandFill(t, hot, m.on)
+                                   : m.on  ? Fade(t.colors.accent, 0.22f)
+                                           : Color{})
+                             .Border(overlay ? Color{}
+                                     : m.on  ? t.colors.accent
+                                     : hot   ? t.colors.dim
+                                             : t.colors.track,
                                      t.metrics.border)
                              .ThemeCorners(),
                          [&]
@@ -1568,12 +1703,13 @@ void Game::DrawModuleBar(Ui::Layout& L)
                                    {
                                        L.Text(TextFormat("%d  %s", (int)i + 1,
                                                          Obs::ModuleName(m.id).c_str()),
-                                              TextStyle::Caption().Tint(ink));
+                                              (overlay ? TextStyle::Strong() : TextStyle::Caption())
+                                                  .Tint(ink));
                                        // Shots left, for a gun that fires from the hold.
                                        if (m.ammo >= 0)
                                            L.Text(TextFormat("%d", m.ammo),
                                                   TextStyle::Caption().Tint(
-                                                      m.ammo == 0 ? t.colors.bad : t.colors.text));
+                                                      m.ammo == 0 ? emptyAmmo : t.colors.text));
                                        L.Spacer();
                                        // Why a slot that is on is not firing replaces its
                                        // group, in the warning colour: "no energy", "no ammo".
@@ -1823,9 +1959,7 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
                             .Id("plate")
                             .Pad(flying ? 0 : t.metrics.padding, flying ? 0 : t.metrics.rowGap)
                             .Align(flying ? Ui::Align::Start : Ui::Align::Center, Ui::Align::Start)
-                            .Fill(flying ? Color{} : t.colors.panel)
-                            .Border(flying ? Color{} : t.colors.border, t.metrics.border)
-                            .ThemeCorners(),
+                            .Panel(t.colors.border, !flying),
                         [&]
                         {
                             L.Row(
@@ -1895,9 +2029,7 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
                               .Pad(flying ? 0 : t.metrics.padding, t.metrics.rowGap)
                               .Gap(t.metrics.gap)
                               .Align(Ui::Align::Start, Ui::Align::Center)
-                              .Fill(flying ? Color{} : t.colors.panel)
-                              .Border(flying ? Color{} : t.colors.accent, t.metrics.border)
-                              .ThemeCorners(),
+                              .Panel(t.colors.accent, !flying),
                           [&]
                           {
                               L.Text("NEXT", TextStyle::Label().Tint(t.colors.dim));
@@ -1950,10 +2082,12 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
     }
     build({ full.x + shift.x, full.y + shift.y, full.width, full.height }, !hintPass, hintPass,
           hintPass ? plateBottom : 0.0f);
-    L.Draw();
+    const bool overWorld = flying && t.style.panel == Ui::PanelStyle::Overlay;
+    L.Draw(overWorld);
     if (flying && !hintPass && si)
     {
-        Ui::DrawIcon(Ui::Icon::Station, L.BoxOf("system-mark"), t.colors.instrument);
+        const auto icon = overWorld ? Ui::DrawHudIcon : Ui::DrawIcon;
+        icon(Ui::Icon::Station, L.BoxOf("system-mark"), t.colors.instrument);
         if (quick)
             quickBounds_ = L.BoxOf("quick");
     }
@@ -2320,8 +2454,8 @@ void Game::DrawCentreColumn(bool flying, bool dockHintShown)
         const int lineH = l.font + 4;
         if (l.plate)
         {
-            DrawRectangle(px, y, widths[i], heights[i], Fade(Ui::PANEL_BG, 0.96f));
-            DrawRectangleLines(px, y, widths[i], heights[i], l.colour);
+            Ui::DrawPopup({ (float)px, (float)y, (float)widths[i], (float)heights[i] },
+                          Fade(Ui::PANEL_BG, 0.96f), l.colour);
         }
         for (size_t k = 0; k < l.text.size(); k++)
         {
@@ -2462,9 +2596,7 @@ void Game::DrawSensorScreen()
                               .Height(Size::Grow())
                               .Pad(t.metrics.padding)
                               .Gap(t.metrics.gap)
-                              .Fill(t.colors.panel)
-                              .Border(t.colors.border, t.metrics.border)
-                              .ThemeCorners(),
+                              .Panel(t.colors.border),
                           [&]
                           {
                               L.Text("ALLEGIANCE", TextStyle::Label());

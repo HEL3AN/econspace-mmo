@@ -70,7 +70,7 @@ struct Flight
     bool inReach = false;
     bool selected = false;
     bool warpOffered = false;
-    bool shown = false;  // Overview before selection, Selected Item afterwards
+    bool shown = false;  // Overview before selection, Target afterwards
     bool collapsed = false;
     bool stationsListed = false;
 };

@@ -140,12 +140,13 @@ TEST_CASE("every shipped theme loads, is offered, and names fonts that are in th
         REQUIRE(Ui::LoadTheme(ThemeDir() + e.id + ".json", t, error));
         CHECK(t.id == e.id);
         CHECK_FALSE(t.name.empty());
-        // Opaque, or as near as makes no difference: a window that lets the one behind show
-        // through is one whose text runs into the other's. Glass is the one that is not quite,
-        // and what it lets through without the blur is a few percent.
+        // Keep the base panel dense enough for text over another window. An overlay has
+        // a separate translucent surface for the world underneath it.
         CHECK_MESSAGE(t.colors.panel.a >= 240, e.id);
         if (t.style.panel != Ui::PanelStyle::Glass)
             CHECK_MESSAGE(t.colors.panel.a == 255, e.id);
+        if (t.style.panel != Ui::PanelStyle::Overlay)
+            CHECK_MESSAGE(Same(Ui::SurfaceColor(t), t.colors.panel), e.id);
         // A theme that blurs says what its panel is over the blur, and it lets the blur show.
         if (t.style.blurs)
             CHECK_MESSAGE(t.style.blurPanel.a < 255, e.id);
@@ -251,11 +252,11 @@ TEST_CASE("a missing field is a load error too")
 TEST_CASE("the shipped themes say what they draw, in tokens")
 {
     const Ui::Theme shipyard = Load("shipyard");
-    CHECK(shipyard.style.panel == Ui::PanelStyle::Flat);
+    CHECK(shipyard.style.panel == Ui::PanelStyle::Overlay);
     CHECK(shipyard.style.corner == Ui::Corner::Square);
     CHECK(shipyard.style.tabs == Ui::TabStyle::Underline);
-    CHECK(shipyard.style.titleBar == Ui::TitleBar::Solid);
-    CHECK(shipyard.style.bar == Ui::BarStyle::Striped);
+    CHECK(shipyard.style.titleBar == Ui::TitleBar::Clear);
+    CHECK(shipyard.style.bar == Ui::BarStyle::Segmented);
     CHECK(shipyard.style.shadow == Ui::Shadow::None);
     CHECK(shipyard.style.glow == 0.0f);
     CHECK_FALSE(shipyard.style.blurs);
@@ -444,8 +445,8 @@ TEST_CASE("every shipped theme has 4.5:1 text contrast and body text of at least
     for (const Ui::ThemeEntry& e : themes)
     {
         const Ui::Theme t = Load(e.id);
-        // What the player actually sees under a window: the panel over the empty backdrop
-        // (glass lets a few percent through), and the title bar over that.
+        // Check the base colours used by panels and popups. The flight overlay is
+        // composited over the world separately below.
         const Color panel = Ui::Over(t.colors.panel, t.colors.backdrop);
         const Color title = Ui::Over(t.colors.title, panel);
         struct Pair
@@ -487,19 +488,62 @@ TEST_CASE("every shipped theme has 4.5:1 text contrast and body text of at least
     }
 }
 
-TEST_CASE("EconSpace keeps both hovered and selected rows readable")
+TEST_CASE("EconSpace keeps rows readable over bright and dark scenes")
 {
     const Ui::Theme t = Load("shipyard");
     const auto&     c = t.colors;
-    const Color     selected = Ui::Over(c.selected, c.panel);
-    const Color     hovered = Ui::Over(c.hover, c.panel);
-    CHECK_FALSE(Same(selected, c.panel));
-    CHECK_FALSE(Same(hovered, c.panel));
-    CHECK_FALSE(Same(selected, hovered));
-    for (Color row : { selected, hovered })
-        for (Color ink : { c.text, c.dim, c.accent, c.money, c.good, c.warn, c.bad,
-                           t.standing.hostile, Ui::ColourBlindStanding().hostile })
-            CHECK(Ui::Contrast(ink, row) >= Ui::MIN_TEXT_CONTRAST);
+    const auto&     cb = Ui::ColourBlindStanding();
+    const Color     surface = Ui::SurfaceColor(t);
+    CHECK(surface.a > 0);
+    CHECK(surface.a < c.panel.a);
+    for (Color ground : { c.panel, Ui::Over(surface, WHITE), Ui::Over(surface, BLACK) })
+    {
+        const Color selected = Ui::Over(c.selected, ground);
+        const Color hovered = Ui::Over(c.hover, ground);
+        CHECK_FALSE(Same(selected, ground));
+        CHECK_FALSE(Same(hovered, ground));
+        CHECK_FALSE(Same(selected, hovered));
+        for (Color row : { ground, selected, hovered })
+            for (Color ink :
+                 { c.titleText, c.text, c.dim, c.accent, c.money, c.good, c.warn, c.bad,
+                   t.standing.own, t.standing.friendly, t.standing.neutral, t.standing.hostile,
+                   t.standing.unowned, cb.own, cb.friendly, cb.neutral, cb.hostile, cb.unowned })
+                CHECK(Ui::Contrast(ink, row) >= Ui::MIN_TEXT_CONTRAST);
+    }
+}
+
+TEST_CASE("EconSpace HUD ink contrasts with its shadow even over a white object")
+{
+    const Ui::Theme t = Load("shipyard");
+    const auto&     c = t.colors;
+    const Color     shadow = Ui::Over(Ui::HudShadowColor(t), WHITE);
+    for (Color ink : { c.titleText, c.text, c.dim, c.accent, c.instrument, c.good, c.warn, c.bad,
+                       t.standing.own, Ui::ColourBlindStanding().own })
+        CHECK(Ui::Contrast(ink, shadow) >= Ui::MIN_TEXT_CONTRAST);
+}
+
+TEST_CASE("EconSpace commands stay translucent and distinguish hover and selection")
+{
+    const Ui::Theme t = Load("shipyard");
+    const auto&     c = t.colors;
+    const Color     idle = Ui::CommandFill(t, false, false);
+    const Color     hover = Ui::CommandFill(t, true, false);
+    const Color     selected = Ui::CommandFill(t, false, true);
+    const Color     active = Ui::CommandFill(t, true, true);
+    const Color     disabled = Ui::CommandFill(t, false, false, false);
+    CHECK(disabled.a < idle.a);
+    CHECK(Same(hover, c.hover));
+    CHECK(hover.a > idle.a);
+    CHECK(selected.a > hover.a);
+    CHECK(active.a > selected.a);
+    CHECK(active.a < 255);
+    for (Color scene : { WHITE, BLACK })
+    {
+        const Color ground = Ui::Over(Ui::SurfaceColor(t), scene);
+        for (Color fill : { idle, hover, selected, active })
+            for (Color ink : { c.text, c.dim, c.accent, c.instrument, c.warn })
+                CHECK(Ui::Contrast(ink, Ui::Over(fill, ground)) >= Ui::MIN_TEXT_CONTRAST);
+    }
 }
 
 namespace

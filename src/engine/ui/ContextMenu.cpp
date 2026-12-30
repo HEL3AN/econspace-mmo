@@ -1,6 +1,7 @@
 #include "ui/ContextMenu.h"
 #include "ui/Fonts.h"
 #include "ui/Input.h"
+#include "ui/Paint.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
@@ -123,15 +124,16 @@ void ContextMenu::Draw() const
     const Ui::Theme& t = Ui::CurrentTheme();
     const Rectangle  b = Bounds();
     const float      rowH = RowHeight(), px = FontSize();
-    DrawRectangleRec(b, t.colors.panel);
-    DrawRectangleLinesEx(b, std::max(1.0f, Ui::Px(t.metrics.border)), t.colors.border);
+    const bool       overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    Ui::DrawPopup(b, t.colors.panel, t.colors.border, std::max(1.0f, Ui::Px(t.metrics.border)));
 
-    // What the actions are about, on the title colour, set apart by a rule.
+    // Keep the heading on the same surface as the actions in a clear title theme.
     const float top = HeaderHeight();
     if (top > 0.0f)
     {
         const Rectangle head{ b.x, b.y, b.width, top };
-        DrawRectangleRec(head, t.colors.title);
+        if (!overlay)
+            DrawRectangleRec(head, t.colors.title);
         Ui::DrawString(
             Ui::Face::Strong, header_,
             { std::round(b.x + Pad()), Ui::CentredTop(Ui::Face::Strong, px, head.y, top) }, px,
@@ -144,7 +146,7 @@ void ContextMenu::Draw() const
         const bool      hover = Ui::MouseOver(row);
         const bool      off = !items_[i].disabled.empty();
         if (hover && !off)
-            DrawRectangleRec(row, t.colors.selected);
+            DrawRectangleRec(row, overlay ? t.colors.hover : t.colors.selected);
         Ui::DrawString(
             Ui::Face::Regular, ItemText(items_[i]),
             { std::round(b.x + Pad()), Ui::CentredTop(Ui::Face::Regular, px, row.y, rowH) }, px,

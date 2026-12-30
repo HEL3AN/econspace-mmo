@@ -14,7 +14,7 @@
         "bad": "#FF8269",
         "money": "#F4C35B",
         "track": "#454849",
-        "hover": "#FFFFFF26",
+        "hover": "#FFFFFF18",
         "selected": "#292C2D",
         "onAccent": "#141719",
         "backdrop": "#08090A",
@@ -29,7 +29,7 @@
         "unowned": "#9AA7B1"
     },
     "metrics": {
-        "titleHeight": 24,
+        "titleHeight": 32,
         "padding": 8,
         "gap": 7,
         "rowGap": 3,
@@ -69,12 +69,12 @@
     },
     "style": {
         "corner": "square",
-        "titleBar": "solid",
+        "titleBar": "clear",
         "tabStyle": "underline",
         "divider": "solid",
-        "barStyle": "striped",
+        "barStyle": "segmented",
         "shadow": "none",
-        "panel": "flat",
+        "panel": "overlay",
         "glow": 0,
         "blurPanel": null
     }

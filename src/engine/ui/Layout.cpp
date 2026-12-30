@@ -289,6 +289,14 @@ const std::vector<DrawCommand>& Layout::End()
     Close();  // the root, opened by Begin
     open_ = false;
 
+    // A numeric field normally consumes its edit on blur. If a target or stack
+    // vanished with its field, discard that draft before the id can be reused.
+    for (auto it = edits_.begin(); it != edits_.end();)
+        if (!HasFocus(it->first))
+            it = edits_.erase(it);
+        else
+            ++it;
+
     Render::Perf::Scope  timed(Render::Perf::Section::Solve);
     const UiClayCommand* cmds = nullptr;
     const int32_t        n = uiclay_end(clay_, &cmds);
@@ -490,6 +498,24 @@ void Layout::Bar(float fraction, Color color)
     const float radius = t.style.corner == Corner::Rounded ? t.metrics.radius : 0.0f;
     Box         track = Box().GrowX().Height(Size::Fixed(t.metrics.barHeight)).Radius(radius);
     Box fill = Box().Width(Size::Percent(f)).Height(Size::Grow()).Fill(color).Radius(radius);
+    if (t.style.bar == BarStyle::Segmented)
+    {
+        // The gaps stay in place as the value changes. A partial tenth is
+        // measured within its own cell, including at a fractional UI scale.
+        Row(track.Gap(t.metrics.border * 2),
+            [&]
+            {
+                for (int i = 0; i < 10; ++i)
+                    Row(Box().Grow().Fill(t.colors.track),
+                        [&]
+                        {
+                            const float part = std::clamp(f * 10 - i, 0.0f, 1.0f);
+                            if (part > 0)
+                                Row(fill.Width(Size::Percent(part)), [] {});
+                        });
+            });
+        return;
+    }
     if (t.style.bar == BarStyle::Striped)
     {
         // Segments in a frame: a gauge on a panel rather than a strip of colour.
@@ -543,7 +569,14 @@ bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open
     const Theme& t = CurrentTheme();
     const auto&  m = t.metrics;
     const bool   hover = Hovered(id);
-    TextStyle    st = TextStyle::Strong().Tint(shown || hover ? t.colors.accent : t.colors.text);
+    const bool   overlay = t.style.panel == PanelStyle::Overlay;
+    // A window behind another tab still has a mark, fainter than the one in front.
+    const Color edge = overlay && !shown ? Faded(t.colors.accent, 0.5f) : t.colors.accent;
+    const Color ink = overlay && hover ? t.colors.titleText
+                      : shown || hover ? t.colors.accent
+                      : overlay        ? t.colors.dim
+                                       : t.colors.text;
+    TextStyle   st = TextStyle::Strong().Tint(ink);
     st.size = t.fontSize.small;
     // Use the rounded lengths Clay receives. On a short screen the icon moves beside
     // the label. With less than one line left the whole slot still takes the click.
@@ -560,15 +593,12 @@ bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open
             .Width(Size::Fixed(size.x))
             .Height(Size::Fixed(size.y))
             .Pad(0, mark, 0, 0)
-            .Fill(shown ? t.colors.selected : Color{}),
+            .Fill(shown && !overlay ? CommandFill(t, hover, true) : Color{}),
         [&]
         {
-            Open(Box()
-                     .Width(Size::Fixed(mark))
-                     .Height(Size::Grow())
-                     .Fill(open ? t.colors.accent : Color{}));
+            Open(Box().Width(Size::Fixed(mark)).Height(Size::Grow()).Fill(open ? edge : Color{}));
             Close();
-            Box body = Box().Grow().Fill(hover ? t.colors.hover : Color{});
+            Box body = Box().Grow().Fill(hover && !overlay ? t.colors.hover : Color{});
             if (stacked || !showLabel)
                 body.Column().Align(Align::Center, Align::Center);
             else
@@ -589,43 +619,54 @@ bool Layout::WindowSwitch(std::string_view id, std::string_view label, bool open
     return hover && pointer_.pressed;
 }
 
-bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled)
+bool Layout::Button(std::string_view id, std::string_view label, ButtonRole role, bool enabled,
+                    std::optional<Icon> icon)
 {
     const Theme& t = CurrentTheme();
     const bool   hover = enabled && Hovered(id);
     const bool   primary = enabled && role == ButtonRole::Primary;
     const bool   selected = enabled && role == ButtonRole::Selected;
-    const Color  face = primary ? t.colors.accent : selected ? t.colors.selected : t.colors.title;
+    const bool   overlay = t.style.panel == PanelStyle::Overlay;
+    const Color  face =
+        primary && !overlay ? t.colors.accent : CommandFill(t, hover, primary || selected, enabled);
+    const Color ink = !enabled            ? Faded(t.colors.dim, 0.6f)
+                      : primary           ? (overlay ? t.colors.titleText : t.colors.onAccent)
+                      : hover || selected ? t.colors.accent
+                                          : t.colors.text;
+    const float pad = icon ? t.metrics.rowGap : t.metrics.padding;
     // A label too long for the room wraps and the button grows taller, rather than holding
     // the row wider than its window and being cut off at the edge.
     Row(Box()
             .Id(id)
             .GrowX()
-            .Height(Size::Fit(t.metrics.buttonHeight))
-            .Pad(t.metrics.padding, t.metrics.rowGap * 0.5f)
+            .Height(Size::Fit(t.metrics.buttonHeight + (icon ? t.metrics.padding : 0)))
+            .Pad(pad, icon ? t.metrics.rowGap + t.metrics.border : t.metrics.rowGap * 0.5f)
+            .Gap(icon ? t.metrics.rowGap * 2 : 0)
             .Align(Align::Center, Align::Center)
             // A button that cannot be pressed is dimmed through: fill, edge and text, so it
             // never reads as an ordinary one that merely does nothing (#648).
-            .Fill(!enabled            ? Fade(t.colors.title, 0.45f)
-                  : hover && !primary ? t.colors.hover
-                                      : face)
-            .Border(!enabled                       ? Fade(t.colors.border, 0.45f)
+            .Fill(face)
+            .Border(overlay                        ? Color{}
+                    : !enabled                     ? Faded(t.colors.border, 0.45f)
                     : primary && hover             ? t.colors.text
                     : primary || selected || hover ? t.colors.accent
+                    : icon                         ? Color{}
                                                    : t.colors.border,
                     t.metrics.border)
             .ThemeCorners()
+            .Paint(primary && overlay ? PAINT_MARK : 0)
             // The lit one glows in a glowing theme: what is on stands out of the row.
             .Paint((primary || selected) && t.style.glow > 0.0f ? PAINT_GLOW : 0)
             .Glow(t.colors.accent),
         [&]
         {
-            Text(label, TextStyle::Caption()
-                            .Tint(!enabled            ? Fade(t.colors.dim, 0.6f)
-                                  : primary           ? t.colors.onAccent
-                                  : hover || selected ? t.colors.accent
-                                                      : t.colors.text)
-                            .Wrap());
+            if (icon)
+            {
+                const Size side = Size::Fixed(t.fontSize.title * 1.18f);
+                Row(Box().Width(side).Height(side).Icon(*icon).Fill(ink), [] {});
+            }
+            Text(label,
+                 (icon || overlay ? TextStyle::Strong() : TextStyle::Caption()).Tint(ink).Wrap());
         });
     return hover && pointer_.pressed;
 }
@@ -721,7 +762,7 @@ Rectangle Layout::BoxOf(std::string_view id, uint32_t index) const
 
 // --- Drawing --------------------------------------------------------------------------
 
-void Layout::Draw() const
+void Layout::Draw(bool overWorld) const
 {
     Render::Perf::Scope timed(Render::Perf::Section::Paint);
     // Clips nest -- a table's cells inside its scrolling body -- and raylib has one scissor
@@ -776,9 +817,15 @@ void Layout::Draw() const
                     clips.pop_back();
                 continue;
         }
-        ink[i] = at;
         if (at.width <= 0.0f || at.height <= 0.0f)
             continue;  // nothing to draw
+        if (overWorld && (c.kind == DrawCommand::Kind::Text || c.icon))
+        {
+            // A shadow may touch the clip even when its glyph fits just inside.
+            const float d = HudShadowWidth();
+            at = { at.x - d, at.y - d, at.width + d * 2, at.height + d * 2 };
+        }
+        ink[i] = at;
         if (clips.empty())
             place[i] = Place::Inside;
         else if (!Overlaps(clips.back(), at))
@@ -833,13 +880,9 @@ void Layout::Draw() const
                 break;
             case Place::Crossing: setScissor(&clipOf[i]); break;
         }
-        if (place[i] == Place::Cut)
+        if (place[i] == Place::Cut && c.kind == DrawCommand::Kind::Rect)
         {
-            if (c.kind == DrawCommand::Kind::Text)
-                DrawString(c.face, c.text, { r.x, CentredTop(c.face, c.px, r.y, r.height) }, c.px,
-                           c.color, &clipOf[i]);
-            else
-                DrawRectangleRec(Intersect(r, clipOf[i]), c.color);
+            DrawRectangleRec(Intersect(r, clipOf[i]), c.color);
             continue;
         }
         switch (c.kind)
@@ -850,7 +893,10 @@ void Layout::Draw() const
                     break;
                 if (c.icon)
                 {
-                    DrawIcon(*c.icon, r, c.color);
+                    if (overWorld)
+                        DrawHudIcon(*c.icon, r, c.color);
+                    else
+                        DrawIcon(*c.icon, r, c.color);
                     break;
                 }
                 if (c.mark != Mark::None)
@@ -882,6 +928,11 @@ void Layout::Draw() const
                     FillFadeUp(r, c.color);
                 else
                     FillShape(r, corner, c.radius, c.color);
+                if (c.paint & PAINT_MARK)
+                {
+                    const auto& t = CurrentTheme();
+                    DrawRectangleRec({ r.x, r.y, U(t.metrics.rowMark), r.height }, t.colors.accent);
+                }
                 break;
             }
             case DrawCommand::Kind::Border:
@@ -896,8 +947,12 @@ void Layout::Draw() const
             case DrawCommand::Kind::Text:
             {
                 // The box is a line; the capitals sit in its middle, by the font's own metrics.
-                DrawString(c.face, c.text, { r.x, CentredTop(c.face, c.px, r.y, r.height) }, c.px,
-                           c.color);
+                const Vector2    pos{ r.x, CentredTop(c.face, c.px, r.y, r.height) };
+                const Rectangle* clip = place[i] == Place::Cut ? &clipOf[i] : nullptr;
+                if (overWorld)
+                    DrawHudText(c.face, c.text, pos, c.px, c.color, clip);
+                else
+                    DrawString(c.face, c.text, pos, c.px, c.color, clip);
                 break;
             }
             case DrawCommand::Kind::ClipBegin:
@@ -985,8 +1040,7 @@ void DrawTooltip()
     if (box.y + box.height > (float)GetScreenHeight())
         box.y = std::max(0.0f, g_tipAt.y - box.height - Px(4.0f));
     box.x = std::round(box.x), box.y = std::round(box.y);
-    DrawRectangleRec(box, t.colors.title);
-    DrawRectangleLinesEx(box, std::max(1.0f, Px(t.metrics.border)), t.colors.border);
+    DrawPopup(box, t.colors.title, t.colors.border, std::max(1.0f, Px(t.metrics.border)));
     DrawString(Face::Regular, g_tip,
                { box.x + pad, CentredTop(Face::Regular, px, box.y, box.height) }, px,
                t.colors.text);
@@ -1358,7 +1412,10 @@ TableEvents Layout::Table(const TableSpec& s)
                const Rectangle   roomBox = BoxOf(bodyRoom);
                Box               bodyBox = Box().Id(body).Grow();
                if (rowPx > 0.0f && roomBox.height >= rowPx && scale_ > 0.0f)
-                   bodyBox.Height(Size::Fixed(std::floor(roomBox.height / rowPx) * rowPx / scale_));
+                   // The previous row count is a ceiling. A newly visible footer or a
+                   // resize can take space back in this frame, before the next measure.
+                   bodyBox.Height(
+                       Size::Grow(0.0f, std::floor(roomBox.height / rowPx) * rowPx / scale_));
                float sc[3] = { 0.0f, 0.0f, 0.0f };
                if (rowPx > 0.0f && open_ &&
                    uiclay_scroll(clay_, body.data(), (int32_t)body.size(), 0, sc))
@@ -1448,17 +1505,14 @@ TableEvents Layout::Table(const TableSpec& s)
 
 // --- Tabs -------------------------------------------------------------------------------
 
-bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, int& selected)
+namespace
 {
-    const Theme&   t = CurrentTheme();
-    const TabStyle style = t.style.tabs;
-    const bool     underline = style == TabStyle::Underline;
-    const float    mark = std::max(t.metrics.tabMark, 1.0f);
-    bool           changed = false;
+Box TabStrip(const Theme& t)
+{
     // The strip the tabs stand in (style.tabStyle): on a rule, side by side, in a frame of
     // the border colour, or in one sunken track only as wide as they are.
     Box strip;
-    switch (style)
+    switch (t.style.tabs)
     {
         case TabStyle::Underline: strip.GrowX(); break;
         case TabStyle::Boxed: strip.GrowX().Gap(t.metrics.rowGap); break;
@@ -1469,7 +1523,37 @@ bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, i
             strip.Gap(2.0f).Pad(3.0f).Fill(t.colors.track).Radius(t.WidgetRadius() + 3.0f);
             break;
     }
-    Row(strip,
+    return strip;
+}
+
+Box TabLabel(const Theme& t)
+{
+    return Box().Pad(t.metrics.gap * 1.25f, t.metrics.rowGap).Align(Align::Center, Align::Center);
+}
+}  // namespace
+
+float Layout::TabsWidth(const std::vector<std::string>& labels) const
+{
+    if (labels.empty())
+        return 0;
+    const Theme& t = CurrentTheme();
+    const Box    strip = TabStrip(t), label = TabLabel(t);
+    // Clay rounds the padding on each side of each tab independently at fractional scales.
+    float px = U(strip.padLeft) + U(strip.padRight) + (float)(labels.size() - 1) * U(strip.gap);
+    for (const auto& text : labels)
+        px += U(label.padLeft) + std::ceil(TextWidthPx(TextStyle::Caption(), text)) +
+              U(label.padRight);
+    return px / scale_;
+}
+
+bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, int& selected)
+{
+    const Theme&   t = CurrentTheme();
+    const TabStyle style = t.style.tabs;
+    const bool     underline = style == TabStyle::Underline;
+    const float    mark = std::max(t.metrics.tabMark, 1.0f);
+    bool           changed = false;
+    Row(TabStrip(t),
         [&]
         {
             for (int i = 0; i < (int)labels.size(); i++)
@@ -1487,6 +1571,8 @@ bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, i
                 switch (style)
                 {
                     case TabStyle::Underline:
+                        if (t.style.panel == PanelStyle::Overlay)
+                            fill = hover ? t.colors.hover : CLEAR;
                         // Glass lights the chosen tab from its rule up, rather than all over.
                         if (on && t.style.panel == PanelStyle::Glass)
                             tab.Paint(PAINT_FADE_UP);
@@ -1509,9 +1595,7 @@ bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, i
                 Column(tab.Fill(fill),
                        [&]
                        {
-                           Row(Box()
-                                   .Pad(t.metrics.gap * 1.25f, t.metrics.rowGap)
-                                   .Align(Align::Center, Align::Center),
+                           Row(TabLabel(t),
                                [&] { Text(labels[i], TextStyle::Caption().Tint(ink)); });
                            // As tall on every tab, so their labels stay in one line.
                            if (underline)
@@ -1589,10 +1673,12 @@ void Layout::FieldBox(std::string_view id, std::string_view shown, bool dim, boo
             .Height(Size::Fixed(t.metrics.buttonHeight))
             .Pad(pad, 0.0f)
             .Align(Align::Start, Align::Center)
-            .Fill(t.colors.title)
-            .Border(focused ? t.colors.accent
-                    : hover ? t.colors.dim
-                            : t.colors.border,
+            .Fill(t.style.panel == PanelStyle::Overlay ? CommandFill(t, hover, focused)
+                                                       : t.colors.title)
+            .Border(focused                                ? t.colors.accent
+                    : hover                                ? t.colors.dim
+                    : t.style.panel == PanelStyle::Overlay ? Faded(t.colors.border, 0.6f)
+                                                           : t.colors.border,
                     t.metrics.border)
             .ThemeCorners(),
         [&] { Text(text, style); });

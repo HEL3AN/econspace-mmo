@@ -66,9 +66,15 @@ bool Toggle(Rectangle r, const char* label, bool& value)
 
 bool SmallButton(Rectangle r, const char* label, bool highlighted)
 {
-    const bool over = MouseOver(r);
-    DrawRectangleRec(r, over ? Fade(ACCENT, 0.20f) : Fade(TITLE_BG, 0.8f));
-    DrawRectangleLinesEx(r, 1.0f, highlighted ? ACCENT : PANEL_BORDER);
+    const bool  over = MouseOver(r);
+    const auto& t = CurrentTheme();
+    if (t.style.panel == PanelStyle::Overlay)
+        DrawRectangleRec(r, CommandFill(t, over, highlighted));
+    else
+    {
+        DrawRectangleRec(r, over ? Fade(ACCENT, 0.20f) : Fade(TITLE_BG, 0.8f));
+        DrawRectangleLinesEx(r, 1.0f, highlighted ? ACCENT : PANEL_BORDER);
+    }
     Text(label, (int)r.x + 6, (int)CentredTop(Face::Regular, 12.0f, r.y, r.height), 12,
          highlighted ? ACCENT : TEXT);
     return over && MousePressed(MOUSE_BUTTON_LEFT);

@@ -588,8 +588,7 @@ void Game::DrawRadarContent(const Ui::Frame& f)
                 const float y =
                     std::clamp(p.y - ext.y * 0.5f - pad, r.y, r.y + r.height - ext.y - 2.0f * pad);
                 const Rectangle plate{ x, y, ext.x + 2.0f * pad, ext.y + 2.0f * pad };
-                DrawRectangleRec(plate, Ui::Faded(t.colors.panel, 0.92f));
-                DrawRectangleLinesEx(plate, 1.0f, t.colors.border);
+                Ui::DrawPopup(plate, Ui::Faded(t.colors.panel, 0.92f), t.colors.border);
                 Ui::DrawString(Ui::Face::Regular, label, { x + pad, y + pad }, px, t.colors.text);
                 break;
             }
@@ -659,11 +658,11 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
         { "C", "Camera back to the ship" },
         { "Middle drag", "Look around" },
         { "Wheel", "Zoom" },
-        { "T", "Selected item" },
+        { "T", "Target" },
         { "O", "Overview" },
         { "R", "Radar" },
         { "J", "Missions" },
-        { "I", "Inventory" },
+        { "I", "Cargo" },
         { "G", "Galaxy map" },
         { "N", "Name this system, on the map" },
         { "V", "Sensor screen" },
@@ -1003,10 +1002,10 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                                   });
                         if (!Ui::LowGraphicsSetting())
                             hint(t.style.blurs
-                                     ? "The world under a window, frosted. It costs a copy "
-                                       "of the world every frame; off on a slow GPU."
-                                     : "This theme's windows are solid; the blur is for "
-                                       "glass ones.",
+                                     ? "Blurs the view behind windows. Turn it off to reduce "
+                                       "GPU load."
+                                     : "This theme ignores blur. The setting is saved for "
+                                       "themes that support it, such as Glass HUD.",
                                  t.colors.dim);
                         // The instruments over the world view (#361): the marker on the
                         // player's own ship and the standing brackets on the others.

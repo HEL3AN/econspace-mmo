@@ -227,7 +227,9 @@ bool Desk::Escape()
 
 void Desk::Draw(Layer layer)
 {
-    const int owner = layout_.Owner();
+    const int              owner = layout_.Owner();
+    const bool             overlay = CurrentTheme().style.panel == PanelStyle::Overlay;
+    std::vector<Rectangle> painted;
     for (int h : layout_.Order())
     {
         if (layout_.Spec(h).layer != layer || layout_.Covered(h))
@@ -258,7 +260,24 @@ void Desk::Draw(Layer layer)
                     c.tabs.push_back(items_[t].window ? items_[t].window->Title() : "");
                 }
             c.dropTarget = layout_.Moving() && layout_.DropTarget(GetMousePosition()) == h;
-            it.window->Draw(layout_.Rect(h), c, &focus_, layout_.Spec(h).id);
+            const Rectangle bounds = layout_.Rect(h);
+            // Windows mask text underneath. A bare instrument has no surface to mask
+            // with, but its readings still need covering when a window crosses them.
+            if (overlay)
+            {
+                const Rectangle area = c.instrument ? Window::ContentArea(bounds, true) : bounds;
+                if (!(c.instrument && layout_.Spec(h).instrument))
+                {
+                    for (Rectangle behind : painted)
+                    {
+                        const Rectangle overlap = GetCollisionRec(area, behind);
+                        if (overlap.width > 0 && overlap.height > 0)
+                            DrawRectangleRec(overlap, CurrentTheme().colors.backdrop);
+                    }
+                }
+                painted.push_back(area);
+            }
+            it.window->Draw(bounds, c, &focus_, layout_.Spec(h).id);
         }
         else if (it.surface.draw)
         {

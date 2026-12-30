@@ -5,6 +5,7 @@
 namespace Ui
 {
 // Window switches, flight instruments and controls share a set of line drawings.
+// Goods use the supplied colour for their shaded faces in the larger cargo rows.
 // The caller supplies the colour and a box in screen pixels. The drawing stays square.
 enum class Icon : uint8_t
 {
@@ -48,5 +49,26 @@ enum class Icon : uint8_t
     Close,
     Collapse,
     Expand,
+
+    Orbit,
+    Hold,
+    Follow,
+    Approach,
+    Warp,
+    Dock,
+    Mine,
+    Gate,
+    Wreck,
+    Structure,
+    Planet,
+
+    Ore,
+    Crystal,
+    Ice,
+    Food,
+    Fuel,
+    Components,
+    Medicine,
+    Metal,
 };
 }  // namespace Ui

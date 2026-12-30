@@ -26,6 +26,7 @@ enum PaintFlag : uint8_t
     PAINT_FADE_RIGHT = 1 << 4,  // the fill fading out to the right: a lit row
     PAINT_FADE_UP = 1 << 5,     // the fill fading out upwards: a lit tab
     PAINT_RAISED = 1 << 6,      // a small shadow under it: a segmented tab's chosen plate
+    PAINT_MARK = 1 << 7,        // the leading rule shared by primary actions and table rows
 };
 
 // A rectangle with its corners rounded, cut or left square. A cut takes the top-left and the
@@ -64,10 +65,19 @@ void DrawGlowString(Face face, std::string_view text, Vector2 pos, float px, Col
 // What drawing made and kept (the soft shadow's texture). Before CloseWindow.
 void UnloadPaint();
 
-// A colour at a fraction of its alpha.
-Color Faded(Color c, float alpha);
+// The heading and body share one surface. Soften the leading edge inside the padding.
+void DrawSurface(Rectangle bounds);
+
+// Popups must hide the text underneath. Overlay uses a leading rule in place of a frame.
+void DrawPopup(Rectangle bounds, Color fill, Color edge, float width = 1.0f);
 
 void DrawIcon(Icon icon, Rectangle bounds, Color color);
+
+// Over open space the contrast follows the ink, leaving the gaps between controls clear.
+float HudShadowWidth();
+void  DrawHudText(Face face, std::string_view text, Vector2 pos, float px, Color color,
+                  const Rectangle* clip = nullptr);
+void  DrawHudIcon(Icon icon, Rectangle bounds, Color color);
 
 // --- Standing as a shape (#362) ---------------------------------------------------------
 // An instrument never says whose a thing is by colour alone: a red "hostile" and a green

@@ -67,19 +67,19 @@ TEST_CASE("Goal: teach the available controls on the way to a first dock (#7)")
 
     flight.selected = true;
     flight.shown = false;
-    CHECK(next().text == "Press T to open Selected Item");
+    CHECK(next().text == "Press T to open Target");
     flight.shown = true;
     flight.collapsed = true;
-    CHECK(next().text == "Expand Selected Item");
+    CHECK(next().text == "Expand Target");
     flight.collapsed = false;
     flight.warpOffered = true;
-    CHECK(next().text == "In Selected Item, click Warp to");
+    CHECK(next().text == "In Target, click Warp to");
     flight.busy = true;
     CHECK(next().text.empty());
     CHECK(next().pointAt == 0);
     flight.busy = false;
     flight.warpOffered = false;
-    CHECK(next().text == "In Selected Item, click Approach");
+    CHECK(next().text == "In Target, click Approach");
 
     flight.inReach = true;
     CHECK(next().step == Step::DockNow);

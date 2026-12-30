@@ -35,6 +35,7 @@
 #include "ui/Button.h"
 #include "ui/Controls.h"
 #include "ui/Input.h"
+#include "ui/Paint.h"
 #include "ui/UiTheme.h"
 #include "render/Textures.h"
 #include "raymath.h"
@@ -48,7 +49,7 @@
 // How close counts as docking range is the station's own reach, from its archetype -- the
 // rule the server applies. A constant here was a second copy that would have stopped
 // agreeing the moment stations grew (#159).
-static float DockReach(const Entity& st)
+float Game::DockReach(const Entity& st)
 {
     const Archetype* a = st.GetArchetype();
     return st.GetSize() + (a != nullptr ? a->dockRange : 0.0f);
@@ -541,8 +542,15 @@ void Game::DrawStartChoice()
     const float h = 90.0f + (rowH + 8.0f) * (float)(rows - 1) + 40.0f + 24.0f;
     const float x = ((float)screenWidth_ - w) / 2.0f,
                 y = fmaxf(16.0f, ((float)screenHeight_ - h) / 2.0f);
-    DrawRectangleRec({ x, y, w, h }, Ui::PANEL_BG);
-    DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Ui::PANEL_BORDER);
+    const auto& t = Ui::CurrentTheme();
+    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
+    if (overlay)
+        Ui::DrawSurface({ x, y, w, h });
+    else
+    {
+        DrawRectangleRec({ x, y, w, h }, Ui::PANEL_BG);
+        DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Ui::PANEL_BORDER);
+    }
     Ui::Text("Where do you begin?", (int)x + 24, (int)y + 22, 26, Ui::TEXT);
     Ui::Text(starts_.randomOnly ? "This server deals every new pilot a start."
                                 : "The capital of each civilisation, and what each is like. "
@@ -554,8 +562,13 @@ void Game::DrawStartChoice()
         {
             const Rectangle r = { x + 24.0f, row, w - 48.0f, rowH };
             const bool      over = Ui::MouseOver(r);
-            DrawRectangleRec(r, Fade(over ? Ui::ACCENT : Ui::TITLE_BG, over ? 0.35f : 0.6f));
-            DrawRectangleLinesEx(r, 1.0f, Ui::PANEL_BORDER);
+            if (overlay)
+                DrawRectangleRec(r, Ui::CommandFill(t, over, false));
+            else
+            {
+                DrawRectangleRec(r, Fade(over ? Ui::ACCENT : Ui::TITLE_BG, over ? 0.35f : 0.6f));
+                DrawRectangleLinesEx(r, 1.0f, Ui::PANEL_BORDER);
+            }
             FactionId f = Factions::Unaffiliated();
             Factions::Find(o.owner, f);
             // No colour stripe: a faction's colour is how the instruments say who is friend or
@@ -1384,7 +1397,7 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
             holdRange_ = a.distance;
             holdRangeFor_ = target->GetId();
             desk_.Reveal(WIN_TARGET);
-            desk_.KeyboardFocus().Take(WIN_TARGET, "range");
+            desk_.KeyboardFocus().Take(WIN_TARGET, HoldRangeField());
             break;
         case Verb::Warp: OrderWarp(target->GetPosition(), a.distance); break;
         case Verb::Dock:
