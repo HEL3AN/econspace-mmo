@@ -5,6 +5,7 @@
 #include "sim/Protocol.h"
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The sensor screen (#123): the system around the ship projected onto a fixed grid of
@@ -48,6 +49,9 @@ Allegiance Classify(const Proto::EntitySnapshot& e, const Standing& viewer);
 // is one colour in every instrument.
 Color       ColorOf(Allegiance a);
 const char* Word(Allegiance a);
+
+// Pick the closest visible radar mark within reach. Later marks are drawn on top.
+int PickBlip(const std::vector<std::pair<int, Vector2>>& blips, Vector2 point, float radius);
 
 // What a glyph stands for, for the legend: the class of thing, not its name.
 const char* KindWord(EntityKind k);

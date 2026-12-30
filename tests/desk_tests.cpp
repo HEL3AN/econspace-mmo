@@ -1,11 +1,13 @@
 #include <doctest/doctest.h>
 
+#include "temp_dir.h"
 #include "ui/Desk.h"
 #include "ui/DeskLayout.h"
 #include "ui/Input.h"
 #include "ui/Window.h"
 
 #include <nlohmann/json.hpp>
+#include <fstream>
 #include <string>
 
 // The window manager's rules (#297): which window is in front, who owns the mouse, what Esc
@@ -49,6 +51,33 @@ WindowSpec OverviewPanel()
     s.resizable = true;
     s.minSize = { 245, 160 };
     s.expandedSize = { 360, 350 };
+    return s;
+}
+
+WindowSpec TargetPanel()
+{
+    WindowSpec s = Panel("target", Anchor::TopRight, { 26, 210, 366, 384 });
+    s.context = "space";
+    s.resizable = true;
+    s.minSize = { 240, 160 };
+    return s;
+}
+
+WindowSpec ScannerPanel()
+{
+    WindowSpec s = Panel("scanner", Anchor::TopLeft, { 26, 166, 240, 216 });
+    s.context = "space";
+    s.resizable = true;
+    s.minSize = { 240, 180 };
+    return s;
+}
+
+WindowSpec RadarPanel()
+{
+    WindowSpec s = Panel("radar", Anchor::TopLeft, { 26, 390, 240, 288 });
+    s.context = "space";
+    s.resizable = true;
+    s.minSize = { 180, 180 };
     return s;
 }
 
@@ -752,6 +781,123 @@ TEST_CASE("Desk: only the shortcuts take clicks before opening the flight menu")
     CHECK(d.HitTest({ 395, 157 }) == quick);
     CHECK(d.Escape() == flyout);
     CHECK(d.IsOpen(quick));
+}
+
+TEST_CASE("Desk: Scanner and Radar leave room for Overview, Target and Flight (#706)")
+{
+    struct View
+    {
+        float width, height, scale;
+        bool  login = false;
+    };
+    for (View v : { View{ 1920, 1080, 1 }, View{ 1280, 720, 1 }, View{ 1280, 720, 1.25f },
+                    View{ 1440, 900, 1.5f }, View{ 1440, 900, 1.5f, true } })
+    {
+        CAPTURE(v.width);
+        CAPTURE(v.scale);
+        CAPTURE(v.login);
+        DeskLayout d;
+        d.SetScreen(v.width, v.height);
+        d.SetUnit(v.scale);
+        d.SetGap(7);
+        d.SetTitleHeight(32);
+        d.SetContext("space", true);
+        const int  flight = d.Add(Flight(), true);
+        const int  target = d.Add(TargetPanel(), false);
+        const int  overview = d.Add(OverviewPanel(), true);
+        const int  radar = d.Add(RadarPanel(), false);
+        const int  scanner = d.Add(ScannerPanel(), false);
+        WindowSpec quick = Surface("menu", Layer::Modal, EscRule::Ignore);
+        quick.snapTarget = true;
+        const int shortcuts = d.Add(quick, true);
+        // Before the first system arrives the full menu strip is still visible.
+        const Rectangle buttons{ 26 * v.scale, 92 * v.scale, 265 * v.scale, 35 * v.scale };
+        d.SetRect(shortcuts, v.login ? Rectangle{ 0, 0, 64 * v.scale, v.height } : buttons);
+        d.Arrange();
+        // A signature opens Target with the two instruments already on screen.
+        for (int h : { scanner, radar, target })
+        {
+            if (h == target)
+                d.SetRect(shortcuts, buttons);
+            d.Raise(h);
+            d.SetOpen(h, true);
+            d.Arrange();
+        }
+        for (int h : { flight, target, overview, radar, scanner })
+        {
+            CAPTURE(d.Spec(h).id);
+            const Rectangle r = d.Rect(h);
+            CHECK(d.Shown(h));
+            CHECK(r.width >= d.Spec(h).minSize.x * v.scale);
+            CHECK(r.height >= d.Spec(h).minSize.y * v.scale);
+            CHECK(r.x >= 0);
+            CHECK(r.y >= 0);
+            CHECK(r.x + r.width <= v.width);
+            CHECK(r.y + r.height <= v.height);
+            for (int other = h + 1; other < d.Count(); ++other)
+                CHECK_MESSAGE(!Ui::Overlapping(r, d.Rect(other)), d.Spec(other).id);
+        }
+        CHECK(d.Rect(flight).y + d.Rect(flight).height == doctest::Approx(v.height - 8 * v.scale));
+    }
+}
+
+TEST_CASE("Desk: leaving Sensors reveals a saved collapsed Target tab in place (#706)")
+{
+    DeskLayout saved;
+    saved.SetContext("space", true);
+    const int       target = saved.Add(TargetPanel(), true);
+    const int       scanner = saved.Add(ScannerPanel(), true);
+    const int       radar = saved.Add(RadarPanel(), true);
+    const Rectangle stack{ 640, 90, 350, 320 }, scope{ 140, 180, 340, 250 };
+    saved.SetRect(scanner, stack);
+    saved.Settle(scanner);
+    saved.SetRect(radar, scope);
+    saved.Settle(radar);
+    REQUIRE(saved.Stack(target, scanner));
+    saved.SelectTab(scanner);
+    saved.SetCollapsed(scanner, true);
+
+    nlohmann::json file;
+    DeskLayout::WriteFile(file, "pilot", saved);
+    TempDir           dir;
+    const std::string path = dir.Path("layout.json");
+    std::ofstream(path) << file.dump();
+
+    Ui::Desk desk;
+    desk.SetContext("space", true);
+    desk.AddWindow(TargetPanel(), "TARGET", false, {});
+    desk.AddWindow(ScannerPanel(), "SCANNER", false, {});
+    desk.AddWindow(RadarPanel(), "RADAR", false, {});
+    desk.UseLayoutFile(path, "pilot");
+    const auto& layout = desk.Layout();
+    REQUIRE(layout.Shown(scanner));
+    REQUIRE(layout.Collapsed(target));
+    REQUIRE_FALSE(layout.Shown(target));
+    CHECK(Equal(layout.Rect(radar), scope));
+
+    WindowSpec sensor = Surface("sensor", Layer::Screen);
+    sensor.covers = true;
+    desk.AddSurface(sensor, true, {});
+    REQUIRE(layout.Covered(target));
+    desk.SetOpen("sensor", false);
+    desk.Reveal("target");
+    CHECK(layout.Shown(target));
+    CHECK_FALSE(layout.Shown(scanner));
+    CHECK_FALSE(layout.Collapsed(target));
+    CHECK(Equal(layout.Rect(target), stack));
+
+    // Esc cancels a typed range before it can close the revealed tab.
+    desk.KeyboardFocus().Take("target", "range/45");
+    REQUIRE(desk.KeyboardTaken());
+    CHECK(desk.Escape());
+    CHECK_FALSE(desk.KeyboardTaken());
+    CHECK(desk.KeyboardFocus().TakeBlur("target", "range/45") == Ui::Focus::Blur::Cancel);
+    CHECK(layout.Shown(target));
+    desk.SetOpen("target", false);
+    REQUIRE(layout.Shown(scanner));
+    desk.Reveal("target");
+    CHECK(layout.Shown(target));
+    CHECK(Equal(layout.Rect(target), stack));
 }
 
 TEST_CASE("Desk: the compact overview expands beside Selected and returns to its corner")

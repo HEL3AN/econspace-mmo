@@ -41,6 +41,18 @@ bool Same(Color a, Color b)
 }
 }  // namespace
 
+TEST_CASE("radar chooses the closest visible blip and the front one at equal range")
+{
+    const std::vector<std::pair<int, Vector2>> marks{
+        { 4, { 0, 0 } }, { 7, { 3, 0 } }, { 11, { 3, 0 } }, { 0, { 3, 0 } }
+    };
+    CHECK(Sensor::PickBlip(marks, { 1, 0 }, 7) == 4);
+    CHECK(Sensor::PickBlip(marks, { 3, 0 }, 7) == 11);
+    CHECK(Sensor::PickBlip(marks, { 3, 7 }, 7) == 11);
+    CHECK(Sensor::PickBlip(marks, { 3, 8 }, 7) == 0);
+    CHECK(Sensor::PickBlip({}, { 0, 0 }, 7) == 0);
+}
+
 TEST_CASE("the grid remembers what is in a cell, not only its character")
 {
     Render::GridBackend grid(9, 9, 900.0f);

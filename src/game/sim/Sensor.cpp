@@ -10,6 +10,22 @@
 
 namespace Sensor
 {
+int PickBlip(const std::vector<std::pair<int, Vector2>>& blips, Vector2 point, float radius)
+{
+    float best = radius * radius;
+    int   id = 0;
+    for (const auto& [contact, pos] : blips)
+    {
+        const float dx = pos.x - point.x, dy = pos.y - point.y;
+        const float distance = dx * dx + dy * dy;
+        if (contact != 0 && distance <= best)
+        {
+            id = contact;
+            best = distance;
+        }
+    }
+    return id;
+}
 
 Allegiance Classify(const Proto::EntitySnapshot& e, const Standing& viewer)
 {

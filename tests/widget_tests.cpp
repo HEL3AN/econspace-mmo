@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "sim/Overview.h"
 #include "ui/DeskLayout.h"
 #include "ui/Focus.h"
 #include "ui/Layout.h"
@@ -224,21 +225,58 @@ TEST_CASE("Picker: cycles in both directions and drops the arrows with one item"
     CHECK(selected == -1);
 }
 
-TEST_CASE("Table: a refreshed contract list gives a press to the row that was drawn")
+TEST_CASE("Table: selection and context menus follow the contact drawn before a range change")
 {
-    TableHarness t(3);
-    t.keys = { 12, 45, 99 };
-    t.Frame();
-    const Vector2 press = Centre(t.l.BoxOf("t~r", 45));
-    t.keys = { 45, 99, 12 };
-    CHECK(t.Frame(At(press, true)).clicked == 0);
+    for (bool right : { false, true })
+    {
+        CAPTURE(right);
+        auto pilot = [](int id, float range)
+        {
+            Proto::EntitySnapshot ship;
+            ship.id = id;
+            ship.kind = Proto::EntityKind::PlayerShip;
+            ship.name = "Pilot " + std::to_string(id);
+            ship.pos.x = range;
+            return ship;
+        };
+        std::vector<Proto::EntitySnapshot> ships{ pilot(12, 50), pilot(45, 80), pilot(99, 100) };
+        TableHarness                       t(0);
+        auto                               frame = [&](Layout::Pointer pointer)
+        {
+            const auto rows = Overview::Build(ships, { 0, 0 }, Overview::Filter::Ships,
+                                              Overview::Sort::Distance, {});
+            t.names.clear();
+            t.keys.clear();
+            for (const auto& row : rows)
+            {
+                t.names.push_back(row.name);
+                t.keys.push_back((uint32_t)row.entity->id);
+            }
+            return t.Frame(pointer);
+        };
+        frame({});
+        const Rectangle contact = t.l.BoxOf("t~r", 45);
+        REQUIRE(contact.height > 0);
+        auto press = At(Centre(contact), !right);
+        press.rightPressed = right;
 
-    // The next offer now under the same point disappears before the press arrives.
-    t.keys = { 45, 61, 12 };
-    const auto ev = t.Frame(At(press, true));
-    CHECK(ev.clicked == -1);
-    CHECK(ev.hovered == -1);
-    CHECK(t.Frame(At(press, true)).clicked == 1);
+        // Pilot 12 falls behind both others. The original press still belongs to 45.
+        ships[0].pos.x = 150;
+        const auto moved = frame(press);
+        REQUIRE(t.keys == std::vector<uint32_t>{ 45, 99, 12 });
+        CHECK(moved.clicked == (right ? -1 : 0));
+        CHECK(moved.rightClicked == (right ? 0 : -1));
+
+        // The row under the same point now shows 99, who leaves before the next press.
+        ships[2] = pilot(61, 110);
+        const auto gone = frame(press);
+        REQUIRE(t.keys == std::vector<uint32_t>{ 45, 61, 12 });
+        CHECK(gone.clicked == -1);
+        CHECK(gone.rightClicked == -1);
+        CHECK(gone.hovered == -1);
+        const auto fresh = frame(press);
+        CHECK((right ? fresh.rightClicked : fresh.clicked) == 1);
+    }
 }
 
 TEST_CASE("Table: a row takes a left and a right click, and the columns line up")
