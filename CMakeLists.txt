@@ -404,6 +404,7 @@ add_executable(econspace
     src/game/core/GameFlight.cpp   # the ship's flight instruments and module controls
     src/game/core/GameMap.cpp      # the galaxy map and its routes (#432)
     src/game/core/Navigation.cpp   # the map's itinerary, planned as the server plans it (#432)
+    src/game/core/ChatDraft.cpp    # chat commands and the recipient of an unfinished reply (#710)
     src/game/core/GameWindows.cpp  # missions, radar and settings, on Ui::Layout (#297)
     src/game/core/GameStation.cpp  # docked: the station, market and hangar windows (#297)
     src/game/core/GameChat.cpp     # the chat window: local, private, the operator (#347)
@@ -585,6 +586,7 @@ add_executable(tests
     tests/route_tests.cpp
     tests/navigation_tests.cpp
     src/game/core/Navigation.cpp  # the map's itinerary, tested without a window (#432)
+    src/game/core/ChatDraft.cpp   # the chat editor's recipient and command handling (#710)
     tests/sensor_tests.cpp
     tests/gen_tests.cpp
     tests/centre_tests.cpp

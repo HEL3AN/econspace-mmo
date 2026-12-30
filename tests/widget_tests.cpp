@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "sim/Overview.h"
+#include "ui/Desk.h"
 #include "ui/DeskLayout.h"
 #include "ui/Focus.h"
 #include "ui/Layout.h"
@@ -692,6 +693,66 @@ TEST_CASE("TextField: a field under another window cannot be clicked into")
     l.TextField("name", name);
     l.End();
     CHECK_FALSE(focus.Taken());
+}
+
+TEST_CASE("Chat: revealing the field takes the keyboard before its first draw (#710)")
+{
+    Ui::Desk       desk;
+    Ui::WindowSpec chat;
+    chat.place = AREA;
+    SUBCASE("closed in flight")
+    {
+        chat.id = "chat";
+        chat.context = "space";
+        desk.SetContext(chat.context, true);
+        desk.AddWindow(chat, "CHAT", false, {});
+    }
+    SUBCASE("behind a station tab")
+    {
+        chat.id = "chat_docked";
+        chat.context = "docked";
+        desk.SetContext(chat.context, true);
+        Ui::WindowSpec market;
+        market.id = "market";
+        market.place = AREA;
+        desk.AddWindow(market, "MARKET", true, {});
+        chat.tabOf = market.id;
+        desk.AddWindow(chat, "CHAT", true, {});
+        desk.Raise(market.id);
+        REQUIRE(desk.IsOpen(chat.id));
+    }
+
+    const auto& windows = desk.Layout();
+    const int   h = windows.Find(chat.id);
+    REQUIRE(h != Ui::DeskLayout::NONE);
+    REQUIRE_FALSE(windows.Shown(h));
+    desk.Reveal(chat.id);
+    desk.KeyboardFocus().Take(chat.id, "line");
+    REQUIRE(windows.Shown(h));
+    REQUIRE(desk.KeyboardTaken());  // before HandleInput checks the flight keys
+
+    Layout field;
+    Monospaced(field);
+    field.UseFocus(&desk.KeyboardFocus(), chat.id);
+    std::string draft = "saved ";
+    auto        draw = [&](const KeyInput& keys)
+    {
+        field.Begin(AREA, 1.0f);
+        field.FeedKeys(keys);
+        const auto result = field.TextField("line", draft);
+        field.End();
+        desk.KeyboardFocus().EndFrame();
+        return result.submitted;
+    };
+    // The opening Enter was consumed. A letter arriving alongside it is still text.
+    CHECK_FALSE(draw({ "f", 0, false }));
+    CHECK(draft == "saved f");
+    CHECK(desk.KeyboardFocus().Holds(chat.id, "line"));
+    CHECK_FALSE(draw({ "ire", 0, false }));
+    CHECK(draft == "saved fire");
+    CHECK(draw({ "", 0, true }));
+    CHECK_FALSE(desk.KeyboardTaken());
+    CHECK_FALSE(draw({ "", 0, true }));  // a field without focus cannot submit again
 }
 
 TEST_CASE("NumberField: changing targets discards the old draft, including when reselected")

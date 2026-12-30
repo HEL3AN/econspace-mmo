@@ -191,7 +191,7 @@ bool Game::CorpCommand(const std::string& text)
         if (act.ticker.empty() || act.name.empty())
         {
             ChatNotice("To found a corporation: /corp create <ticker> <name>");
-            return true;
+            return false;
         }
     }
     else if (verb == "invite" || verb == "kick")
@@ -211,7 +211,7 @@ bool Game::CorpCommand(const std::string& text)
         {
             ChatNotice("To hand a structure over: /corp transfer <structure id> <pilot>|[TICKER]; "
                        "to take an abandoned one beside you: /corp take <structure id>");
-            return true;
+            return false;
         }
     }
     else if (verb == "join" || verb == "decline")
@@ -243,7 +243,7 @@ bool Game::CorpCommand(const std::string& text)
         {
             ChatNotice("/corp division shared|stock|command view|put|take member|director|ceo, "
                        "or /corp division <id> <new name>");
-            return true;
+            return false;
         }
         const std::string right = Lower(second);
         if (right == "view" || right == "put" || right == "take")
@@ -269,7 +269,7 @@ bool Game::CorpCommand(const std::string& text)
         if (who.empty())
         {
             ChatNotice("To declare an enemy: /corp enemy <faction or ticker> [remove]");
-            return true;
+            return false;
         }
     }
     else if (verb == "police")
@@ -280,7 +280,7 @@ bool Game::CorpCommand(const std::string& text)
         if (cut == std::string::npos)
         {
             ChatNotice("To pay for police: /corp police <system> <credits an hour>|none");
-            return true;
+            return false;
         }
         act.value = Trim(where.substr(cut + 1));
         act.system = Trim(where.substr(0, cut));
@@ -310,7 +310,7 @@ bool Game::CorpCommand(const std::string& text)
             ChatNotice("To keep a patrol: /corp patrol <system> <ships>|none [design=<name>] "
                        "[engage=hold|return|enemies|strangers] [threshold=<standing>] "
                        "[allow=<name,name>|none]");
-            return true;
+            return false;
         }
         act.value = Trim(where.substr(cut + 1));
         act.system = Trim(where.substr(0, cut));
@@ -327,7 +327,7 @@ bool Game::CorpCommand(const std::string& text)
                    "<faction or ticker> [remove]; /c <text> "
                    "talks to the "
                    "corporation");
-        return true;
+        return false;
     }
     SendCorpAct(act);
     return true;

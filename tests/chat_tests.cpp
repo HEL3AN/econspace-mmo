@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "core/ChatDraft.h"
 #include "sim/Chat.h"
 #include "sim/Protocol.h"
 
@@ -41,6 +42,132 @@ const Chat::Pilot              CARA{ 3, "cara", "vega" };
 const std::vector<Chat::Pilot> ONLINE{ ANNA, BORIS, CARA };
 
 }  // namespace
+
+TEST_CASE("a second whisper cannot redirect a reply in progress (#710)")
+{
+    Chat::Draft draft;
+    draft.input = " /R";
+    draft.Update("boris");
+    const auto pending = draft.Prepare(false);
+    CHECK(pending.say.to == "boris");
+    CHECK_FALSE(pending.error.empty());
+
+    draft.input += " Gate A is clear.";
+    draft.Update("cara");
+    const auto reply = draft.Prepare(false);
+    REQUIRE(reply.error.empty());
+    CHECK(reply.say.to == "boris");
+    CHECK(reply.say.text == "Gate A is clear.");
+    Chat::Hub hub;
+    CHECK(Recipients(hub.Say(ANNA, reply.say, ONLINE, 10.0)) == std::vector<int>{ 2, 1 });
+    CHECK(hub.History("sol", 10.0).empty());
+
+    draft.input.clear();
+    draft.Update("cara");
+    draft.input = "/r Another report";
+    draft.Update("cara");
+    CHECK(draft.Prepare(false).say.to == "cara");
+}
+
+TEST_CASE("a reply started without a sender stays unsent until readdressed (#710)")
+{
+    Chat::Draft draft;
+    draft.input = "/r ";
+    draft.Update("");
+    draft.input += "still here";
+    draft.Update("cara");
+    const auto result = draft.Prepare(false);
+    CHECK_FALSE(result.error.empty());
+    CHECK(result.say.to.empty());
+    CHECK(result.say.text.empty());
+    CHECK(draft.input == "/r still here");
+    REQUIRE(draft.Whisper("boris"));
+    CHECK(draft.input == "/w boris still here");
+}
+
+TEST_CASE("choosing a pilot changes only the address of a chat draft (#710)")
+{
+    Chat::Draft       draft;
+    const std::string body = "Two  units of ice ";
+    for (const std::string prefix : { "", "/w cara ", "/MSG cara ", "/tell cara ", "/r ", "/c " })
+    {
+        CAPTURE(prefix);
+        draft.input = prefix + body;
+        draft.Update("cara");
+        REQUIRE(draft.Whisper("boris"));
+        CHECK(draft.input == "/w boris " + body);
+        const auto result = draft.Prepare(false);
+        REQUIRE(result.error.empty());
+        CHECK(result.say.to == "boris");
+        CHECK(result.say.channel.empty());
+        CHECK(result.say.text == "Two  units of ice");
+    }
+
+    draft.input = "/w cara";
+    const auto pending = draft.Prepare(false);
+    CHECK(pending.say.to == "cara");
+    CHECK_FALSE(pending.error.empty());
+    CHECK(draft.input == "/w cara");
+    REQUIRE(draft.Whisper("boris"));
+    CHECK(draft.input == "/w boris ");
+    CHECK_FALSE(draft.Prepare(false).error.empty());
+}
+
+TEST_CASE("a longer pilot name never truncates the draft at the character limit (#710)")
+{
+    Chat::Draft       draft;
+    const std::string prefix = "/w cara ";
+    for (size_t i = 0; i < Chat::MAX_CHARS - prefix.size(); ++i)
+        draft.input += "\xd0\xb6";
+    const std::string body = draft.input;
+    REQUIRE(draft.Whisper("cara"));
+    CHECK(Chat::CountChars(draft.input) == Chat::MAX_CHARS);
+    CHECK_FALSE(draft.Whisper("boris"));
+    CHECK(draft.input == prefix + body);
+}
+
+TEST_CASE("local chat, corporation chat and management have separate destinations (#710)")
+{
+    Chat::Draft draft;
+    draft.input = "  hello  ";
+    const auto local = draft.Prepare(false);
+    CHECK(local.error.empty());
+    CHECK(local.say.to.empty());
+    CHECK(local.say.channel.empty());
+    CHECK(local.say.text == "hello");
+
+    draft.input = "/C report";
+    CHECK_FALSE(draft.Prepare(false).error.empty());
+    CHECK(draft.input == "/C report");
+    const auto corp = draft.Prepare(true);
+    CHECK(corp.error.empty());
+    CHECK(corp.say.channel == Chat::CORP);
+    CHECK(corp.say.text == "report");
+    CHECK_FALSE(corp.command);
+
+    draft.input = "/corp create ABC Ice Mining";
+    const auto command = draft.Prepare(false);
+    CHECK(command.error.empty());
+    CHECK(command.command);
+    CHECK(command.rest == "create ABC Ice Mining");
+    CHECK(command.say.text.empty());
+    CHECK_FALSE(draft.Whisper("boris"));
+    CHECK(draft.input == "/corp create ABC Ice Mining");
+
+    draft.input = "/unknown private text";
+    CHECK_FALSE(draft.Whisper("boris"));
+    CHECK(draft.input == "/unknown private text");
+    for (const char* line : { "/unknown private text", "/w", "/msg cara ", "/c ", "  " })
+    {
+        CAPTURE(line);
+        draft.input = line;
+        const auto invalid = draft.Prepare(true);
+        CHECK_FALSE(invalid.error.empty());
+        CHECK_FALSE(invalid.command);
+        CHECK(invalid.say.text.empty());
+        CHECK(draft.input == line);
+    }
+}
 
 TEST_CASE("a local line is heard in the sender's system and nowhere else (#347)")
 {

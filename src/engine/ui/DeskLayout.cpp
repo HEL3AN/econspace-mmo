@@ -159,12 +159,22 @@ bool FreeSpot(Rectangle want, const std::vector<Rectangle>& others, float screen
     return found;
 }
 
-Rectangle LeastCovering(Rectangle want, const std::vector<Rectangle>& others, float screenW,
-                        float screenH, float gap)
+static Rectangle LeastCovering(Rectangle want, const std::vector<Rectangle>& others, float screenW,
+                               float screenH, float gap, float left, float minWidth)
 {
     Rectangle free;
     if (FreeSpot(want, others, screenW, screenH, gap, free))
         return free;
+    // Another panel can be raised, but the menu stays above every panel. Keep the whole
+    // window beside it if possible, giving up the gap before the supported minimum width.
+    if (left > 0.0f && screenW - left >= minWidth)
+    {
+        if (screenW - left >= minWidth + gap)
+            left += gap;
+        want.width = std::min(want.width, screenW - left);
+    }
+    else
+        left = 0.0f;
     // No room anywhere: the place on the screen that hides the least of what is there, from
     // the same candidates and the place asked for. Ties go to the nearer.
     auto covered = [&](Rectangle r)
@@ -189,7 +199,7 @@ Rectangle LeastCovering(Rectangle want, const std::vector<Rectangle>& others, fl
     for (const Vector2& s : spots)
     {
         Rectangle r{ std::round(s.x), std::round(s.y), want.width, want.height };
-        r.x = std::clamp(r.x, 0.0f, std::max(0.0f, screenW - r.width));
+        r.x = std::clamp(r.x, left, std::max(left, screenW - r.width));
         r.y = std::clamp(r.y, 0.0f, std::max(0.0f, screenH - r.height));
         const float a = covered(r), d = std::fabs(r.x - want.x) + std::fabs(r.y - want.y);
         if (bestArea < 0.0f || a < bestArea - 1.0f ||
@@ -201,6 +211,12 @@ Rectangle LeastCovering(Rectangle want, const std::vector<Rectangle>& others, fl
         }
     }
     return best;
+}
+
+Rectangle LeastCovering(Rectangle want, const std::vector<Rectangle>& others, float screenW,
+                        float screenH, float gap)
+{
+    return LeastCovering(want, others, screenW, screenH, gap, 0.0f, want.width);
 }
 
 const char* DeskLayout::AnchorName(Anchor a)
@@ -705,6 +721,7 @@ void DeskLayout::Arrange()
         if (!Placed(e) || e.collapsed || !AtDefault(e) || FitsBottom(e))
             continue;
         std::vector<Rectangle> others;
+        float                  left = 0.0f;
         for (int o = 0; o < (int)entries_.size(); o++)
         {
             const Entry& x = entries_[o];
@@ -713,6 +730,10 @@ void DeskLayout::Arrange()
             // The windows of its own layer that are shown, and an edge such as the menu bar.
             if ((x.spec.layer == e.spec.layer && Placed(x) && Shown(o)) || x.spec.snapTarget)
                 others.push_back(x.rect);
+            // Only a full-height strip reserves an edge. Flight's shortcuts do not.
+            if (x.spec.snapTarget && x.rect.x <= 0.0f && x.rect.y <= 0.0f &&
+                x.rect.y + x.rect.height >= screenH_)
+                left = std::max(left, x.rect.x + x.rect.width);
         }
         // A place chosen for a smaller interface can run off the bottom or the side of a
         // larger one: a window that can be resized is first made to end on the screen, as
@@ -727,7 +748,8 @@ void DeskLayout::Arrange()
                 want.width = std::max(std::min(want.width, screenW_ - want.x - gap),
                                       e.spec.minSize.x * unit_);
         }
-        Rectangle spot = LeastCovering(want, others, screenW_, screenH_, gap);
+        const float minimum = e.spec.resizable ? e.spec.minSize.x * unit_ : want.width;
+        Rectangle   spot = LeastCovering(want, others, screenW_, screenH_, gap, left, minimum);
         // A window displaced by another (cargo beside the overview) can leave no room
         // for even the narrow instrument. Try again from that column, keeping it clear.
         if (spot.x != want.x || spot.y != want.y)
