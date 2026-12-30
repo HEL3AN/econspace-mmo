@@ -366,6 +366,8 @@ private:
     void DrawTradeContent(const Ui::Frame& f);
     // The Contracts window (#473), in GameBoard.cpp.
     void DrawBoardContent(const Ui::Frame& f);
+    void DrawContractList(const Ui::Frame& f);
+    void DrawContractForm();
     void SendBoard(const Proto::Act::Board& b);
     void SendDeal(const std::string& action, const std::string& with = std::string(),
                   const Exchange::Bundle& bundle = Exchange::Bundle(), int rev = 0);
@@ -731,7 +733,7 @@ private:
     Ui::Layout  tradeLayout_;
     std::string tradeWith_, tradeChart_, tradeWithSeen_;
     float       tradeAmount_ = 1.0f, tradeCredits_ = 0.0f;
-    int         tradeGood_ = 0, tradeRevSeen_ = -1;
+    int         tradeGood_ = -1, tradeRevSeen_ = -1, tradeTab_ = 0;
     double      tradeChangedAt_ = 0.0;
     // Ships and structures that may go in a deal here (#473 slice 5), as the server last sent
     // them (on request, with a deal action "list"), the one chosen in each picker, and when they
@@ -741,22 +743,22 @@ private:
     double                        postingFee_ = 0.0;
     double                        offersAsked_ = -1000.0;
     bool                          offersHeard_ = false;
-    int  tradeShip_ = 0, tradeStruct_ = 0, boardShip_ = 0, boardStruct_ = 0;
-    void AskOffers();
+    int                           offersStation_ = 0;
+    std::string                   tradeShip_, tradeStruct_, boardShip_, boardStruct_;
+    void                          AskOffers();
     // A ship or structure of a bundle drawn as a block: title, the server's lines, the reason it
     // cannot be traded as it stands. `takeBack`: its id is put in a button that withdraws it.
     bool DrawOffer(Ui::Layout& L, const Proto::OfferView& o, const std::string& id, bool takeBack);
     // The Contracts window (#473): the line chosen, and the form: what is given, asked, to whom,
     // for how long, and whether as the corporation.
     Ui::Layout  boardLayout_;
-    std::string boardTo_;
-    int         boardSel_ = 0, giveGood_ = 0, askGood_ = 0;
+    std::string boardTo_, boardSource_ = "hold";
+    int         boardTab_ = 0, boardId_ = 0, giveGood_ = -1, askGood_ = 0;
     float       giveAmount_ = 0.0f, giveCredits_ = 0.0f, askAmount_ = 0.0f, askCredits_ = 0.0f;
     float       boardDays_ = 7.0f;
     bool        boardCorp_ = false;
     // A courier contract's form (#473 slice 4): goods to carry, where, the reward (the credits
     // given) and the collateral asked of the courier.
-    bool        boardCourier_ = false;
     std::string boardDest_;
     float       boardCollateral_ = 0.0f;
     int         lossSeen_ = 0;  // the last loss (Proto::LossView::seq) already shown (#344)

@@ -52,6 +52,7 @@ struct TableHarness
     std::vector<std::string> names;
     bool                     reversible = false;
     Ui::TableEvents          last;
+    std::vector<uint32_t>    keys;
 
     explicit TableHarness(int n)
     {
@@ -66,6 +67,8 @@ struct TableHarness
         s.columns = { { "name", Size::Grow(), Ui::Align::Start, true },
                       { "dist", Size::Fixed(60.0f), Ui::Align::End, true } };
         s.rows = (int)names.size();
+        if (!keys.empty())
+            s.rowKey = [&](int row) { return keys[row]; };
         s.cell = [&](int r, int c)
         { return Ui::Cell{ c == 0 ? names[r] : std::to_string(r * 10), WHITE }; };
         s.sort = &sort;
@@ -184,6 +187,58 @@ TEST_CASE("Table: a click on a heading sorts by it, and again turns it round onl
     t.reversible = true;
     CHECK(t.Frame(At(Centre(name), true)).sorted);
     CHECK(t.sort.descending);
+}
+
+TEST_CASE("Picker: cycles in both directions and drops the arrows with one item")
+{
+    Layout l;
+    Monospaced(l);
+    int  selected = 0;
+    auto draw = [&](int count, Layout::Pointer p = {})
+    {
+        l.Begin(AREA, 1.0f, p);
+        selected = l.Picker("source", selected, count, [](int i) { return std::to_string(i); });
+        int         arrows = 0;
+        std::string label;
+        for (const auto& cmd : l.End())
+            if (cmd.kind == Ui::DrawCommand::Kind::Text)
+            {
+                if (cmd.text == "<" || cmd.text == ">")
+                    ++arrows;
+                else
+                    label = cmd.text;
+            }
+        CHECK(arrows == (count > 1 ? 2 : 0));
+        CHECK(label == (count ? std::to_string(selected) : "None"));
+        CHECK(l.LastError().empty());
+    };
+    draw(3);
+    const auto next = Centre(l.BoxOf("source/next"));
+    draw(3, At(Centre(l.BoxOf("source/prev")), true));
+    CHECK(selected == 2);
+    draw(3, At(next, true));
+    CHECK(selected == 0);
+    draw(1, At(next, true));
+    CHECK(selected == 0);
+    draw(0);
+    CHECK(selected == -1);
+}
+
+TEST_CASE("Table: a refreshed contract list gives a press to the row that was drawn")
+{
+    TableHarness t(3);
+    t.keys = { 12, 45, 99 };
+    t.Frame();
+    const Vector2 press = Centre(t.l.BoxOf("t~r", 45));
+    t.keys = { 45, 99, 12 };
+    CHECK(t.Frame(At(press, true)).clicked == 0);
+
+    // The next offer now under the same point disappears before the press arrives.
+    t.keys = { 45, 61, 12 };
+    const auto ev = t.Frame(At(press, true));
+    CHECK(ev.clicked == -1);
+    CHECK(ev.hovered == -1);
+    CHECK(t.Frame(At(press, true)).clicked == 1);
 }
 
 TEST_CASE("Table: a row takes a left and a right click, and the columns line up")
@@ -628,6 +683,43 @@ TEST_CASE("NumberField: changing targets discards the old draft, including when 
     typed.enter = true;
     frame("range/11", typed);
     CHECK(value == 50.0f);
+}
+
+TEST_CASE("WholeField commits and displays the same whole units on Enter and on blur")
+{
+    Layout l;
+    Monospaced(l);
+    Focus focus;
+    l.UseFocus(&focus, "trade");
+    float value = 0;
+    auto  frame = [&](const KeyInput& keys, bool changed)
+    {
+        l.Begin(AREA, 1.0f);
+        l.FeedKeys(keys);
+        CHECK(l.WholeField("units", value, 0, 100) == changed);
+        std::string shown;
+        for (const auto& cmd : l.End())
+            if (cmd.kind == Ui::DrawCommand::Kind::Text)
+                shown += cmd.text;
+        return shown;
+    };
+    focus.Take("trade", "units");
+    KeyInput typed;
+    typed.chars = "1.9";
+    CHECK(frame(typed, false) == "1.9|");
+    CHECK(value == 0);
+    KeyInput enter;
+    enter.enter = true;
+    CHECK(frame(enter, true) == "1");
+    CHECK(value == 1);
+
+    value = 10;
+    focus.Take("trade", "units");
+    typed.chars = "1.5";
+    CHECK(frame(typed, false) == "1.5|");
+    focus.Release(Focus::Blur::Elsewhere);
+    CHECK(frame({}, true) == "1");
+    CHECK(value == 1);
 }
 
 TEST_CASE("NumberField: Enter or a click elsewhere takes the number, clamped; Esc does not")

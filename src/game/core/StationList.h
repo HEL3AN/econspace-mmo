@@ -7,12 +7,31 @@
 #include <string>
 #include <vector>
 
-// What a station's market and hangar windows list (#297), with no drawing in it -- the half a
+namespace Proto
+{
+struct DealView;
+struct OfferView;
+namespace Act
+{
+struct Board;
+}
+}  // namespace Proto
+
+// What a station's market, contracts and hangar windows list, with no drawing in it -- the half a
 // test can hold, as MissionList is for the missions window. It reads what the client was
 // sent (the snapshot's prices, the hold, the ships owned) and the same price tables the
 // server charges by, so a number in a window is the number the account will see.
 namespace StationList
 {
+
+// Zero selects the first contract on first entry. A lost selection stays lost until
+// the pilot makes another choice, even if a different deal now occupies the same row.
+const Proto::DealView* SelectedContract(const std::vector<Proto::DealView>& board, int& id);
+int OfferIndex(const std::vector<const Proto::OfferView*>& offers, const std::string& ref);
+
+// Local feedback on an order ready to send. Only the server knows whether it can post.
+std::string PostingProblem(const Proto::Act::Board& order, bool feeKnown, double fee,
+                           double balance);
 
 // One good at the station the ship is docked at (#343).
 struct MarketRow

@@ -294,6 +294,9 @@ struct TableSpec
     std::function<bool(int row, DragPayload& out)> drag;
     float rowHeight = 0.0f;                 // override the theme for a table with taller symbols
     std::function<Color(int row)> rowMark;  // an optional colour for the lit row's leading edge
+    // Stable and unique within this table if rows can move between drawing and a press.
+    // The events still report the current row number.
+    std::function<uint32_t(int row)> rowKey;
 };
 
 // What happened to a table this frame; -1 for nothing.
@@ -491,6 +494,9 @@ public:
     float TabsWidth(const std::vector<std::string>& labels) const;
     // A strip of tabs; `selected` changes when one is clicked. True on that frame.
     bool Tabs(std::string_view id, const std::vector<std::string>& labels, int& selected);
+    // A wrapping name between compact arrows. Returns the new index, or -1 for no choices.
+    int Picker(const std::string& id, int current, int count,
+               const std::function<std::string(int)>& label);
 
     // A line of text the player types in. Clicking it takes the keyboard (the frame must
     // come from the desk); Enter submits and lets go, Esc lets go (the desk handles Esc).
@@ -505,6 +511,9 @@ public:
     // frame the value changed.
     bool NumberField(std::string_view id, float& value, float lo, float hi,
                      const char* format = "%.0f");
+    // Keep a decimal point in the draft. On commit discard the fractional part so the
+    // displayed quantity agrees with the whole units sent in an order.
+    bool WholeField(std::string_view id, float& value, float lo, float hi);
     // A value on a track, dragged anywhere along it. `logarithmic` spaces it by ratio, for
     // a range or a zoom where 1 to 2 is as large a step as 1000 to 2000 (lo must be > 0).
     // True on the frames the value changed.
@@ -556,6 +565,8 @@ private:
     float            TextWidthPx(const TextStyle& style, std::string_view text) const;
     // The box a text or number field is drawn as.
     void FieldBox(std::string_view id, std::string_view shown, bool dim, bool focused, Size width);
+    bool NumericField(std::string_view id, float& value, float lo, float hi, const char* format,
+                      bool whole);
 
     UiClay*              clay_ = nullptr;
     Measure              measure_;

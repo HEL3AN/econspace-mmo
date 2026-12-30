@@ -564,8 +564,7 @@ std::string Simulation::SettleTrade(ClientSession& a, ClientSession& b, bool com
         b.account.AddMoney(-fee);
         PayFee(feeTo, fee * 2.0);
     }
-    const std::string feeText =
-        fee > 0.0 ? " Fee " + std::to_string((long long)std::ceil(fee)) + " cr each." : "";
+    const std::string feeText = fee > 0.0 ? " Fee " + Exchange::FeeText(fee) + " each." : "";
     a.RecordEvent(Ev::Kind::Notice,
                   "Trade with " + b.accountName + " done: you gave " +
                       Say(said[0].goods, said[0].credits, said[0].charts) + "; you received " +

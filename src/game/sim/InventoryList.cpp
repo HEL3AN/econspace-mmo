@@ -287,6 +287,14 @@ bool Contains(std::string_view text, std::string_view part)
 }
 }  // namespace
 
+int RowIndex(const std::vector<Row>& rows, int typeIndex)
+{
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (rows[i].type.Index() == typeIndex)
+            return (int)i;
+    return -1;
+}
+
 std::vector<Row> Rows(const Container& c, const std::vector<float>& prices, std::string_view filter)
 {
     std::vector<Row> rows;

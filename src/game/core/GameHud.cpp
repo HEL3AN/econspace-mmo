@@ -379,9 +379,10 @@ void Game::SetupWindows()
     desk_.AddWindow(corp, "CORPORATION", false, [this](Ui::Frame& f) { DrawCorpContent(f); });
     // A direct trade with a pilot docked at the same station (#473): opened for the task and
     // not reopened at the next login.
+    // Keep the market usable beside Trade at 1280 wide. A saved size still wins.
     WindowSpec trade =
         panel(WIN_TRADE, "Trade", "Trade: swap goods, credits and charts with a pilot",
-              Anchor::TopLeft, { 344.0f, 96.0f, 400.0f, 440.0f });
+              Anchor::TopRight, { 8.0f, DOCKED_STACK.y, 400.0f, DOCKED_STACK.height });
     trade.resizable = true;
     trade.minSize = { 300.0f, 260.0f };
     trade.context = CTX_DOCKED;

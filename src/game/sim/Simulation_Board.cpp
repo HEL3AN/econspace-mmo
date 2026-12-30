@@ -666,12 +666,12 @@ bool Simulation::PostDeal(ClientSession& s, const Proto::Act::Board& a)
             ? "posted courier contract #" + std::to_string(c.id) + " at " + c.placeName + ": " +
                   Say(c.giveGoods, 0, {}) + " to " + c.destName + " for a reward of " +
                   Cr(c.giveCredits) + ", " + Cr(c.collateral) + " of collateral" +
-                  (to.empty() ? "" : ", offered to " + a.to) + " (" +
-                  Cr((long long)std::ceil(fee)) + " to post)"
+                  (to.empty() ? "" : ", offered to " + a.to) + " (" + Exchange::FeeText(fee) +
+                  " to post)"
             : "posted contract #" + std::to_string(c.id) + " at " + c.placeName + ": gives " +
                   Say(c.giveGoods, c.giveCredits, chartNames) + " for " +
                   Say(askGoods, c.asking.credits, {}) + (to.empty() ? "" : ", offered to " + a.to) +
-                  " (" + Cr((long long)std::ceil(fee)) + " to post)";
+                  " (" + Exchange::FeeText(fee) + " to post)";
     s.RecordEvent(Ev::Kind::Notice, "Contract " + said);
     if (lapsed > 0.0)
         s.RecordEvent(Ev::Kind::Notice, "Contract #" + std::to_string(c.id) +
@@ -842,11 +842,10 @@ bool Simulation::AcceptDeal(ClientSession& s, int id, bool forCorp)
     const std::string who =
         (corp != nullptr ? corp->name + " [" + corp->ticker + "] (" + s.accountName + ")"
                          : s.accountName);
-    s.RecordEvent(
-        Ev::Kind::Notice,
-        "Took contract #" + std::to_string(id) + " from " + c.issuer + ": received " + gave +
-            ", gave " + got +
-            (fee > 0.0 ? ", market fee " + Cr((long long)std::ceil(fee)) : std::string()) + ".");
+    s.RecordEvent(Ev::Kind::Notice,
+                  "Took contract #" + std::to_string(id) + " from " + c.issuer + ": received " +
+                      gave + ", gave " + got +
+                      (fee > 0.0 ? ", market fee " + Exchange::FeeText(fee) : std::string()) + ".");
     TellAccount(c.poster, Ev::Kind::Notice,
                 "Your contract #" + std::to_string(id) + " at " + c.placeName + " was taken by " +
                     who + ": you gave " + gave + ", you received " + got + ".");
