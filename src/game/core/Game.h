@@ -23,6 +23,7 @@
 #include <string>
 #include "ui/ContextMenu.h"
 #include "ui/Desk.h"
+#include "ui/Drag.h"
 #include "ui/Layout.h"
 #include "ui/UiTheme.h"  // UseTheme, for --theme
 #include "core/Actions.h"
@@ -409,15 +410,20 @@ private:
     void        DrawGalaxyMap();                      // full-screen star map
     // The map's routes (#432), in GameMap.cpp: the sidebar's tabs, the right-click menu on a
     // star, and the itinerary (Navigation) -- planned here, flown by the server's route order.
-    void        DrawMapSidebar(Ui::Layout& L);
+    void        DrawMapSidebar(Ui::Layout& L, bool compact);
+    void        DrawMapRoute(Ui::Layout& L, bool compact);
+    void        HandleMapKeys();
+    void        ToggleMapFavorite(const std::string& system);
     void        DrawMapCharts(Ui::Layout& L);          // the sidebar's Charts tab (#431 slice 16)
     void        SellChart(const std::string& system);  // to the faction docked at; "*": all
     void        OpenMapMenu(const std::string& system, Vector2 at);
-    bool        PlotMapRoute(const std::string& system);
+    bool        PlotMapRoute(const std::string& system,
+                             Navigation::Action action = Navigation::Action::Plot);
     bool        AddMapWaypoint(const std::string& system);
-    void        StartMapRoute();
+    void        StartMapRoute(const std::string& system = {});
     void        StopMapRoute();
     void        MapRouteChanged(bool wasActive);  // a flown route changed: fly the new one
+    void        SelectMapSystem(const std::string& id);
     void        FocusMapSystem(const std::string& system);
     std::string MapSystemName(const std::string& id) const;
     double      NavigationMass() const;
@@ -949,16 +955,17 @@ private:
     // The picture's size the first view was fitted to, while nobody has zoomed or panned:
     // the window settles over its first frames, and a fit to a size it then left cut the
     // neighbourhood off at the top (#427). Zero once the player has moved the view.
-    Vector2 galaxyFitSize_ = { 0.0f, 0.0f };
-    bool    galaxyDragging_ = false;
-    Vector2 galaxyDragLast_ = { 0.0f, 0.0f };
+    Vector2        galaxyFitSize_ = { 0.0f, 0.0f };
+    Ui::PanGesture galaxyPan_;
     // The itinerary (#432), and where it is kept: ui_navigation.json beside the executable,
     // under "server/pilot". A file this build cannot read is left alone, never overwritten.
-    Navigation          navigation_;
-    int                 mapTab_ = 0;  // the sidebar: route, favourites, legend, charts
-    std::string         navigationKey_;
-    bool                navigationWritable_ = true;
-    std::string         mapNotice_;      // why the last thing asked of the map could not be done
+    Navigation  navigation_;
+    int         mapTab_ = 0;  // the sidebar: route, favourites, legend, charts
+    bool        revealMapSelection_ = false;
+    bool        mapDetails_ = false;  // map and inspector share the same space at high scale
+    std::string navigationKey_;
+    bool        navigationWritable_ = true;
+    std::string mapNotice_;              // why the last thing asked of the map could not be done
     mutable std::string navMassDesign_;  // NavigationMass, kept by design id
     mutable double      navMass_ = 0.0;
 

@@ -2,9 +2,11 @@
 
 #include "core/Route.h"
 #include "core/WorldLoader.h"
+#include "sim/Orders.h"
 #include "sim/Protocol.h"
 
 #include <nlohmann/json_fwd.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,22 @@ public:
         Arrived,
         Blocked  // no way there now; the detail says why
     };
+
+    // Both map controls make one request. A successful edit can be a plan alone or carry
+    // one order to send, even when Travel also replaces an active route (#708).
+    enum class Action
+    {
+        Plot,
+        AddWaypoint,
+        Travel  // an empty system or the current destination resumes the itinerary
+    };
+    struct Result
+    {
+        std::optional<Orders::Order> order;
+        std::string                  reason;  // empty on success
+    };
+    Result PlanRoute(Action action, const std::string& system, const WorldLoader::Universe& known,
+                     const Proto::Snapshot& snapshot, double mass);
 
     // The itinerary itself. Each plans the path again from `from`; false (and the reason)
     // when there is no way, and then nothing about the itinerary has changed.

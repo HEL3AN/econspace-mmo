@@ -973,8 +973,8 @@ void Game::HandleInput(float dt)
     if (key(KEY_P))  // the scanner (#346)
         desk_.Toggle(WIN_SCANNER);
 
-    if (key(KEY_G))
-        desk_.Toggle(WIN_MAP);
+    if (!typing)
+        HandleMapKeys();
     // The sensor screen (#123); Esc closes it too (HandleEscape).
     if (key(KEY_V))
     {
@@ -985,15 +985,6 @@ void Game::HandleInput(float dt)
     }
     // While it is open, the mouse points at cells rather than at the world behind them.
     const bool onSensor = desk_.IsOpen(WIN_SENSOR) && desk_.Owns(WIN_SENSOR);
-    if (desk_.IsOpen(WIN_MAP) && key(KEY_N) && NamingRefusal(MapSelection()).empty())
-    {
-        // A shortcut for the sidebar's button, for the star it is about (#513).
-        BeginNaming(MapSelection());
-        while (GetCharPressed() != 0)
-        {
-            // the N that opened the field is not the name's first letter
-        }
-    }
 
     // Over a window, the wheel and the drag go to the window (the radar has its own).
     float wheel = GetMouseWheelMove();
@@ -1161,8 +1152,7 @@ void Game::HandleDockedInput()
         desk_.Toggle(WIN_MISSIONS);
     if (IsKeyPressed(KEY_I))
         desk_.Toggle(WIN_INVENTORY);
-    if (IsKeyPressed(KEY_G))
-        desk_.Toggle(WIN_MAP);
+    HandleMapKeys();
 }
 
 void Game::Undock()
@@ -1557,7 +1547,8 @@ std::string Game::NamingRefusal(const std::string& system) const
 
 void Game::BeginNaming(const std::string& system)
 {
-    mapSelected_ = system;
+    SelectMapSystem(system);
+    mapDetails_ = true;
     nameTarget_ = system;
     nameBuf_.clear();
     desk_.KeyboardFocus().Take(WIN_MAP, "name");

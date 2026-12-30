@@ -244,3 +244,62 @@ TEST_CASE("Drag: a source of any element arms on its press")
     CHECK(Drag::Current()->item == 42);
     Drag::Cancel();
 }
+
+TEST_CASE("Pan: a click selects the pressed item once on release without nudging the view")
+{
+    Ui::PanGesture gesture;
+    std::string    star = "sol";
+    gesture.Press(1, { 100, 100 }, star);
+    star = "vega";  // the list under the pointer changed
+    const float threshold = 1.5f * Drag::THRESHOLD;
+    const auto  held = gesture.Update(2, { 107, 100 }, true, true, threshold);
+    CHECK(held.clicked.empty());
+    CHECK(held.pan.x == 0);
+    const auto released = gesture.Update(3, { 107, 102 }, true, false, threshold);
+    CHECK(released.clicked == "sol");
+    CHECK(released.pan.x == 0);
+    CHECK(released.pan.y == 0);
+    CHECK(gesture.Update(4, { 107, 102 }, true, false, threshold).clicked.empty());
+
+    gesture.Press(5, { 100, 100 }, "");  // empty space keeps the previous selection
+    CHECK(gesture.Update(6, { 101, 100 }, true, false, threshold).clicked.empty());
+}
+
+TEST_CASE("Pan: crossing the threshold rules out selection even when returning to the star")
+{
+    Ui::PanGesture gesture;
+    gesture.Press(1, { 10, 10 }, "sol");
+    const auto start = gesture.Update(2, { 13, 10 }, true, true, Drag::THRESHOLD);
+    CHECK(start.pan.x == 0);
+    const auto pan = gesture.Update(3, { 16, 10 }, true, true, Drag::THRESHOLD);
+    CHECK(pan.pan.x == 6);
+    CHECK(pan.clicked.empty());
+    const auto back = gesture.Update(4, { 10, 10 }, true, false, Drag::THRESHOLD);
+    CHECK(back.pan.x == -6);
+    CHECK(back.clicked.empty());
+
+    gesture.Press(5, { 10, 10 }, "sol");
+    const auto fast = gesture.Update(6, { 10, 35 }, true, false, Drag::THRESHOLD);
+    CHECK(fast.pan.y == 25);
+    CHECK(fast.clicked.empty());
+}
+
+TEST_CASE("Pan: leaving, hiding or replacing the view discards the gesture")
+{
+    Ui::PanGesture gesture;
+    gesture.Press(1, { 10, 10 }, "sol");
+    // The pointer left the graph or the window lost ownership.
+    CHECK(gesture.Update(2, { 10, 10 }, false, true, Drag::THRESHOLD).clicked.empty());
+    CHECK(gesture.Update(3, { 10, 10 }, true, false, Drag::THRESHOLD).clicked.empty());
+
+    gesture.Press(4, { 10, 10 }, "sol");
+    gesture.Cancel();  // the view was centred from the sidebar or a menu opened
+    CHECK(gesture.Update(5, { 10, 10 }, true, false, Drag::THRESHOLD).clicked.empty());
+
+    // The screen closed for a frame, first during a click, then during a pan.
+    gesture.Press(6, { 10, 10 }, "sol");
+    CHECK(gesture.Update(8, { 10, 10 }, true, false, Drag::THRESHOLD).clicked.empty());
+    gesture.Press(9, { 10, 10 }, "");
+    REQUIRE(gesture.Update(10, { 40, 10 }, true, true, Drag::THRESHOLD).pan.x == 30);
+    CHECK(gesture.Update(12, { 80, 10 }, true, true, Drag::THRESHOLD).pan.x == 0);
+}

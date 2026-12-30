@@ -1169,6 +1169,12 @@ bool Layout::ScrollAtEnd(std::string_view id, uint32_t index) const
     return sc[0] >= sc[2] - sc[1] - 1.0f;
 }
 
+void Layout::ScrollToStart(std::string_view id, uint32_t index)
+{
+    if (open_ && !id.empty())
+        uiclay_set_scroll(clay_, id.data(), (int32_t)id.size(), index, 0.0f);
+}
+
 void Layout::ScrollToEnd(std::string_view id, uint32_t index)
 {
     float sc[3] = { 0.0f, 0.0f, 0.0f };
