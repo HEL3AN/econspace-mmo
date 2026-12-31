@@ -309,8 +309,7 @@ void Game::DrawChatContent(const Ui::Frame& f)
                     const float available = width - t.fontSize.body - gap - (split ? 0 : 94 + gap) -
                                             (canReply ? 72 + gap : 0) - (canCorp ? 72 + gap : 0);
                     L.Column(Box().Id("channel").GrowX(),
-                             [&]
-                             {
+                             [&] {
                                  L.Text(PilotLabel(channel, L.U(available)),
                                         TextStyle::Small().Tint(ink));
                              });
@@ -353,6 +352,7 @@ void Game::DrawChatContent(const Ui::Frame& f)
                       Ui::TextFieldOptions opt;
                       opt.placeholder = "Enter to chat";
                       opt.maxLength = Chat::MAX_CHARS;
+                      opt.cyrillic = true;
                       const auto edit = L.TextField("line", chatDraft_.input, opt);
                       if (edit.changed)
                           chatDraft_.Update(chatReplyTo_);

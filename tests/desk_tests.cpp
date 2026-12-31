@@ -3,6 +3,7 @@
 #include "temp_dir.h"
 #include "ui/Desk.h"
 #include "ui/DeskLayout.h"
+#include "ui/Drag.h"
 #include "ui/Input.h"
 #include "ui/Window.h"
 
@@ -257,6 +258,64 @@ TEST_CASE("Desk: Esc can cancel a pinned review without bypassing higher layers 
     CHECK(g.d.IsOpen(g.overview));
 }
 
+TEST_CASE("Desk: the game menu is last to open and first to close (#432)")
+{
+    GameDesk  g;
+    const int menu = g.d.Add(Surface("session", Layer::Session, EscRule::Fallback), false);
+    g.d.SetRect(menu, { 0, 0, 1280, 720 });
+    g.d.SetPinned(g.overview, true);
+    g.d.SetOpen(g.station, true);
+    CHECK(g.d.Escape() == DeskLayout::NONE);  // Block still stops the search
+    g.d.SetOpen(g.station, false);
+    g.d.SetOpen(g.context, true);
+    CHECK(g.d.Escape() == g.context);
+    CHECK(g.d.Escape() == g.status);
+    CHECK_FALSE(g.d.IsOpen(menu));
+
+    const Vector2 world{ 600, 340 };
+    CHECK(g.d.UpdateOwner(world, true) == DeskLayout::NONE);
+    CHECK(g.d.Escape() == menu);
+    CHECK(g.d.IsOpen(menu));
+    CHECK(g.d.Owner() == menu);  // takes the very frame of Esc
+    CHECK(g.d.UpdateOwner(world, true) == menu);
+
+    // A report arriving over the HUD must wait for the pilot to resume.
+    g.d.SetOpen(g.look, true);
+    g.d.Raise(g.look);
+    CHECK(g.d.UpdateOwner({ 1100, 110 }, false) == menu);
+    CHECK(g.d.Escape() == menu);
+    CHECK_FALSE(g.d.IsOpen(menu));
+    CHECK(g.d.IsOpen(g.overview));
+    CHECK(g.d.Escape() == g.look);
+}
+
+TEST_CASE("Desk: text and cargo take Esc before the game menu (#432)")
+{
+    Ui::Desk          desk;
+    Ui::Desk::Surface menu;
+    int               closed = 0;
+    menu.onClose = [&]() { ++closed; };
+    desk.AddSurface(Surface("session", Layer::Session, EscRule::Fallback), false, menu);
+    desk.KeyboardFocus().Take("chat", "line");
+    CHECK(desk.Escape());
+    CHECK_FALSE(desk.KeyboardTaken());
+    CHECK_FALSE(desk.IsOpen("session"));
+
+    Ui::Drag::Arm({}, { 20, 20 });
+    Ui::Drag::Update({ 60, 60 }, true);
+    CHECK(Ui::Drag::Active());
+    CHECK(desk.Escape());
+    CHECK_FALSE(Ui::Drag::Active());
+    CHECK_FALSE(desk.IsOpen("session"));
+
+    CHECK(desk.Escape());
+    CHECK(desk.IsOpen("session"));
+    CHECK(closed == 0);
+    CHECK(desk.Escape());
+    CHECK_FALSE(desk.IsOpen("session"));
+    CHECK(closed == 1);
+}
+
 TEST_CASE("Desk: a new loss expands the saved report above Missions at its chosen place (#713)")
 {
     const WindowSpec missions = Panel("missions", Anchor::TopLeft, { 300, 90, 520, 500 });
@@ -420,7 +479,7 @@ TEST_CASE("Desk: a layout kept at another screen is fitted to this one, and find
     two.Arrange();
     const Rectangle ra = two.Rect(a2), rb = two.Rect(b2);
     const bool      apart = ra.x + ra.width <= rb.x + 0.5f || rb.x + rb.width <= ra.x + 0.5f ||
-                            ra.y + ra.height <= rb.y + 0.5f || rb.y + rb.height <= ra.y + 0.5f;
+                       ra.y + ra.height <= rb.y + 0.5f || rb.y + rb.height <= ra.y + 0.5f;
     CHECK(apart);
     CHECK(rb.x + rb.width <= 1280.0f);
     CHECK(rb.y + rb.height <= 720.0f);

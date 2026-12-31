@@ -221,6 +221,8 @@ bool Desk::Escape()
     const int h = layout_.Escape();
     if (h == DeskLayout::NONE)
         return false;
+    if (layout_.IsOpen(h))
+        return true;  // Esc opened the fallback menu
     focus_.ReleaseOwner(layout_.Spec(h).id, Focus::Blur::Elsewhere);
     if (items_[h].surface.onClose)
         items_[h].surface.onClose();
@@ -357,7 +359,8 @@ std::vector<Desk::MenuSlot> Desk::MenuSlots() const
             slots.push_back({ layout_.Spec(h).id, layout_.Spec(h).menuLabel,
                               layout_.Spec(h).menuTip, layout_.IsOpen(h), layout_.Shown(h),
                               layout_.Spec(h).menu });
-    std::stable_sort(slots.begin(), slots.end(), [](const MenuSlot& a, const MenuSlot& b)
+    std::stable_sort(slots.begin(), slots.end(),
+                     [](const MenuSlot& a, const MenuSlot& b)
                      { return a.style.group < b.style.group; });
     return slots;
 }

@@ -4,6 +4,14 @@
 
 #include <string>
 
+namespace Host
+{
+// The account a typed name logs into, or empty if it is not a name at all.
+// The client and the host compare lower-case names because NTFS treats Pilot and
+// pilot as one file. Two sessions must never be able to write to the same account.
+std::string CanonicalAccount(const std::string& typed);
+}  // namespace Host
+
 // The two decisions of a login that read bytes a stranger sent (#106), out of the host loop
 // so a fuzzer (tests/fuzz, #518) and a test can hold them to account without a socket, a
 // world or an account folder. The host loop does the rest: the access list, the backoff, the

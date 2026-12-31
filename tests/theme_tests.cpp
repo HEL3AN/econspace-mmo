@@ -402,6 +402,9 @@ TEST_CASE("a sentence-case face writes an all-capitals label as a sentence, and 
     CHECK(Ui::SetCase(TextCase::Sentence, "1280 x 720") == "1280 x 720");
     CHECK(Ui::SetCase(TextCase::Sentence, "\xC3\x89TAT") == "\xC3\x89tat");  // Latin-1 too
     CHECK(Ui::SetCase(TextCase::Upper, "Hull 40%") == "HULL 40%");
+    CHECK(Ui::SetCase(TextCase::Upper, u8"\u0451\u0436") == u8"\u0401\u0416");
+    CHECK(Ui::SetCase(TextCase::Sentence, u8"\u041F\u041E\u041B\u0401\u0422") ==
+          u8"\u041F\u043E\u043B\u0451\u0442");
     CHECK(Ui::SetCase(TextCase::AsWritten, "Hull 40%") == "Hull 40%");
 }
 
@@ -643,7 +646,7 @@ TEST_CASE("for a deuteranope, the palette keeps hostile apart from everything el
 
     const Ui::Theme::Standing& p = Ui::ColourBlindStanding();
     const Color                own = Deuteranope(p.own), friendly = Deuteranope(p.friendly),
-                               hostile = Deuteranope(p.hostile), neutral = Deuteranope(p.neutral);
+                hostile = Deuteranope(p.hostile), neutral = Deuteranope(p.neutral);
     MESSAGE("hostile/friendly " << Distance(hostile, friendly) << ", hostile/own "
                                 << Distance(hostile, own) << ", hostile/neutral "
                                 << Distance(hostile, neutral) << ", own/friendly "

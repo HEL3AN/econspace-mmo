@@ -103,6 +103,8 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE           # fetch only the slice of history we need — faster
 )
 FetchContent_MakeAvailable(raylib)
+# The rendered menu backdrop is a photograph-sized image. Use raylib's bundled decoder.
+target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1)
 
 # --- Pulling in nlohmann/json ----------------------------------------------
 # Header-only library for reading/writing JSON. We grab a ready-made release archive.
@@ -184,6 +186,7 @@ add_library(engine STATIC
     src/engine/core/Route.cpp        # the one route planner: map preview and route order (#432)
     src/engine/core/DataDir.cpp     # where data/ is, found at runtime (#399)
     src/engine/core/PathUtil.cpp    # a narrow string to a path and back, never throwing, for non-ASCII folders
+    src/engine/core/UserDir.cpp    # desktop logs and per-user data (#432)
     src/engine/core/AdminChannel.cpp  # commands to a running server through its world folder (#400)
     src/engine/core/Faction.cpp
     src/engine/core/Paint.cpp        # a pilot's own paint on a palette livery, within limits (#552)
@@ -408,6 +411,10 @@ add_executable(econspace
     src/game/core/KeyBindings.cpp  # pilot shortcuts and conflicts (#719)
     src/game/core/CorpMembership.cpp  # corporation membership and invitations (#711)
     src/game/core/FirstFlight.cpp   # the host's starting systems (#712)
+    src/game/core/EntryMenu.cpp
+    src/game/core/Entry.cpp
+    src/game/core/ServerList.cpp
+    src/game/core/LocalServer.cpp
     src/game/core/GameWindows.cpp  # missions, radar and settings, on Ui::Layout (#297)
     src/game/core/GameStation.cpp  # docked: the station, market and hangar windows (#297)
     src/game/core/GameChat.cpp     # the chat window: local, private, the operator (#347)
@@ -475,6 +482,9 @@ add_executable(worldeditor
 )
 target_include_directories(worldeditor PRIVATE ${CMAKE_SOURCE_DIR}/src/editor)
 target_link_libraries(worldeditor PRIVATE engine)
+if(WIN32)
+    set_target_properties(econspace worldeditor PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 set_target_properties(worldeditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/editor)
 
@@ -593,6 +603,8 @@ add_executable(tests
     src/game/core/KeyBindings.cpp  # pilot shortcuts and conflicts (#719)
     src/game/core/CorpMembership.cpp  # membership confirmations against a changing roster (#711)
     src/game/core/FirstFlight.cpp  # choices and clipping on first entry (#712)
+    src/game/core/ServerList.cpp
+    tests/entry_tests.cpp
     tests/sensor_tests.cpp
     tests/gen_tests.cpp
     tests/centre_tests.cpp

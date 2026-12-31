@@ -1,13 +1,11 @@
 #include "sim/Login.h"
 
 #include "sim/Auth.h"
-#include "sim/HostRules.h"
 
 #include <cctype>
 
 // The account a typed name logs into. Defined here, with the other code that reads a name
-// off the wire and needs no world to do it, so the fuzz targets can link it; HostRules.h
-// still declares it.
+// off the wire and needs no world to do it, so the entry screen and fuzz targets can link it.
 std::string Host::CanonicalAccount(const std::string& typed)
 {
     // Rejecting is better than mangling: two names differing only in punctuation would

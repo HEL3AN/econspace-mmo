@@ -1,4 +1,5 @@
 #include "ui/Focus.h"
+#include "ui/Fonts.h"
 
 #include "raylib.h"
 
@@ -91,21 +92,41 @@ Focus::Blur Focus::TakeBlur(std::string_view owner, std::string_view field)
     return Blur::None;
 }
 
-EditResult EditText(std::string& text, const KeyInput& in, size_t maxLength, bool (*accept)(char))
+EditResult EditText(std::string& text, const KeyInput& in, size_t maxLength, bool (*accept)(char),
+                    bool cyrillic)
 {
     EditResult r;
     for (int i = 0; i < in.backspace && !text.empty(); i++)
     {
-        text.pop_back();
+        size_t start = text.size() - 1;
+        while (start > 0 && ((unsigned char)text[start] & 0xC0) == 0x80)
+            --start;
+        text.erase(start);
         r.changed = true;
     }
-    for (char c : in.chars)
+    size_t length =
+        cyrillic && !in.chars.empty() ? (size_t)GetCodepointCount(text.c_str()) : text.size();
+    size_t i = 0;
+    for (; i < in.chars.size() && length < maxLength;)
     {
-        if (c < 32 || c > 126 || text.size() >= maxLength || (accept && !accept(c)))
+        const unsigned char c = (unsigned char)in.chars[i];
+        int                 bytes = 1;
+        if (c >= 32 && c <= 126 && (!accept || accept((char)c)))
+            text += (char)c;
+        else if (cyrillic && !accept &&
+                 CyrillicLetter(GetCodepointNext(in.chars.c_str() + i, &bytes)) && bytes == 2)
+            text.append(in.chars, i, 2);
+        else
+        {
+            r.rejected = true;
+            ++i;
             continue;
-        text += c;
+        }
+        i += (size_t)bytes;
+        ++length;
         r.changed = true;
     }
+    r.rejected = r.rejected || in.unsupported || i != in.chars.size();
     r.submitted = in.enter;
     return r;
 }
@@ -116,6 +137,14 @@ KeyInput ReadKeys()
     for (int c = GetCharPressed(); c != 0; c = GetCharPressed())
         if (c >= 32 && c < 127)
             k.chars += (char)c;
+        else if (CyrillicLetter(c))
+        {
+            int         bytes = 0;
+            const char* utf8 = CodepointToUTF8(c, &bytes);
+            k.chars.append(utf8, (size_t)bytes);
+        }
+        else if (c >= 32)
+            k.unsupported = true;
     // Held, it repeats, as every text box does.
     if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE))
         k.backspace = 1;

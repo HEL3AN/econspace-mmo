@@ -76,9 +76,10 @@ private:
 // What was typed this frame, for the field that holds the focus.
 struct KeyInput
 {
-    std::string chars;  // printable characters, in order
+    std::string chars;  // printable characters in UTF-8, in order
     int         backspace = 0;
     bool        enter = false;
+    bool        unsupported = false;  // sign-in must never silently discard part of a secret
 };
 
 // What an edit did.
@@ -86,14 +87,14 @@ struct EditResult
 {
     bool changed = false;
     bool submitted = false;  // Enter
+    bool rejected = false;   // the input contained an unsupported or excess character
 };
 
-// Applies one frame's typing to `text`: printable ASCII is appended up to `maxLength`, each
-// backspace removes one character, and Enter submits. `accept` filters characters (digits
-// only, for a number); null takes every printable one. The rule a text field follows,
-// without a window.
+// The limit and backspace count characters. Fields take printable ASCII by default.
+// A filter always limits input to the ASCII characters it accepts, even if a field
+// also asks for Cyrillic.
 EditResult EditText(std::string& text, const KeyInput& in, size_t maxLength,
-                    bool (*accept)(char) = nullptr);
+                    bool (*accept)(char) = nullptr, bool cyrillic = false);
 
 // Reads this frame's typing from raylib. Consumes the character queue, so only the field
 // that holds the focus calls it.

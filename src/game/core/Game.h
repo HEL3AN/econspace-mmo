@@ -254,11 +254,14 @@ public:
     void UseNoLayoutFile() { layoutFile_ = false; }
     ~Game();
 
-    // Until the window is closed -- or the server ends the session, or the connection
-    // drops, which is then shown on a screen of its own until the player closes it (#400).
+    // Until the pilot leaves, the window closes, or the connection ends (#400).
     void Run();
+    void SetLocalHost(bool local) { localHost_ = local; }
+    bool Disconnected() const { return exit_ == Exit::Disconnect; }
     // Whether Run ended on such a failure rather than the player closing the window.
-    bool EndedOnError() const { return !endReason_.empty(); }
+    bool               EndedOnError() const { return !endReason_.empty(); }
+    bool               Joined() const { return heardFromServer_; }
+    const std::string& EndReason() const { return endReason_; }
 
 private:
     void HandlePlayInput(float dt);
@@ -465,7 +468,8 @@ private:
     void        BeginNaming(const std::string& system);  // the name field, for that system
     std::string MapSelection() const;                    // the star the sidebar is about
     void        DrawMapSystemInfo(Ui::Layout& L);        // ...its facts, and Name this system
-    void        HandleEscape();   // Esc closes whatever is on top, and never quits
+    void        HandleEscape();  // Esc belongs to the desk, down to the game menu
+    void        DrawGameMenu();
     void        SaveTreatment();  // writes what was tuned in F10's panel
 
     // The windows in GameWindows.cpp (#297).
@@ -486,7 +490,7 @@ private:
     // from the galaxy snapshot, or the standard fee.
     double MarketFeeHere() const;
     bool   HostileToPlayerFaction(
-        FactionId f) const;  // is the faction hostile to the player (reputation/wanted)
+          FactionId f) const;  // is the faction hostile to the player (reputation/wanted)
 
     // M4c: the client renders from the snapshot. The snapshot is built every frame
     // (world from the server + player state); windows/rendering read it, not the live objects
@@ -516,8 +520,9 @@ private:
     static float DockReach(const Entity& st);
     void         FlashMessage(const std::string& msg);  // short HUD notification
 
-    int screenWidth_ = 1280;
-    int screenHeight_ = 720;
+    bool ownsWindow_ = false;
+    int  screenWidth_ = 1280;
+    int  screenHeight_ = 720;
 
     // Galaxy index: system names, security, map positions and gate links. The server sends
     // it as a "universe" message at login, before the first layout, and again whenever it
@@ -745,10 +750,24 @@ private:
     static constexpr const char* WIN_INVENTORY = "inventory";      // holds and storage (#472)
     static constexpr const char* WIN_TRADE = "trade";              // a trade with a pilot (#473)
     static constexpr const char* WIN_BOARD = "board";              // exchange contracts (#473)
+    static constexpr const char* WIN_SESSION = "session";          // game menu (#432)
     const char*                  ChatWindow() const
     {
         return mode_ == GameMode::Docked ? WIN_CHAT_DOCKED : WIN_CHAT;
     }
+    // The session menu can be dismissed at any time before an exit is confirmed.
+    enum class Exit
+    {
+        None,
+        Disconnect,
+        Quit,
+    };
+    Exit        exit_ = Exit::None;
+    Exit        confirmExit_ = Exit::None;
+    int         gameMenuRow_ = 0;
+    bool        localHost_ = false;
+    std::string serverName_;
+
     Ui::Desk  desk_;
     Rectangle topBand_{};      // where the system plate and NEXT stand this frame (#668)
     Rectangle extraHint_{};    // NEXT when it cannot fit under the plate

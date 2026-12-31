@@ -1,5 +1,6 @@
 #pragma once
 
+#include "sim/Login.h"
 #include "sim/Protocol.h"
 #include "sim/SaveSchema.h"
 #include "sim/Simulation.h"
@@ -17,13 +18,6 @@ struct ITransport;
 // claim, a damaged world that was quietly replaced by a new galaxy.
 namespace Host
 {
-
-// The account a typed name logs into, or empty if it is not a name at all.
-//
-// Names are compared in lower case. The account file is named after the account, and NTFS
-// does not tell `Pilot` from `pilot`: the server used to, so the two were two sessions on one
-// file, and anything carried by one could be sold by the other and saved back.
-std::string CanonicalAccount(const std::string& typed);
 
 // The file an account is kept in, under `dir` (which ends in a separator). An account saved
 // under a capitalised name before names were canonical is renamed to the canonical one the

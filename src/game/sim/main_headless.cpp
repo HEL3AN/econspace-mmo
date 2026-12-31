@@ -57,6 +57,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <csignal>
@@ -67,6 +68,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <map>
 #include <set>
 #include <memory>
@@ -2096,7 +2098,7 @@ static void RaylibToLog(int level, const char* fmt, va_list args)
 
 // Real server, on the world in `worldDir` (ending in a separator) with the settings in `cfg`
 // -- server.json's, with the command line's on top (#400).
-int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
+int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir, bool parentStdin)
 {
     Host::ClearStop();
     // Everything said from here on goes to stderr with the time on it (#400), and into the
@@ -2214,7 +2216,24 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
     sim.SetBlockedNames(access.NamesBlocked());  // names_blocked.txt beside it (#431 N3)
 
     AdminConsole console;
-    console.Start();
+    // A client-owned host has a lifetime pipe in place of its console. It never
+    // accepts commands on that pipe. Even if the client crashes, EOF takes the
+    // same save-and-stop path as an operator's shutdown. Dedicated hosts still
+    // work with stdin closed (systemd, /dev/null).
+    std::shared_ptr<std::atomic<bool>> parentGone;
+    if (parentStdin)
+    {
+        parentGone = std::make_shared<std::atomic<bool>>(false);
+        std::thread(
+            [parentGone]()
+            {
+                std::cin.ignore(std::numeric_limits<std::streamsize>::max());
+                parentGone->store(true);
+            })
+            .detach();
+    }
+    else
+        console.Start();
     // ...and the same console for a server nobody is sitting at: `econserver admin` (#400).
     Host::AdminChannel adminChannel;
     {
@@ -2290,7 +2309,7 @@ int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir)
     int              corpSavedMoney = sim.Corporations().MoneyRev();  // ...and as last written
     Log::Metrics&    metrics = run.metrics;  // the once-a-minute line (#400)
 
-    while (!Host::StopRequested())
+    while (!Host::StopRequested() && !(parentGone && parentGone->load()))
     {
         auto   now = clock::now();
         double frame = std::chrono::duration<double>(now - prev).count();
@@ -3434,8 +3453,9 @@ static void PrintUsage(FILE* to)
     fprintf(to,
             "%s (%s) -- the authoritative server, and the tools around a world\n"
             "\n"
-            "  econserver host [port] [flags]\n"
+            "  econserver host [--parent-stdin] [port] [flags]\n"
             "      run the server, on port 50800 unless given\n"
+            "      --parent-stdin   private local game only: save and stop when stdin closes\n"
             "      --world DIR      the world's folder (the executable's own by default)\n"
             "      --public         reachable from other machines; only the allowlist gets in\n"
             "      --open           ...and anyone may register\n"
@@ -3654,7 +3674,8 @@ int main(int argc, char** argv)
     // it runs; a flag overrides the file for this run.
     if (argc > 1 && std::string(argv[1]) == "host")
     {
-        const std::vector<std::string> args(argv + 2, argv + argc);
+        const bool parentStdin = argc > 2 && std::string(argv[2]) == "--parent-stdin";
+        const std::vector<std::string> args(argv + (parentStdin ? 3 : 2), argv + argc);
         Host::ServerConfig             cfg;
         std::string                    world, packs, error;
         // Once for --world, whose server.json the flags then go on top of.
@@ -3668,7 +3689,18 @@ int main(int argc, char** argv)
                 Host::ApplyHostFlags(args, cfg, world, packs, error))
             {
                 g_packsDir = packs;
-                const int rc = RunHost(cfg, worldDir);
+                if (parentStdin && cfg.isPublic)
+                {
+                    fprintf(stderr, "host: --parent-stdin needs a private server\n");
+                    return 2;
+                }
+#ifdef SIGPIPE
+                // A crashed client closes the log reader too. Let the server save
+                // even if its final writes to stderr hit a broken pipe.
+                if (parentStdin)
+                    std::signal(SIGPIPE, SIG_IGN);
+#endif
+                const int rc = RunHost(cfg, worldDir, parentStdin);
                 // Everything is saved by now. The console's thread may still be blocked reading
                 // standard input -- a pipe, a terminal -- and the C runtime's exit takes that
                 // stream's lock to flush it, which waited forever on Windows. So the two
