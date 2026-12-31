@@ -265,8 +265,7 @@ private:
     void      DrawWorld();
     void      DrawStarfield();  // parallax star background (screen coordinates)
     void      DrawHud();
-    Rectangle FreeHudSpot(Rectangle want,
-                          bool avoidTopBand) const;  // where the open windows leave room (#668)
+    Rectangle FreeHudSpot(Rectangle want, bool avoidTopBand, bool* fits = nullptr) const;
     void      DrawCentreColumn(bool flying, bool dockHintShown);  // dock, hold and flash (#660)
     // Docked (#297): the station's hall where the world would be, and its windows on the desk
     // -- the station itself, its market and its hangar -- with the missions window beside
@@ -337,7 +336,11 @@ private:
     const Proto::LockView*       MyLock(int id) const;
     const Proto::LockedByView*   LockingMe(int id) const;
     void                         ApplyResolution(int w, int h);  // changes the window size
-    void DrawSettingsContent(const Ui::Frame&);  // display, interface and keys, as tabs
+    void                         DrawSettingsContent(const Ui::Frame&);
+    void                         DrawDisplaySettings(const Ui::Frame&, Ui::Layout&);
+    void                         DrawInterfaceSettings(const Ui::Frame&, Ui::Layout&);
+    void                         DrawPilotSettings(Ui::Layout&);
+    void                         SaveSettings() const;
     void OpenContextMenu(Entity* target);  // right-click action menu on an object, at the cursor
     void OpenContextMenu(Entity* target, Vector2 at);
     void OpenContextMenuAt(Vector2 worldPoint);  // right-click menu on empty space
@@ -740,6 +743,7 @@ private:
     }
     Ui::Desk  desk_;
     Rectangle topBand_{};      // where the system plate and NEXT stand this frame (#668)
+    Rectangle extraHint_{};    // NEXT when it cannot fit under the plate
     Rectangle quickBounds_{};  // compact menu below the system name, measured by DrawLocation
     // Where the player is, for the windows that belong somewhere: the station's while docked,
     // the ones that look at space while flying (WindowSpec::context).
@@ -922,6 +926,8 @@ private:
     int       missionsSel_[2] = { 0, 0 };          // the mission chosen on each
     Rectangle radarScope_ = { 0.0f, 0.0f, 0.0f, 0.0f };  // where the radar's picture was drawn
     int       settingsTab_ = 0;
+    int       keyPage_ = 0;
+    bool      reviewLayout_ = false;
     // The paint budgets shown on the sliders while either is held, in million pixels (#553).
     float paintDraft_ = 0.5f;
     float builtDraft_ = 0.5f;

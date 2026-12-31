@@ -347,10 +347,32 @@ mouse into calls.
   than closing it (`Desk::Toggle`).
 - **Saved** in `ui_layout.json` with the rest: `pinned`, `collapsed`, and a `group` and a
   `stack` named by the id of one of their windows (plus `tab` order and the `front` tab). A
-  group or a stack that comes back with one window in it is forgotten. Reset layout undoes
-  all of it.
+  group or a stack that comes back with one window in it is forgotten. Reset layout
+  restores the default tab stacks and removes manual grouping.
 - A surface is an edge to snap against only if its spec says `snapTarget` (the menu bar);
   it never joins a group.
+
+## Settings
+
+The four pages share the existing Settings window and its saved rectangle.
+Give independent pages different scroll IDs. Keep long shortcut descriptions
+wrapped and group them by the task the pilot is doing.
+
+- **Display** holds window size, fullscreen, graphics and performance sharing.
+  Low graphics keeps the detailed choices for when it is turned off.
+- **Interface** starts with scale and theme. The controls below them adjust
+  window blur and the flight aids. These choices apply to this installation.
+- **Pilot** shows whose safety is being changed. That preference follows the
+  account on the server. Window positions are local to the pilot and server.
+- **Keys** groups general, flight and combat shortcuts. Text entry takes
+  precedence over gameplay commands.
+
+Reset layout on Pilot first opens a review. Keep Cancel over the original
+button and the final command on the opposite side. Both stay outside the
+scroll. Esc cancels the review if Settings would receive it, even when pinned.
+Closing, collapsing, covering or leaving the page also drops the review.
+Only confirmation calls `Desk::ResetLayout`. Leave the scale, theme, safety,
+other accounts and unrelated preferences alone.
 
 ## Screens cover the windows
 

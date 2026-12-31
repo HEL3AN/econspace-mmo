@@ -203,6 +203,9 @@ public:
     // search, Ignore is passed over, and so is a pinned window: it was put there to stay.
     // NONE if nothing was closed.
     int Escape();
+    // A window can offer to cancel a pending edit even when pinned. Find out
+    // which window would receive Esc before changing any open state.
+    int EscapeTarget(int includePinned = NONE) const;
 
     // --- Window behaviour (#297) ----------------------------------------------------------
     // Every placed window has all of it; a spec asks for none of it.

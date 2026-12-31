@@ -728,6 +728,7 @@ void Game::DrawPerfOverlay()
 
 void Game::SetPilotName(const std::string& n, const std::string& server)
 {
+    reviewLayout_ = false;
     corpView_ = {};
     corpMembership_ = {};
     ResetCorpFields();
@@ -1335,8 +1336,7 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
             if (a.verb == Verb::HandIn && Ui::GoalLearned() < Goal::LEARNED_AFTER)
             {
                 Ui::SetGoalLearned(Ui::GoalLearned() + 1);
-                if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
-                    TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
+                SaveSettings();
             }
             return;
         }
@@ -1511,6 +1511,16 @@ void Game::HandleEscape()
 {
     if (!IsKeyPressed(KEY_ESCAPE))  // a text field with the keyboard takes it (Desk::Escape)
         return;
+    if (reviewLayout_ && !desk_.KeyboardTaken() && !Ui::Drag::Active())
+    {
+        const auto& layout = desk_.Layout();
+        const int   settings = layout.Find(WIN_SETTINGS);
+        if (settings != Ui::DeskLayout::NONE && layout.EscapeTarget(settings) == settings)
+        {
+            reviewLayout_ = false;
+            return;
+        }
+    }
     desk_.Escape();
 }
 

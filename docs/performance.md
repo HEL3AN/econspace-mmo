@@ -103,8 +103,8 @@ perf: pilot gpu="Intel(R) UHD Graphics 770" vendor="Intel" driver="4.6.0 - Build
 ```
 
 (each phase: CPU p50/p95/p99 in ms, then the GPU's in brackets). After a playtest, `grep "perf:"`
-the server log. The player can turn it off in Settings ("Share performance data with the
-server"); it is on by default for the playtest. `econagent` sends nothing.
+the server log. Turn off **Share performance data** under **Settings → Display**
+to opt out. It is on by default for the playtest. `econagent` sends nothing.
 
 ## Reference numbers
 

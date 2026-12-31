@@ -585,7 +585,7 @@ void Game::DrawFlightContent(const Ui::Frame& f)
                                : playerShip_->IsWarping()     ? "Warp"
                                : playerShip_->IsAutopilotOn() ? "Autopilot"
                                : pv.mining                    ? "Mining"
-                               : dock                         ? "Dock [E]"
+                               : dock                         ? (small ? "Dock" : "Dock [E]")
                                                               : "Manual";
     const bool        scanner = count < 3 && !small && !tall;
     const int         slots = count + (scanner ? 1 : 0);

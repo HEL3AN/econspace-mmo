@@ -831,19 +831,24 @@ int DeskLayout::UpdateOwner(Vector2 mouse, bool anyButtonDown)
 
 int DeskLayout::Escape()
 {
+    const int h = EscapeTarget();
+    if (h != NONE)
+        SetOpen(h, false);
+    return h;
+}
+
+int DeskLayout::EscapeTarget(int includePinned) const
+{
     const std::vector<int> order = Order();
     for (auto it = order.rbegin(); it != order.rend(); ++it)
     {
-        Entry& e = entries_[*it];
-        if (!e.open || e.spec.layer == Layer::World || e.pinned)
+        const Entry& e = entries_[*it];
+        if (!e.open || e.spec.layer == Layer::World || (e.pinned && *it != includePinned))
             continue;
         if (e.spec.esc == EscRule::Block)
             return NONE;
         if (e.spec.esc == EscRule::Close)
-        {
-            SetOpen(*it, false);
             return *it;
-        }
     }
     return NONE;
 }

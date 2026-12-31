@@ -241,6 +241,22 @@ TEST_CASE("Desk: Esc closes from the top layer down, and a station stops it")
     CHECK(h.d.Escape() == h.look);  // above the station, F10's panel still closes
 }
 
+TEST_CASE("Desk: Esc can cancel a pinned review without bypassing higher layers (#714)")
+{
+    GameDesk g;
+    g.d.SetPinned(g.overview, true);
+    CHECK(g.d.EscapeTarget(g.overview) == g.overview);
+    CHECK(g.d.IsOpen(g.overview));
+    CHECK(g.d.EscapeTarget() == g.status);
+    g.d.SetOpen(g.station, true);
+    CHECK(g.d.EscapeTarget(g.overview) == DeskLayout::NONE);
+    g.d.SetOpen(g.look, true);
+    CHECK(g.d.EscapeTarget(g.overview) == g.look);
+    CHECK(g.d.Escape() == g.look);
+    CHECK(g.d.Pinned(g.overview));
+    CHECK(g.d.IsOpen(g.overview));
+}
+
 TEST_CASE("Desk: a new loss expands the saved report above Missions at its chosen place (#713)")
 {
     const WindowSpec missions = Panel("missions", Anchor::TopLeft, { 300, 90, 520, 500 });
