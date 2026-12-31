@@ -133,6 +133,12 @@ void uiclay_forget_measures(UiClay* c)
     Clay_ResetMeasureTextCache();
 }
 
+uint32_t uiclay_id(const char* id, int32_t length, uint32_t index)
+{
+    Clay_String s = { false, length, id };
+    return Clay__HashString(s, index, 0).id;
+}
+
 void uiclay_open(const UiClayElement* e)
 {
     Clay_ElementDeclaration d;

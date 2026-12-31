@@ -1001,13 +1001,13 @@ std::string MissionNeeds(const View& view, const Proto::MissionView& m)
                        m.targetCount - m.progress == 1 ? "" : "s", m.systemName.c_str(),
                        SystemTag(view, m.systemId).c_str());
         case MissionType::Survey:
-            return Fmt("fly to %s%s, undock and scan it (the scanner, P)", m.systemName.c_str(),
-                       SystemTag(view, m.systemId).c_str());
+            return Fmt("fly to %s%s, undock and scan it (the scanner, %s)", m.systemName.c_str(),
+                       SystemTag(view, m.systemId).c_str(), view.scannerKey.c_str());
         case MissionType::Raid:
             return Fmt("destroy the %s base going up in %s%s (hidden ones must be scanned out "
-                       "first, P)",
+                       "first, %s)",
                        FactionName(m.against).c_str(), m.systemName.c_str(),
-                       SystemTag(view, m.systemId).c_str());
+                       SystemTag(view, m.systemId).c_str(), view.scannerKey.c_str());
         case MissionType::Besiege:
             return Fmt("shoot down %d more of the %s defenders in %s%s", m.targetCount - m.progress,
                        FactionName(m.against).c_str(), m.systemName.c_str(),

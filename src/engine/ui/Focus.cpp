@@ -51,12 +51,32 @@ void Focus::Seen(std::string_view owner, std::string_view field)
 
 void Focus::EndFrame()
 {
+    visible_.swap(drawing_);
+    drawing_.clear();
     // A field hears why it lost the focus in the frame it lost it; one that has not asked
     // by now is not being drawn.
     lost_.clear();
     if (Taken() && !seen_)
         Release(Blur::Elsewhere);
     seen_ = false;
+}
+
+void Focus::FieldBox(std::string_view owner, std::string_view field, float x, float y, float w,
+                     float h)
+{
+    if (w > 0 && h > 0)
+        drawing_.push_back({ std::string(owner), std::string(field), x, y, x + w, y + h });
+}
+
+void Focus::PressField(std::string_view owner, float x, float y)
+{
+    for (auto it = visible_.rbegin(); it != visible_.rend(); ++it)
+        if (it->owner == owner && x >= it->left && x < it->right && y >= it->top && y < it->bottom)
+        {
+            Take(owner, it->id);
+            seen_ = false;  // the field must still be drawn this frame to keep the keyboard
+            return;
+        }
 }
 
 Focus::Blur Focus::TakeBlur(std::string_view owner, std::string_view field)

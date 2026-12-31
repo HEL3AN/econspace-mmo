@@ -47,6 +47,7 @@ struct View
     // What the journal gained since the last report, for a reader that keeps one (#651): a
     // refusal arrives in a snapshot the report may not be made from. Null -- the snapshot's own.
     const std::vector<Ev::Event>* events = nullptr;
+    std::string                   scannerKey = "P";  // the label in survey and raid directions
 };
 
 // Renders the situation report. Never throws; missing optional inputs simply mean fewer

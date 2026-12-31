@@ -107,8 +107,10 @@ extern "C"
      * pass a point far outside it when the layout does not own the mouse. */
     void uiclay_begin(UiClay* c, float w, float h, float pointerX, float pointerY, int pointerDown,
                       float wheelY, float dt);
-    void uiclay_open(const UiClayElement* e);
-    void uiclay_close(void);
+    /* The element id carried by the rectangle command in the solved layout. */
+    uint32_t uiclay_id(const char* id, int32_t length, uint32_t index);
+    void     uiclay_open(const UiClayElement* e);
+    void     uiclay_close(void);
     /* The text must stay alive until uiclay_end's commands have been drawn. */
     void uiclay_text(const char* text, int32_t length, const UiClayText* t);
     /* Forgets every text measurement Clay has kept: after the fonts change (a theme switched),

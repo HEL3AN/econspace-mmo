@@ -187,6 +187,11 @@ Every command and flag is listed in [CLAUDE.md](CLAUDE.md#build-and-run).
 
 ## Controls
 
+The table shows the defaults. In **Settings → Keys**, choose a key beside a command
+and press its replacement. Esc cancels. An occupied key names its current action.
+Shift follows the new key for cycling, locking and guns. Arrow keys always work
+for flight. **Default keys** restores the shortcuts without moving your windows.
+
 | | Flying | | | Windows and view |
 |---|---|-|---|---|
 | `W` / `S` | thrust / brake | | `O` | overview — every object, by distance |
@@ -196,7 +201,7 @@ Every command and flag is listed in [CLAUDE.md](CLAUDE.md#build-and-run).
 | `M` | mining on / off | | `G` | galaxy map |
 | `Tab` / `Shift+Tab` | next / previous ship, hostile first | | wheel | zoom, from a hull to a whole system |
 | `L` / `Shift+L` | lock the selection / let go | | `I` | inventory — hold, hangar, cans |
-| `F` / `Shift+F` | guns on / off — they fire at the active lock | | | |
+| `F` / `Shift+F` | toggle guns on the active lock / stop all guns after their current cycles | | | |
 | `1`–`8`, `Space` | switch a module slot; hold group 1 on | | | |
 | left click | select | | middle-drag | look away from the ship |
 | right click | actions on an object — approach, **orbit**, **keep at range**, warp, dock, jump, mine | | `C` | camera back to the ship |

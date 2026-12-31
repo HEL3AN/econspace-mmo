@@ -45,10 +45,23 @@ public:
     void Seen(std::string_view owner, std::string_view field);
     void EndFrame();
 
+    // Clicks arrive before the next layout. Keep the visible part of each field from
+    // the frame the pilot clicked, so its first letter cannot double as a shortcut.
+    void FieldBox(std::string_view owner, std::string_view field, float x, float y, float w,
+                  float h);
+    void PressField(std::string_view owner, float x, float y);
+
     // Why this field lost the focus this frame, once: asking clears the answer.
     Blur TakeBlur(std::string_view owner, std::string_view field);
 
 private:
+    struct Field
+    {
+        std::string owner, id;
+        float       left, top, right, bottom;
+    };
+    std::vector<Field> visible_, drawing_;
+
     struct Lost
     {
         std::string owner, field;

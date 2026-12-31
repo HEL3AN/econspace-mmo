@@ -71,7 +71,9 @@ Goal::Prompt Game::CurrentGoal() const
 {
     if (!Goal::Shown(Ui::GoalSetting(), Ui::GoalLearned()) || choosingStart_ || !playerShip_)
         return Goal::Prompt();
-    Goal::State s;
+    const Goal::Keys keys{ bindings_.Label(KEY_G), bindings_.Label(KEY_J), bindings_.Label(KEY_E),
+                           bindings_.Label(KEY_T), bindings_.Label(KEY_O) };
+    Goal::State      s;
     s.docked = mode_ == GameMode::Docked;
     s.dockedStationId = snapshot_.player.dockedStationId;
     s.offers = (int)snapshot_.missionOffers.size();
@@ -79,6 +81,7 @@ Goal::Prompt Game::CurrentGoal() const
     Obs::View view;
     view.snapshot = &snapshot_;
     view.layout = &layout_.byId;
+    view.scannerKey = bindings_.Label(KEY_P);
     view.forPlayer = true;  // a window: names, not ids (#427)
     for (const MissionList::Row& r : MissionList::Build(view, MissionList::Board::Active))
     {
@@ -94,7 +97,7 @@ Goal::Prompt Game::CurrentGoal() const
         s.active.push_back(std::move(m));
     }
     if (s.docked || !s.active.empty())
-        return Goal::Next(s);
+        return Goal::Next(s, nullptr, keys);
 
     // The E key uses the first station in reach. Otherwise follow the pilot's
     // choice of station, falling back to the nearest one for the first click.
@@ -117,7 +120,7 @@ Goal::Prompt Game::CurrentGoal() const
         }
     }
     if (!station)
-        return Goal::Next(s);
+        return Goal::Next(s, nullptr, keys);
     s.nearestStationId = station->GetId();
     s.nearestStationName = station->GetName();
     Goal::Flight flight;
@@ -140,7 +143,7 @@ Goal::Prompt Game::CurrentGoal() const
         if (const auto* here = CurrentSystemInfo())
             s.nearestStationName = Overview::ShortName(s.nearestStationName, here->name);
     }
-    return Goal::Next(s, &flight);
+    return Goal::Next(s, &flight, keys);
 }
 
 // The missions window: the missions taken, or the board of the station the ship is docked
@@ -159,6 +162,7 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
     Obs::View view;
     view.snapshot = &snapshot_;
     view.layout = &layout_.byId;
+    view.scannerKey = bindings_.Label(KEY_P);
     view.forPlayer = true;
     missionsTab_ = std::clamp(missionsTab_, 0, 1);
     const bool                          offers = missionsTab_ == 1;
@@ -646,107 +650,196 @@ void Game::SetLowGraphics(bool low)
     SaveSettings();
 }
 
-void Game::SaveSettings() const
+bool Game::SaveSettings() const
 {
-    if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
-        TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
+    if (!uiSettingsWritable_)
+        return false;
+    if (Ui::SaveUiSettings(uiSettingsPath_))
+        return true;
+    TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
+    return false;
 }
 
-namespace
-{
-// Keep the hint and the context together even in a resized window. Editing text
-// takes the gameplay keys, including on the map and at a station.
-void DrawKeyHelp(Ui::Layout& L, int& page)
+void Game::DrawKeyPrompt(Ui::Layout& L)
 {
     using Ui::Box;
     using Ui::TextStyle;
-    const auto&              t = Ui::CurrentTheme();
-    const float              width = L.Area().width / L.ScaleFactor();
+    const auto& t = Ui::CurrentTheme();
+    const bool  restore = restoreKeys_;
+    L.Scroll(Box().Id("bindingPrompt").Grow().Gap(t.metrics.gap),
+             [&]
+             {
+                 L.Text(restore ? "Restore default keys?" : bindings_.Action(bindingEdit_),
+                        TextStyle::Title().Wrap());
+                 if (!bindingError_.empty())
+                     L.Text(bindingError_, TextStyle::Body().Tint(t.colors.warn).Wrap());
+                 if (restore)
+                 {
+                     L.Text("Remove all custom keys on this computer. Window positions and other "
+                            "settings stay the same.",
+                            TextStyle::Body().Wrap());
+                     return;
+                 }
+                 L.Text("Current key   " + bindings_.Label(bindingEdit_), TextStyle::Body().Wrap());
+                 L.Text("Press a new key or Esc to cancel.",
+                        TextStyle::Strong().Tint(t.colors.accent).Wrap());
+                 if (bindingEdit_ == KEY_TAB || bindingEdit_ == KEY_L || bindingEdit_ == KEY_F)
+                     L.Text("The Shift command follows this key.", TextStyle::Body().Wrap());
+                 L.Text("Use A to Z, 0 to 9, Tab, Space, F2 to F8, comma, period, minus, equals or "
+                        "keypad plus.",
+                        TextStyle::Small().Tint(t.colors.dim).Wrap());
+                 L.Text("Arrows, Enter, Esc and system shortcuts are reserved.",
+                        TextStyle::Small().Tint(t.colors.dim).Wrap());
+             });
+    L.Row(Box().GrowX().Gap(t.metrics.gap),
+          [&]
+          {
+              if (L.Button("cancelKeys", "Cancel"))
+                  CancelKeyEdit();
+              if (restore && L.Button("confirmKeys", "Restore", Ui::ButtonRole::Primary))
+                  ApplyBindings({});
+          });
+}
+
+void Game::DrawKeySettings(Ui::Layout& L)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto& t = Ui::CurrentTheme();
+    const float width = L.Area().width / L.ScaleFactor();
+    const bool  shortStack = L.Area().height / L.ScaleFactor() < 5 * t.metrics.buttonHeight;
+    const bool  compact = L.Area().height / L.ScaleFactor() < 10 * t.metrics.buttonHeight;
+    if (EditingKey())
+    {
+        DrawKeyPrompt(L);
+        return;
+    }
     std::vector<std::string> tabs{ "General", "Flight", "Combat" };
     if (L.TabsWidth(tabs) > width)
         tabs = { "Main", "Fly", "Fight" };
-    // A stack can inherit the height of a very short chat window.
-    const bool shortStack = L.Area().height / L.ScaleFactor() < 5 * t.metrics.buttonHeight;
     if (!shortStack)
-        L.Tabs("keySections", tabs, page);
-    const float keys = std::min(112.0f, (width - L.ScrollGutter()) * 0.4f);
+        L.Tabs("keySections", tabs, keyPage_);
+    const float keys = std::min(104.0f, (width - L.ScrollGutter()) * 0.4f);
     auto        section = [&](const char* title)
     {
         L.Text(title, TextStyle::Caption().Wrap());
         L.Divider();
     };
-    auto key = [&](const char* name, const char* action)
+    auto row = [&](const std::string& name, const std::string& action, int original = KEY_NULL)
     {
-        L.Row(Box().GrowX().Gap(t.metrics.gap),
+        L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
               [&]
               {
                   L.Column(Box().Width(Ui::Size::Fixed(keys)),
-                           [&] { L.Text(name, TextStyle::Strong().Tint(t.colors.accent).Wrap()); });
+                           [&]
+                           {
+                               if (original == KEY_NULL)
+                                   L.Text(name, TextStyle::Strong().Wrap());
+                               else if (L.Button("assign" + std::to_string(original), name,
+                                                 bindings_.Key(original) != original,
+                                                 uiSettingsWritable_))
+                               {
+                                   L.ScrollToStart("bindingPrompt");
+                                   bindingEdit_ = original;
+                               }
+                           });
                   L.Column(Box().GrowX(), [&] { L.Text(action, TextStyle::Body().Wrap()); });
               });
     };
-    L.Scroll(Box().Id("commands", page).Grow().Gap(t.metrics.gap),
+    const auto bind = [&](int original, const std::string& action)
+    { row(bindings_.Label(original), action, original); };
+    auto defaults = [&]
+    {
+        // A second click in the same position should cancel, even inside a short stack.
+        L.Row(Box().GrowX().Gap(t.metrics.gap),
+              [&]
+              {
+                  if (L.Button("restoreKeys", width < 220 ? "Defaults" : "Default keys", false,
+                               uiSettingsWritable_ && bindings_.HasOverrides()))
+                  {
+                      L.ScrollToStart("bindingPrompt");
+                      restoreKeys_ = true;
+                  }
+                  L.Spacer();
+              });
+    };
+    L.Scroll(Box().Id("commands", keyPage_).Grow().Gap(t.metrics.gap),
              [&]
              {
                  if (shortStack)
-                     L.Tabs("keySections", tabs, page);
-                 if (page == 0)
+                     L.Tabs("keySections", tabs, keyPage_);
+                 if (!uiSettingsWritable_)
+                     L.Text("This settings file is read-only. Keys cannot be changed.",
+                            TextStyle::Small().Tint(t.colors.warn).Wrap());
+                 else if (!compact)
+                     L.Text("Select a key to change it on this computer.",
+                            TextStyle::Small().Tint(t.colors.dim).Wrap());
+                 if (keyPage_ == 0)
                  {
-                     section("In flight and at a station");
-                     key("Enter", "Open chat or send a message");
-                     key("I", "Cargo and storage");
-                     key("J", "Missions");
-                     key("G", "Open or close the galaxy map");
-                     key("N", "Name a selected system on the map when allowed");
-                     key("Esc", "Cancel an edit or drag, or close the top window");
+                     if (!compact)
+                         section("In flight and at a station");
+                     row("Enter", "Open chat or send a message");
+                     bind(KEY_I, "Cargo and storage");
+                     bind(KEY_J, "Missions");
+                     bind(KEY_G, "Open or close the galaxy map");
+                     bind(KEY_N, "Name a selected system on the map when allowed");
+                     row("Esc", "Cancel an edit or drag, or close the top window");
                      L.Text("Typing in a field pauses flight shortcuts.",
                             TextStyle::Small().Tint(t.colors.dim).Wrap());
                      section("Windows and cargo");
-                     key("Drag title", "Move a window or drop it on a title to stack tabs");
-                     key("Shift + drag", "Move a window on its own or move a whole cargo stack");
+                     row("Drag title", "Move a window or drop it on a title to stack tabs");
+                     row("Shift + drag", "Move a window on its own or move a whole cargo stack");
                      section("Display");
-                     key("F9", "Frame times");
-                     key("F10", "Screen treatment");
-                     key("F11", "Borderless fullscreen");
+                     row("F9", "Frame times");
+                     row("F10", "Screen treatment");
+                     row("F11", "Borderless fullscreen");
                  }
-                 else if (page == 1)
+                 else if (keyPage_ == 1)
                  {
-                     section("Flying");
-                     key("W / Up", "Thrust");
-                     key("S / Down", "Brake");
-                     key("A / Left", "Turn left");
-                     key("D / Right", "Turn right");
-                     key("E", "Dock within reach of a station");
-                     key("X", "Toggle the stabiliser");
-                     key("M", "Toggle the mining laser");
+                     if (!compact)
+                         section("Flying");
+                     bind(KEY_W, "Thrust (also Up)");
+                     bind(KEY_S, "Brake (also Down)");
+                     bind(KEY_A, "Turn left (also Left)");
+                     bind(KEY_D, "Turn right (also Right)");
+                     bind(KEY_E, "Dock within reach of a station");
+                     bind(KEY_X, "Toggle the stabiliser");
+                     bind(KEY_M, "Toggle the mining laser");
                      section("View and navigation");
-                     key("Left click", "Select an object");
-                     key("Right click", "Show available actions");
-                     key("Middle drag", "Look around");
-                     key("Wheel", "Zoom over space");
-                     key("C", "Return the camera to your ship");
-                     key("O", "Overview");
-                     key("R", "Radar");
-                     key("P", "Scanner");
-                     key("V", "Switch between sensors and flight");
+                     row("Left click", "Select an object");
+                     row("Right click", "Show available actions");
+                     row("Middle drag", "Look around");
+                     row("Wheel", "Zoom over space");
+                     bind(KEY_C, "Return the camera to your ship");
+                     bind(KEY_O, "Overview");
+                     bind(KEY_R, "Radar");
+                     bind(KEY_P, "Scanner");
+                     bind(KEY_V, "Switch between sensors and flight");
                  }
                  else
                  {
-                     section("Targets in flight");
-                     key("Tab", "Select the next ship, hostiles first");
-                     key("Shift + Tab", "Select the previous ship");
-                     key("T", "Show or hide Target, or leave sensors for Target");
-                     key("L", "Lock the selection or make its lock active");
-                     key("Shift + L", "Release the selected or active lock");
+                     if (!compact)
+                         section("Targets in flight");
+                     bind(KEY_TAB, "Select the next ship, hostiles first");
+                     row("Shift + " + bindings_.Label(KEY_TAB), "Select the previous ship");
+                     bind(KEY_T, "Show or hide Target, or leave sensors for Target");
+                     bind(KEY_L, "Lock the selection or make its lock active");
+                     row("Shift + " + bindings_.Label(KEY_L),
+                         "Release the selected or active lock");
                      section("Guns and modules");
-                     key("F", "Toggle guns on the active lock");
-                     key("Shift + F", "Stop all guns after their current cycles");
-                     key("Space", "Hold to fire weapon group 1");
-                     key("1 to 8", "Toggle the corresponding module slot");
+                     bind(KEY_F, "Toggle guns on the active lock");
+                     row("Shift + " + bindings_.Label(KEY_F),
+                         "Stop all guns after their current cycles");
+                     bind(KEY_SPACE, "Hold to fire weapon group 1");
+                     for (int i = 0; i < 8; ++i)
+                         bind(KEY_ONE + i, "Toggle module " + std::to_string(i + 1));
                  }
+                 if (shortStack)
+                     defaults();
              });
+    if (!shortStack)
+        defaults();
 }
-}  // namespace
 
 // The tabs are local to this window. A scale, theme or key reference belongs to the machine,
 // safety to the account on the server, and the window placement to the local pilot profile.
@@ -784,8 +877,10 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
             }
             else if (L.Tabs("tabs", tabs, settingsTab_))
                 reviewLayout_ = false;
+            if (settingsTab_ != 3 && EditingKey())
+                CancelKeyEdit();
             if (settingsTab_ == 3)
-                DrawKeyHelp(L, keyPage_);
+                DrawKeySettings(L);
             else if (settingsTab_ == 2)
                 DrawPilotSettings(L);
             else
@@ -799,7 +894,8 @@ void Game::DrawSettingsContent(const Ui::Frame& f)
                             DrawInterfaceSettings(f, L);
                     });
 
-            if (!shortStack)
+            if (!shortStack && (settingsTab_ != 3 ||
+                                f.Area().height / L.ScaleFactor() >= 10 * t.metrics.buttonHeight))
                 L.Text(std::string(Version::NAME) + "  (" + Version::NUMBER + ")",
                        TextStyle::Small().Tint(t.colors.dim));
         });

@@ -238,19 +238,20 @@ void Game::FocusMapSystem(const std::string& id)
 
 void Game::HandleMapKeys()
 {
-    if (IsKeyPressed(KEY_G))
+    if (IsKeyPressed(bindings_.Key(KEY_G)))
         desk_.Toggle(WIN_MAP);
-    if (!IsKeyPressed(KEY_N) || !desk_.IsOpen(WIN_MAP) ||
+    const int nameKey = bindings_.Key(KEY_N);
+    if (!IsKeyPressed(nameKey) || !desk_.IsOpen(WIN_MAP) ||
         !desk_.Layout().Shown(desk_.Layout().Find(WIN_MAP)))
         return;
     const auto id = MapSelection();
     if (!NamingRefusal(id).empty())
         return;
     BeginNaming(id);
-    while (GetCharPressed() != 0)
-    {
-        // Keep the shortcut out of the name field.
-    }
+    // Drop just the printable shortcut. A function key produces no character,
+    // and the player may already have typed the first letter of the name.
+    if ((nameKey >= KEY_SPACE && nameKey <= KEY_Z) || nameKey == KEY_KP_ADD)
+        (void)GetCharPressed();
 }
 
 void Game::ToggleMapFavorite(const std::string& system)
@@ -373,7 +374,8 @@ void Game::DrawMapSystemInfo(Ui::Layout& L)
                            saved ? Ui::ButtonRole::Selected : Ui::ButtonRole::Normal, true,
                            Ui::Icon::Pin))
                   ToggleMapFavorite(id);
-              if (L.Button("nameSystem/" + id, "Name  [N]", false, why.empty()))
+              if (L.Button("nameSystem/" + id, "Name  [" + bindings_.Label(KEY_N) + "]", false,
+                           why.empty()))
                   BeginNaming(id);
           });
     if (!why.empty())
@@ -736,10 +738,12 @@ void Game::DrawGalaxyMap()
                       L.Column(Box().Width(Size::Fixed(compact ? 108 : 184)),
                                [&]
                                {
-                                   const char* label = station   ? "Back to station  [G]"
-                                                       : sensors ? "Back to sensors  [G]"
-                                                                 : "Back to flight  [G]";
-                                   back = L.Button("back", compact ? "Back  [G]" : label,
+                                   const std::string label = compact   ? "Back"
+                                                             : station ? "Back to station"
+                                                             : sensors ? "Back to sensors"
+                                                                       : "Back to flight";
+                                   back = L.Button("back",
+                                                   label + "  [" + bindings_.Label(KEY_G) + "]",
                                                    Ui::ButtonRole::Normal, true,
                                                    station   ? Ui::Icon::Station
                                                    : sensors ? Ui::Icon::Sensor

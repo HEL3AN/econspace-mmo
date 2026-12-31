@@ -420,6 +420,7 @@ void Game::BuildClientSnapshot()
     // A ship lost since the last one shown (#344): the notice says what went and what paid.
     if (p.loss.seq > lossSeen_)
     {
+        CancelKeyEdit();
         lossSeen_ = p.loss.seq;
         desk_.Reveal(WIN_LOSS);
     }

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -181,6 +182,62 @@ TEST_CASE("EconSpace keeps the shipyard id and honours saved theme choices")
     nlohmann::json j = nlohmann::json::parse(in);
     CHECK(j["theme"] == "shipyard");
     Ui::SetThemeSetting(saved);
+    Ui::SetLowGraphicsSetting(low);
+}
+
+TEST_CASE("key overrides travel with this machine's UI choices and reset together (#719)")
+{
+    TempDir                                  dir;
+    const std::string                        path = dir.Path("ui_settings.json");
+    const auto                               saved = Ui::BindingSettings();
+    const bool                               low = Ui::LowGraphicsSetting();
+    const std::map<std::string, std::string> overrides{ { "cargo", "B" }, { "map", "H" } };
+    std::string                              error;
+
+    Ui::SetBindingSettings(overrides);
+    REQUIRE(Ui::LoadUiSettings(path, error));  // a fresh installation
+    CHECK(Ui::BindingSettings().empty());
+    Ui::SetBindingSettings(overrides);
+    Ui::SetLowGraphicsSetting(true);
+    REQUIRE(Ui::SaveUiSettings(path));
+    {
+        std::ifstream in(path);
+        const auto    j = nlohmann::json::parse(in);
+        CHECK(j.at("version") == 2);
+        CHECK(j.at("bindings") == nlohmann::json(overrides));
+    }
+    Ui::SetBindingSettings({ { "scanner", "K" } });
+    Ui::SetLowGraphicsSetting(false);
+    REQUIRE(Ui::LoadUiSettings(path, error));
+    CHECK(Ui::BindingSettings() == overrides);
+    CHECK(Ui::LowGraphicsSetting());
+
+    for (const char* json :
+         { R"({ "version": 2, "lowGraphics": true })",
+           R"({ "version": 2, "lowGraphics": true, "bindings": ["K"] })",
+           R"({ "version": 2, "lowGraphics": true, "bindings": { "map": "H", "cargo": 3 } })" })
+    {
+        Ui::SetBindingSettings(overrides);
+        Ui::SetLowGraphicsSetting(false);
+        std::ofstream(path) << json;
+        REQUIRE(Ui::LoadUiSettings(path, error));
+        CHECK(Ui::BindingSettings().empty());
+        CHECK(Ui::LowGraphicsSetting());
+    }
+    REQUIRE(Ui::SaveUiSettings(path));
+    {
+        std::ifstream in(path);
+        CHECK_FALSE(nlohmann::json::parse(in).contains("bindings"));
+    }
+
+    // LoadUiSettings returning false tells the caller to leave a newer file alone.
+    Ui::SetBindingSettings(overrides);
+    std::ofstream(path) << nlohmann::json{ { "version", Ui::UI_SETTINGS_VERSION + 1 },
+                                           { "lowGraphics", false } };
+    CHECK_FALSE(Ui::LoadUiSettings(path, error));
+    CHECK(Ui::BindingSettings() == overrides);
+    CHECK(Ui::LowGraphicsSetting());
+    Ui::SetBindingSettings(saved);
     Ui::SetLowGraphicsSetting(low);
 }
 

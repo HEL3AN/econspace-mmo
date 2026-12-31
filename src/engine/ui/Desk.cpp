@@ -75,10 +75,12 @@ void Desk::BeginFrame()
 void Desk::HandleMouse()
 {
     const Vector2 m = GetMousePosition();
-    // A press lets go of the keyboard; a press on the field that held it takes it straight
-    // back while the field is drawn, and that is not counted as a loss.
+    const int     owner = layout_.Owner();
+    // Route a press to the field the pilot saw before gameplay reads the keyboard.
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT))
         focus_.Release(Focus::Blur::Elsewhere);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && owner != DeskLayout::NONE)
+        focus_.PressField(layout_.Spec(owner).id, m.x, m.y);
     const bool held = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
 
     // A tab held down comes away once the cursor leaves the title bar with it: from then on
@@ -123,7 +125,6 @@ void Desk::HandleMouse()
             layout_.MoveTo({ m.x - dragOffset_.x, m.y - dragOffset_.y });
     }
 
-    const int owner = layout_.Owner();
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || owner == DeskLayout::NONE ||
         !items_[owner].window)
         return;

@@ -374,6 +374,32 @@ Closing, collapsing, covering or leaving the page also drops the review.
 Only confirmation calls `Desk::ResetLayout`. Leave the scale, theme, safety,
 other accounts and unrelated preferences alone.
 
+### Changing a key
+
+The keys in this document are the defaults. The game identifies each command
+by its original raylib key. Look up the physical key with `bindings_.Key`
+and its current caption with `bindings_.Label`. Resolve just once, including
+in the map and docked input paths. Pass the captions to the code that builds
+the prompt. A station name or a mission title may itself contain a key name.
+
+The engine only stores a string map in the optional `bindings` field of
+`ui_settings.json`. The client owns the rules. Save deviations under stable
+action names, for example `{"map":"K","module1":"Q"}`. Validate the complete
+set on load so saved swaps work. A reserved key or duplicate assignment in a
+known action falls back to defaults. A conflict during editing leaves both
+commands intact. The assignments apply to every pilot on this installation.
+
+Keep Enter, Esc, the arrow keys, debugging, display and editing controls fixed.
+The Shift variants follow the primary targeting and gun keys. The prompt takes
+the whole keyboard frame, including the press that finishes it. Release held
+fire when input moves to a field or key prompt. Thrust, brake and turns held
+through text entry or assignment must be released before resuming.
+
+The desk resolves a left press against the mouse owner's visible text and
+number fields from the previous frame before the game reads shortcuts. Only
+the part inside the layout and its scroll clips counts. The field consumes
+the actual text when drawn and must still be present to retain focus.
+
 ## Screens cover the windows
 
 A spec with `covers = true` -- the map, the sensor screen -- hides every window on a lower

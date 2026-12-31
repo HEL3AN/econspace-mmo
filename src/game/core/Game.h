@@ -34,6 +34,8 @@
 #include "core/Goal.h"
 #include "core/Navigation.h"
 #include "core/ChatDraft.h"
+#include "core/KeyBindings.h"
+#include <set>
 #include "core/CorpMembership.h"
 #include "economy/Resource.h"
 #include <algorithm>
@@ -259,12 +261,12 @@ public:
     bool EndedOnError() const { return !endReason_.empty(); }
 
 private:
-    void      HandlePlayInput(float dt);
-    void      HandleInput(float dt);  // client: input → player command (cmd_)
-    void      HandleDockedInput();    // docked: the menu bar and the keys that open windows
-    void      DrawWorld();
-    void      DrawStarfield();  // parallax star background (screen coordinates)
-    void      DrawHud();
+    void HandlePlayInput(float dt);
+    void HandleInput(float dt, bool typing);  // client: input → player command (cmd_)
+    void HandleDockedInput(bool typing);      // docked: the menu bar and the keys that open windows
+    void DrawWorld();
+    void DrawStarfield();  // parallax star background (screen coordinates)
+    void DrawHud();
     Rectangle FreeHudSpot(Rectangle want, bool avoidTopBand, bool* fits = nullptr) const;
     void      DrawCentreColumn(bool flying, bool dockHintShown);  // dock, hold and flash (#660)
     // Docked (#297): the station's hall where the world would be, and its windows on the desk
@@ -340,7 +342,13 @@ private:
     void                         DrawDisplaySettings(const Ui::Frame&, Ui::Layout&);
     void                         DrawInterfaceSettings(const Ui::Frame&, Ui::Layout&);
     void                         DrawPilotSettings(Ui::Layout&);
-    void                         SaveSettings() const;
+    bool                         SaveSettings() const;
+    void                         DrawKeySettings(Ui::Layout&);
+    void                         DrawKeyPrompt(Ui::Layout&);
+    bool EditingKey() const { return bindingEdit_ != KEY_NULL || restoreKeys_; }
+    void CancelKeyEdit();
+    bool HandleKeyEdit();
+    void ApplyBindings(const Controls::KeyBindings& next);
     void OpenContextMenu(Entity* target);  // right-click action menu on an object, at the cursor
     void OpenContextMenu(Entity* target, Vector2 at);
     void OpenContextMenuAt(Vector2 worldPoint);  // right-click menu on empty space
@@ -350,17 +358,17 @@ private:
     Actions::Target ActionTarget(const Entity& e) const;
     void            Perform(const Actions::Action& a, int targetId, Vector2 point);
     // Navigation orders (client → command; applied by the server in StepPlayerShip).
-    void               OrderAutopilot(Vector2 target, float stopDist);  // fly to a point
-    void               OrderWarp(Vector2 target, float dropDist);       // warp to a point
-    static std::string ModuleHint(const Proto::ModuleView& m, int key);
-    void               DrawShipGauges(Ui::Layout& layout);
-    void               DrawFlightContent(const Ui::Frame& f);
-    bool               DrawAimHint(bool paint) const;
-    void               DrawStatusContent(const Ui::Frame& f);  // contents of the status window
-    std::string        Manoeuvre() const;
-    bool               BusyFlying() const;
-    void               SetWeapons(bool on);
-    void DrawTargetContent(const Ui::Frame& f);  // the selected item: what it is, what to do
+    void        OrderAutopilot(Vector2 target, float stopDist);  // fly to a point
+    void        OrderWarp(Vector2 target, float dropDist);       // warp to a point
+    std::string ModuleHint(const Proto::ModuleView& m, int slot) const;
+    void        DrawShipGauges(Ui::Layout& layout);
+    void        DrawFlightContent(const Ui::Frame& f);
+    bool        DrawAimHint(bool paint) const;
+    void        DrawStatusContent(const Ui::Frame& f);  // contents of the status window
+    std::string Manoeuvre() const;
+    bool        BusyFlying() const;
+    void        SetWeapons(bool on);
+    void        DrawTargetContent(const Ui::Frame& f);  // the selected item: what it is, what to do
     // ...and, for one's own armed structure, its rules of engagement and what they cost (#340)
     void DrawDefenceControls(Ui::Layout& L, const Proto::EntityLayout& el);
     void DrawOverviewContent(const Ui::Frame& f);  // list of objects in the system
@@ -926,8 +934,13 @@ private:
     int       missionsSel_[2] = { 0, 0 };          // the mission chosen on each
     Rectangle radarScope_ = { 0.0f, 0.0f, 0.0f, 0.0f };  // where the radar's picture was drawn
     int       settingsTab_ = 0;
-    int       keyPage_ = 0;
-    bool      reviewLayout_ = false;
+    Controls::KeyBindings bindings_;
+    std::set<int>         mutedMotion_;  // keys held while typing or assigning, until released
+    int                   bindingEdit_ = KEY_NULL;
+    bool                  restoreKeys_ = false;
+    std::string           bindingError_;
+    int                   keyPage_ = 0;
+    bool                  reviewLayout_ = false;
     // The paint budgets shown on the sliders while either is held, in million pixels (#553).
     float paintDraft_ = 0.5f;
     float builtDraft_ = 0.5f;

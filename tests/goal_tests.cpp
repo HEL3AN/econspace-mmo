@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "core/Goal.h"
+#include "missions/Mission.h"
+#include "sim/Observation.h"
 
 // The goal prompt (#364): one line about what to do next, worked out from the player's state.
 
@@ -221,4 +223,60 @@ TEST_CASE("Goal: a supply job points at its site once the goods are aboard, and 
     p = Goal::Next(s);
     CHECK(p.step == Step::Work);
     CHECK_FALSE(p.missionsWindow);
+}
+
+TEST_CASE("Goal: shortcuts follow the pilot's keys without rewriting names (#719)")
+{
+    const Goal::Keys keys{ "H", "K", "Q", "B", "Y" };
+    Goal::State      s = InSpace();
+    s.nearestStationName = "Press E to dock at Gate (G)";
+    Goal::Flight flight;
+    CHECK(Goal::Next(s, &flight, keys).text == "Press Y to open Overview");
+    flight.selected = true;
+    CHECK(Goal::Next(s, &flight, keys).text == "Press B to open Target");
+    flight.inReach = true;
+    CHECK(Goal::Next(s, &flight, keys).text ==
+          "Press Q to dock at Press E to dock at Gate (G) for work");
+    CHECK(Goal::Next({}, nullptr, keys).text ==
+          "No station here: open the map (H) and jump toward one");
+
+    s = DockedAt(11, 1);
+    const auto next = [&] { return Goal::Next(s, nullptr, keys).text; };
+    CHECK(next() == "Take a mission from the board (Missions, K)");
+    s.active.push_back(Bounty(true));
+    Goal::Mission& m = s.active.front();
+    m.title = "Gate (J)";
+    CHECK(next() == "Hand in \"Gate (J)\" in the Missions window (K)");
+    m.handInName.clear();
+    s.docked = false;
+    CHECK(next() == "Take \"Gate (J)\" to its station, in another system (map, H)");
+    m.anywhere = true;
+    CHECK(next() == "Hand in \"Gate (J)\" in the Missions window (K)");
+    CHECK(Goal::Next(s).text == "Hand in \"Gate (J)\" in the Missions window (J)");
+}
+
+TEST_CASE("Goal: survey and raid directions share the scanner key with Missions (#719)")
+{
+    Proto::Snapshot snapshot;
+    snapshot.missionActive.emplace_back();
+    Proto::MissionView& m = snapshot.missionActive.front();
+    m.type = (int)MissionType::Survey;
+    m.title = "Survey (P)";
+    m.systemName = "Pilot (P)";
+    m.systemId = "r1-2-3";
+    Obs::View view;
+    view.snapshot = &snapshot;
+    CHECK(Obs::MissionNeeds(view, m) ==
+          "fly to Pilot (P) (system r1-2-3), undock and scan it (the scanner, P)");
+
+    view.forPlayer = true;
+    view.scannerKey = "U";
+    CHECK(Obs::NextHint(view) ==
+          "\"Survey (P)\": fly to Pilot (P), undock and scan it (the scanner, U)");
+    m.type = (int)MissionType::Raid;
+    m.title = "Raid";
+    const std::string needs = Obs::MissionNeeds(view, m);
+    CHECK(needs.find("in Pilot (P) (hidden ones must be scanned out first, U)") !=
+          std::string::npos);
+    CHECK(Obs::NextHint(view) == "\"Raid\": " + needs);
 }

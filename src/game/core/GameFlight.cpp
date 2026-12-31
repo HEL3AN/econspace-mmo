@@ -93,7 +93,8 @@ void Caption(Rectangle r, std::string_view text, Color ink, Face face, float siz
 
 // The tape is relative to rated speed. The small pointer beside the reading is
 // the ship's nose, the dot is the course. They can diverge during a turn.
-void Speed(Rectangle r, const Ship& ship, std::string_view status, bool hot)
+void Speed(Rectangle r, const Ship& ship, std::string_view status, bool hot,
+           std::string_view shortcut)
 {
     const auto& t = Ui::CurrentTheme();
     const auto& c = t.colors;
@@ -104,14 +105,21 @@ void Speed(Rectangle r, const Ship& ship, std::string_view status, bool hot)
     const float height = std::min(r.height, Px(t.metrics.buttonHeight * 4));
     if (width <= 0 || height <= 0)
         return;
-    const float   x = r.x + (r.width - width) * 0.5f;
-    const float   y = r.y + (r.height - height) * 0.5f;
-    const float   mid = x + width * 0.5f;
-    const float   top = y + height * 0.56f;
-    const float   h = height * 0.1f;
-    const float   side = std::min(height * 0.23f, width * 0.32f);
-    const float   baseline = top + h + (y + height - top - h) * 0.5f;
-    const float   label = Px(t.fontSize.body);
+    const float x = r.x + (r.width - width) * 0.5f;
+    const float y = r.y + (r.height - height) * 0.5f;
+    const float mid = x + width * 0.5f;
+    const float top = y + height * 0.56f;
+    const float h = height * 0.1f;
+    const float side = std::min(height * 0.23f, width * 0.32f);
+    const float baseline = top + h + (y + height - top - h) * 0.5f;
+    const float label = Px(t.fontSize.body);
+    std::string withKey;
+    if (!shortcut.empty())
+    {
+        withKey = std::string(status) + " [" + std::string(shortcut) + "]";
+        if (Ui::MeasureString(Face::Regular, label, withKey).x + side + 2 * gap <= width)
+            status = withKey;
+    }
     const float   tw = std::min(std::max(0.0f, width - side - gap),
                                 Ui::MeasureString(Face::Regular, label, status).x + gap);
     const Vector2 p{ mid - (tw + gap) * 0.5f, baseline };
@@ -210,7 +218,8 @@ void Gauge(Rectangle r, Icon icon, const char* name, float ratio, Color ink)
 }
 
 // The cycle continues after switching a module off. Show that independently of its switch.
-void Slot(Rectangle r, const Proto::ModuleView* module, int key, bool hot, bool scanning)
+void Slot(Rectangle r, const Proto::ModuleView* module, std::string_view key, bool hot,
+          bool scanning)
 {
     const auto& t = Ui::CurrentTheme();
     const auto& c = t.colors;
@@ -224,12 +233,17 @@ void Slot(Rectangle r, const Proto::ModuleView* module, int key, bool hot, bool 
     const float       rule = std::max(1.0f, std::round(Px(t.metrics.border) * 2));
     const bool        wide = r.width >= Px(t.metrics.tabWidth) && r.width >= r.height * 1.6f;
     const bool        label = !wide && r.height >= line * 3 && r.width >= line * 3;
-    const bool        badge = r.width >= line * 2;
     const bool        overlay = t.style.panel == Ui::PanelStyle::Overlay;
     const float       inset =
         overlay && label ? std::min(Px(t.metrics.gap), (r.height - 3 * line) * 0.5f) : 0;
     const float margin = std::max(pad, inset);
-    const bool  showOn = overlay && label && on && !waiting && r.width >= line * 3 + 2 * margin;
+    // Keep multi-character keys whole. A very small slot still has the full tooltip.
+    const float keySize = overlay ? t.fontSize.label : t.fontSize.small;
+    const float keyWidth =
+        std::max(line, std::ceil(Ui::MeasureString(Face::Numbers, Px(keySize), key).x));
+    const bool badge = r.width >= keyWidth + (label ? 2 * margin + 3 * rule : line);
+    const bool showOn =
+        overlay && label && on && !waiting && r.width >= keyWidth + 2 * line + 2 * margin;
     if (overlay)
     {
         if (hot)
@@ -256,7 +270,7 @@ void Slot(Rectangle r, const Proto::ModuleView* module, int key, bool hot, bool 
         DrawRectangleRec({ r.x, r.y + r.height - rule, r.width * done, rule }, c.instrument);
     }
     // Keep the key and caption clear of the icon as the rack shrinks to two rows.
-    const float left = badge && (!label || wide) ? line : 0;
+    const float left = badge && !label ? keyWidth : 0;
     const float top = badge && label ? line + inset : rule;
     const float bottom = label ? line + std::max(pad, inset) : rule;
     const float iconSize =
@@ -266,8 +280,7 @@ void Slot(Rectangle r, const Proto::ModuleView* module, int key, bool hot, bool 
     if (badge)
     {
         const float y = r.y + std::max(rule, inset);
-        Caption({ r.x + margin, y, line, line }, module ? std::to_string(key) : "P",
-                on ? ink : c.dim, Face::Numbers, overlay ? t.fontSize.label : t.fontSize.small);
+        Caption({ r.x + margin, y, keyWidth, line }, key, on ? ink : c.dim, Face::Numbers, keySize);
         if (showOn)
             Caption({ r.x + r.width - margin - 2 * line, y, 2 * line, line }, "On", ink,
                     Face::Regular, t.fontSize.label);
@@ -307,7 +320,7 @@ struct Control
     std::string id;
     Icon        icon;
     const char* text;
-    const char* hint;
+    std::string hint;
     bool        enabled = true;
     bool        lit = false;
 };
@@ -333,7 +346,7 @@ void Key(const Control& key, Rectangle r, bool hot)
 }
 }  // namespace
 
-std::string Game::ModuleHint(const Proto::ModuleView& m, int key)
+std::string Game::ModuleHint(const Proto::ModuleView& m, int slot) const
 {
     std::string text = Obs::ModuleName(m.id) + (m.on ? " on" : " off");
     if (m.kind == (int)Ships::ModuleKind::Weapon)
@@ -344,7 +357,8 @@ std::string Game::ModuleHint(const Proto::ModuleView& m, int key)
         text += ", " + std::to_string(m.ammo) + " rounds left";
     if (!m.why.empty())
         text += " -- " + m.why;
-    return text + "  (key " + std::to_string(key) + ")";
+    return text + "  (slot " + std::to_string(slot) + ", key " +
+           bindings_.Label(KEY_ONE + slot - 1) + ")";
 }
 
 void Game::DrawShipGauges(Ui::Layout& L)
@@ -406,19 +420,23 @@ bool Game::DrawAimHint(bool paint) const
                       Ui::Distance(std::min(aim.holdRange, std::max(60000.0f, lo * 4.0f)))
                 : "Orbit / Hold";
 
-    const float gap = Px(t.metrics.gap), line = Px(t.metrics.rowHeight * 1.3f);
-    const float title = Px(t.fontSize.title * 1.3f), body = Px(t.fontSize.title);
-    const float key = Px(t.metrics.rowHeight);
-    const auto  measure = [&](std::string_view s)
+    const float       gap = Px(t.metrics.gap), line = Px(t.metrics.rowHeight * 1.3f);
+    const float       title = Px(t.fontSize.title * 1.3f), body = Px(t.fontSize.title);
+    const float       key = Px(t.metrics.rowHeight);
+    const std::string shortcut = bindings_.Label(KEY_T);
+    const float       keySize = Px(t.fontSize.small);
+    const float       keyText = Ui::MeasureString(Face::Strong, keySize, shortcut).x;
+    const float       keyWidth = std::max(key, keyText + 2 * Px(t.metrics.rowGap));
+    const auto        measure = [&](std::string_view s)
     { return Ui::MeasureString(Face::Strong, title, s).x; };
     const auto  name = Ui::Ellipsize(Overview::LabelOf(*it), Px(t.metrics.tabWidth), measure);
     const auto  distance = Ui::Distance(dist) + " u";
     const float offset = measure(name) + gap;
     const float mark = warning.empty() ? 0.0f : key + gap;
-    const float width =
-        std::max({ offset + Ui::MeasureString(Face::Numbers, body, distance).x,
-                   mark + Ui::MeasureString(Face::Regular, body, reading).x,
-                   prompt ? key + gap + Ui::MeasureString(Face::Strong, body, controls).x : 0.0f });
+    const float width = std::max(
+        { offset + Ui::MeasureString(Face::Numbers, body, distance).x,
+          mark + Ui::MeasureString(Face::Regular, body, reading).x,
+          prompt ? keyWidth + gap + Ui::MeasureString(Face::Strong, body, controls).x : 0.0f });
     const float   height = line * (prompt ? 3 : 2);
     const float   edge = ShipBracketRadius(*selected_) + gap;
     const Vector2 own = GetWorldToScreen2D(shipDrawPos_, camera_);
@@ -483,12 +501,11 @@ bool Game::DrawAimHint(bool paint) const
             if (prompt)
             {
                 const float top = y + line * 2;
-                DrawRectangleLinesEx({ x, top + (line - key) * 0.5f, key, key }, thin,
+                DrawRectangleLinesEx({ x, top + (line - key) * 0.5f, keyWidth, key }, thin,
                                      c.instrument);
-                const float px = Px(t.fontSize.small);
-                text(x + (key - Ui::MeasureString(Face::Strong, px, "T").x) * 0.5f, top, "T",
-                     Face::Strong, px, c.instrument);
-                text(x + key + gap, top, controls, Face::Strong, body, c.instrument);
+                text(x + (keyWidth - keyText) * 0.5f, top, shortcut, Face::Strong, keySize,
+                     c.instrument);
+                text(x + keyWidth + gap, top, controls, Face::Strong, body, c.instrument);
             }
             return true;
         }
@@ -523,44 +540,49 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     const bool small = f.Area().width < Px(t.metrics.sidePanel * 1.35f);
     const int  count = (int)std::min<size_t>(8, pv.modules.size());
     const std::string id = std::to_string(chosen);
+    const auto        shortcut = [&](int key, bool shift = false)
+    { return std::string(shift ? " (Shift+" : " (") + bindings_.Label(key) + ")"; };
+    const auto scanHint = "Open the scanner for signatures" + shortcut(KEY_P);
     // A changed target or a newly completed lock cannot inherit last frame's click.
-    std::array<Control, 4> keys{ { { "next", Icon::Next, small ? "Next" : "Next ship",
-                                     "Select another ship, hostile first (Tab)" },
-                                   { "stab", Icon::Stabiliser, small ? "Stab" : "Stabiliser",
-                                     "Toggle the stabiliser (X)", true, pv.stabilizer },
-                                   { "cargo", Icon::Cargo, "Cargo", "Open the cargo hold (I)", true,
-                                     desk_.IsOpen(WIN_INVENTORY) },
-                                   { "scan", Icon::Scanner, small ? "Scan" : "Scanner",
-                                     "Open the scanner for signatures (P)", true,
-                                     desk_.IsOpen(WIN_SCANNER) } } };
+    std::array<Control, 4> keys{
+        { { "next", Icon::Next, small ? "Next" : "Next ship",
+            "Select another ship, hostile first" + shortcut(KEY_TAB) },
+          { "stab", Icon::Stabiliser, small ? "Stab" : "Stabiliser",
+            "Toggle the stabiliser" + shortcut(KEY_X), true, pv.stabilizer },
+          { "cargo", Icon::Cargo, "Cargo", "Open the cargo hold" + shortcut(KEY_I), true,
+            desk_.IsOpen(WIN_INVENTORY) },
+          { "scan", Icon::Scanner, small ? "Scan" : "Scanner", scanHint, true,
+            desk_.IsOpen(WIN_SCANNER) } }
+    };
     if (combat)
     {
         keys[1] =
             drop ? Control{ "drop/" + id, Icon::Unlock, small ? "Drop" : "Unlock",
-                            weaponOn_
-                                ? "Guns on. Unlocking may transfer fire to another lock (Shift+L)"
-                                : "Release this lock (Shift+L)" }
+                            (weaponOn_ ? "Guns on. Unlocking may transfer fire to another lock"
+                                       : "Release this lock") +
+                                shortcut(KEY_L, true) }
                  : Control{ (change ? "activate/" : "lock/") + id,
                             Icon::Lock,
                             change ? (small ? "Aim" : "Activate") : "Lock",
-                            weaponOn_ ? (change ? "Guns on. Transfer fire to the selected lock (L)"
-                                                : "Guns on. Acquiring a lock may start fire (L)")
-                            : change  ? "Point the guns at this lock (L)"
-                                      : "Lock the selected ship (L)",
+                            (weaponOn_ ? (change ? "Guns on. Transfer fire to the selected lock"
+                                                 : "Guns on. Acquiring a lock may start fire")
+                             : change  ? "Point the guns at this lock"
+                                       : "Lock the selected ship") +
+                                shortcut(KEY_L),
                             action && !ready,
                             true };
         keys[2] = { (ready && !weaponOn_ ? "fire/" : "waiting/") + id,
                     Icon::Fire,
                     "Fire",
                     weaponOn_ ? "Guns already on. Use Stop fire to disengage"
-                    : ready   ? "Start shooting at the active target"
+                    : ready   ? "Start shooting at the active target" + shortcut(KEY_F)
                               : "Select a ship and complete its active lock first",
                     ready && !weaponOn_,
                     true };
         keys[3] = { "cease",
                     Icon::Stop,
                     small ? "Cease" : "Stop fire",
-                    "Stop all guns after their current cycles (Shift+F)",
+                    "Stop all guns after their current cycles" + shortcut(KEY_F, true),
                     true,
                     weaponOn_ };
     }
@@ -585,7 +607,7 @@ void Game::DrawFlightContent(const Ui::Frame& f)
                                : playerShip_->IsWarping()     ? "Warp"
                                : playerShip_->IsAutopilotOn() ? "Autopilot"
                                : pv.mining                    ? "Mining"
-                               : dock                         ? (small ? "Dock" : "Dock [E]")
+                               : dock                         ? "Dock"
                                                               : "Manual";
     const bool        scanner = count < 3 && !small && !tall;
     const int         slots = count + (scanner ? 1 : 0);
@@ -669,7 +691,7 @@ void Game::DrawFlightContent(const Ui::Frame& f)
         });
 
     if (dock)
-        L.Tooltip(speedId, "Request docking at " + nearbyStation_->GetName() + " (E)");
+        L.Tooltip(speedId, "Request docking at " + nearbyStation_->GetName() + shortcut(KEY_E));
     else if (holding)
         L.Tooltip(speedId, Manoeuvre() + "   Click to disengage and brake here");
     else
@@ -678,7 +700,7 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     if (showLock)
         L.Tooltip("active", aimed ? guns + "  Click to select this ship" : guns, target);
     if (scanner)
-        L.Tooltip("scanner-key", "Open the scanner for signatures (P)", count);
+        L.Tooltip("scanner-key", scanHint, count);
     if (showKeys)
         for (const auto& key : keys)
         {
@@ -707,7 +729,8 @@ void Game::DrawFlightContent(const Ui::Frame& f)
     if (L.Clicked("layers"))
         desk_.Toggle(WIN_STATUS);
     const bool hot = L.Hovered(speedId);
-    Speed(L.BoxOf(speedId), *playerShip_, hot && holding ? "Release" : status, hot);
+    Speed(L.BoxOf(speedId), *playerShip_, hot && holding ? "Release" : status, hot,
+          dock && !small && !playerShip_->IsAutopilotOn() ? bindings_.Label(KEY_E) : "");
     if (L.Clicked(speedId))
     {
         if (holding)
@@ -727,14 +750,15 @@ void Game::DrawFlightContent(const Ui::Frame& f)
         Caption(L.BoxOf("empty"), "No modules", c.dim, Face::Regular, t.fontSize.small);
     for (int i = 0; i < count; ++i)
     {
-        Slot(L.BoxOf("slot", i), &pv.modules[i], i + 1, L.Hovered("slot", i), false);
+        Slot(L.BoxOf("slot", i), &pv.modules[i], bindings_.Label(KEY_ONE + i), L.Hovered("slot", i),
+             false);
         if (L.Clicked("slot", i))
             SendAction(Proto::Act::Module{ i + 1, 0, -1, false });
     }
     if (scanner)
     {
-        Slot(L.BoxOf("scanner-key", count), nullptr, 0, L.Hovered("scanner-key", count),
-             desk_.IsOpen(WIN_SCANNER));
+        Slot(L.BoxOf("scanner-key", count), nullptr, bindings_.Label(KEY_P),
+             L.Hovered("scanner-key", count), desk_.IsOpen(WIN_SCANNER));
         if (L.Clicked("scanner-key", count))
             desk_.Toggle(WIN_SCANNER);
     }

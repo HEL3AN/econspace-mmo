@@ -32,6 +32,8 @@ float           g_paintBudget = 0.0f;  // 0: look.json's
 float           g_builtBudget = 0.0f;
 int             g_builtLook = -1;
 
+std::map<std::string, std::string> g_bindings;
+
 int Hex(char c)
 {
     if (c >= '0' && c <= '9')
@@ -499,7 +501,10 @@ bool LoadUiSettings(const std::string& path, std::string& error)
 {
     std::ifstream in(path);
     if (!in)
+    {
+        g_bindings.clear();
         return true;  // nothing saved yet
+    }
     nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
     if (j.is_discarded() || !j.is_object())
     {
@@ -519,6 +524,13 @@ bool LoadUiSettings(const std::string& path, std::string& error)
         ChooseUserScale(j["scale"].get<float>());
     if (j.contains("theme") && j["theme"].is_string() && !j["theme"].get<std::string>().empty())
         g_theme = j["theme"].get<std::string>();
+    // Load the bindings together. A partial set could give two commands the same key.
+    g_bindings.clear();
+    const auto bindings = j.find("bindings");
+    if (bindings != j.end() && bindings->is_object() &&
+        std::all_of(bindings->begin(), bindings->end(),
+                    [](const auto& value) { return value.is_string(); }))
+        bindings->get_to(g_bindings);
     g_lowGraphics =
         j.contains("lowGraphics") && j["lowGraphics"].is_boolean() && j["lowGraphics"].get<bool>();
     if (j.contains("blur") && j["blur"].is_boolean())
@@ -738,6 +750,16 @@ void SetThemeSetting(const std::string& id)
     g_theme = id.empty() ? std::string(DEFAULT_THEME) : id;
 }
 
+const std::map<std::string, std::string>& BindingSettings()
+{
+    return g_bindings;
+}
+
+void SetBindingSettings(const std::map<std::string, std::string>& bindings)
+{
+    g_bindings = bindings;
+}
+
 bool SaveUiSettings(const std::string& path)
 {
     nlohmann::json j;
@@ -745,6 +767,8 @@ bool SaveUiSettings(const std::string& path)
     if (g_userScaleChosen)
         j["scale"] = g_chosenScale;
     j["theme"] = g_theme;
+    if (!g_bindings.empty())
+        j["bindings"] = g_bindings;
     j["lowGraphics"] = g_lowGraphics;
     j["blur"] = g_blur;
     j["brackets"] = g_brackets;

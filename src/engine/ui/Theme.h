@@ -3,6 +3,7 @@
 #include "raylib.h"    // Color: a plain struct, nothing here draws
 #include "ui/Fonts.h"  // TextCase
 #include <nlohmann/json.hpp>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -294,6 +295,9 @@ bool          SaveUiSettings(const std::string& path);
 // The theme the settings name: DEFAULT_THEME until a file or the player says otherwise.
 const std::string& ThemeSetting();
 void               SetThemeSetting(const std::string& id);
+// This installation's key overrides. The game interprets the action ids and key names.
+const std::map<std::string, std::string>& BindingSettings();
+void SetBindingSettings(const std::map<std::string, std::string>& bindings);
 // Low graphics (#363) temporarily overrides this machine's choices. Saving it must keep
 // those choices intact so switching it off restores them, even after a restart.
 bool LowGraphicsSetting();
