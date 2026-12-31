@@ -133,7 +133,7 @@ void Game::DrawMissions(const Ui::Frame& f)
 - **Adapting.** A layout follows the window, so a window can be any size. For a real change
   of arrangement, branch on the area: the status window puts its two halves side by side
   when it is wide enough (`f.Area().width >= Ui::Px(420)`); the missions window puts its
-  list beside the chosen mission at 520, and above it otherwise.
+  list beside the chosen mission at 600, and above it otherwise.
 - **A list and its details.** The list keeps a share of the room (`Size::Percent`) and the
   details scroll in a pane of their own, so a long description never pushes the list out of
   the window. Something is always chosen while the list has rows: an empty details pane asks
@@ -262,6 +262,28 @@ and `Hand in` (one the server says is ready), matched by `accept_mission` and
 `complete_mission`. Where a mission ends is a station, and the missions window offers that
 station's own actions from `Actions::For` -- target it, fly there, dock -- rather than
 inventing a "set destination" of its own.
+
+### First delivery (#7)
+
+`Goal::Next` picks the work from the current snapshot. The pilot's selected
+active row supplies the destination unless there is work ready to turn in.
+`Goal::Guide` adds the next control from the current desk. A hidden tab, a
+collapsed window and the wrong side of the board each need a different
+instruction. Keys come from the pilot's bindings. An agent's `NEXT` names the
+offer number or active index it can send instead.
+
+While the guide is on, `MissionList::FirstDelivery` can put a local delivery
+first on an idle pilot's board. It needs a named station and usable volume in
+the ship's hold. The offer number survives a change in board order. Keep
+the selected action outside the scrolling description, including on the
+stacked, narrow layout. A distant destination gets the close warp. A nearby
+one gets Follow at a range inside the berth so an orbiting station stays in
+reach. The pilot still requests docking and hand-in.
+
+The existing **What to do next** setting owns the guide. Only a requested,
+ready job disappearing with its pay in the pilot's balance counts toward
+the three hand-ins. A refreshed board or a refused request earns nothing.
+There is no saved step to get stuck on after a reconnect.
 
 ## The mouse
 

@@ -433,6 +433,16 @@ TEST_CASE("Actions: every button an agent could want is an econagent tool, and t
     }
 }
 
+TEST_CASE("Actions: close on a moving destination inside its docking range (#7)")
+{
+    const auto a = Actions::FollowToBerth(580.0f, 930.0f);
+    CHECK(a.verb == Verb::Follow);
+    CHECK(a.tool == "hold_station");
+    CHECK(a.label == "Follow station");
+    CHECK(a.distance > 580.0f);
+    CHECK(a.distance < 930.0f);
+}
+
 TEST_CASE("Actions: a mission is taken at a station with room for it, and handed in when ready")
 {
     Actions::MissionTarget offer;

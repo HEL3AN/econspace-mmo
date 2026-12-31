@@ -207,6 +207,11 @@ int HoldMode(Verb verb)
     }
 }
 
+Action FollowToBerth(float radius, float dockReach)
+{
+    return Make(Verb::Follow, "station", (radius + dockReach) * 0.5f);
+}
+
 float DefaultRange(float size)
 {
     return size * HOLD_RANGES[1];

@@ -1681,7 +1681,22 @@ std::string NextHint(const View& view)
             s.nearestStationName = e.name;
         }
     }
-    return Goal::Next(s).text;
+    const Goal::Prompt goal = Goal::Next(s);
+    if (!view.forPlayer && goal.step == Goal::Step::TakeMission)
+    {
+        const int id = MissionList::FirstDelivery(view);
+        for (const auto& m : snap.missionOffers)
+            if (id && m.offerId == id)
+                return Fmt("Take delivery [%d] to %s (cargo loads on acceptance)", id,
+                           StationName(view, m.destStationId).c_str());
+        return "Choose an offer from the station board";
+    }
+    if (!view.forPlayer && goal.step == Goal::Step::HandIn)
+        for (size_t i = 0; i < s.active.size(); ++i)
+            if (s.active[i].ready && !s.active[i].supply)
+                return Fmt("Hand in [%d] %s with complete_mission", (int)i,
+                           s.active[i].title.c_str());
+    return goal.text;
 }
 
 std::string Describe(const View& view, Detail detail)

@@ -163,6 +163,91 @@ TEST_CASE("Goal: a finished mission is taken back and handed in, before anything
     CHECK(leave.text == "Undock and take \"Clear the lane\" to Aurora Hub");
 }
 
+TEST_CASE("Goal: a first delivery follows the visible board, including a pilot's detours (#7)")
+{
+    const Goal::Keys keys{ "H", "K", "Q", "B", "Y" };
+    auto             s = DockedAt(11, 4);
+    Goal::Board      b;
+    const auto       next = [&] { return Goal::Guide(Goal::Next(s, nullptr, keys), b, keys); };
+    CHECK(next().text == "Press K to open Missions");
+    b.shown = b.collapsed = true;
+    CHECK(next().text == "Expand Missions");
+    b.collapsed = false;
+    CHECK(next().text == "Choose Offers in Missions");
+    b.offers = true;
+    b.fits = false;
+    CHECK(next().text == "Hold too full. Choose another offer");
+    b.fits = true;
+    CHECK(next().text == "Choose a job and click Accept");
+    b.localDelivery = true;
+    CHECK(next().text == "Click Accept to load the parcel");
+
+    Goal::Mission parcel;
+    parcel.title = "Local freight";
+    parcel.needs = "dock at Vela Hub (#12)";
+    parcel.handInId = 12;
+    parcel.handInName = "Vela Hub";
+    s.active.push_back(parcel);
+    b.stationShown = false;
+    CHECK(next().text == "Open Station to undock");
+    b.stationShown = b.stationCollapsed = true;
+    CHECK(next().text == "Expand Station to undock");
+    b.stationCollapsed = false;
+    CHECK(next().text == "Cargo aboard. Click Undock in Station");
+
+    s.docked = false;
+    b.shown = false;
+    CHECK(next().text == "Press K for delivery controls");
+    CHECK(next().pointAt == 12);
+    b.shown = true;
+    CHECK(next().text == "Choose Active in Missions");
+    b.offers = false;
+    b.warpOffered = true;
+    CHECK(next().text == "In Missions, click Warp to");
+    b.busy = true;
+    CHECK(next().step == Step::None);
+    b.busy = b.warpOffered = false;
+    CHECK(next().text == "Click Follow station in Missions");
+    b.inReach = true;
+    b.shown = false;
+    CHECK(next().step == Step::DockNow);
+    CHECK(next().pointAt == 12);
+    CHECK(next().text == "Press Q to dock for delivery");
+
+    s.docked = true;
+    s.dockedStationId = 12;
+    s.active.front().ready = true;
+    CHECK(next().text == "Press K to open Missions");
+    b.shown = true;
+    CHECK(next().text == "Select a ready mission");
+    b.readySelected = true;
+    CHECK(next().text == "Click Hand in to collect your pay");
+    CHECK(next().missionsWindow);
+    s.active = { Bounty() };
+    b = {};
+    CHECK(next().text == Goal::Next(s).text);
+}
+
+TEST_CASE("Goal: choosing another active job changes the route, ready work still comes first (#7)")
+{
+    auto          s = InSpace();
+    Goal::Mission parcel;
+    parcel.needs = "dock at Vela Hub";
+    parcel.handInName = "Vela Hub";
+    parcel.handInId = 12;
+    s.active = { Bounty(), parcel };
+    s.selected = 1;
+    CHECK(Goal::Next(s).pointAt == 12);
+    s.docked = true;
+    CHECK(Goal::Next(s).text == "Undock and fly to Vela Hub");
+    s.docked = false;
+    s.active.front() = Bounty(true);
+    CHECK(Goal::Next(s).pointAt == 11);
+    s.active.pop_back();
+    s.active.front() = Bounty();
+    CHECK(Goal::Next(s).step == Step::Work);
+}
+
 TEST_CASE("Goal: the prompt goes once the loop is learned, or when it is turned off")
 {
     CHECK(Goal::Shown(true, 0));

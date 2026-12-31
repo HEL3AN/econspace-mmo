@@ -97,7 +97,58 @@ Goal::Prompt Game::CurrentGoal() const
         s.active.push_back(std::move(m));
     }
     if (s.docked || !s.active.empty())
-        return Goal::Next(s, nullptr, keys);
+    {
+        const auto& layout = desk_.Layout();
+        const int   h = layout.Find(WIN_MISSIONS);
+        const int   station = layout.Find(WIN_STATION);
+        Goal::Board b;
+        b.shown = h != Ui::DeskLayout::NONE && layout.Shown(h);
+        b.collapsed = b.shown && layout.Collapsed(h);
+        b.offers = missionsTab_ == 1;
+        b.stationShown = station != Ui::DeskLayout::NONE && layout.Shown(station);
+        b.stationCollapsed = b.stationShown && layout.Collapsed(station);
+        b.busy = desk_.KeyboardTaken() || desk_.IsOpen(WIN_MAP) || desk_.IsOpen(WIN_SENSOR);
+
+        if (!s.active.empty())
+            s.selected = std::clamp(activeMission_, 0, (int)s.active.size() - 1);
+        Goal::Prompt goal = Goal::Next(s, nullptr, keys);
+        if (goal.step == Goal::Step::TakeMission && b.shown && b.offers)
+        {
+            const int suggested = MissionList::FirstDelivery(view);
+            const int selected = missionOffer_ ? missionOffer_ : suggested;
+            for (const auto& m : snapshot_.missionOffers)
+                if (m.offerId == selected)
+                {
+                    b.localDelivery = suggested != 0 && selected == suggested;
+                    b.fits = MissionList::ParcelFits(snapshot_.player, m);
+                    break;
+                }
+        }
+        if (!s.active.empty())
+        {
+            const auto& selected = s.active[s.selected];
+            b.readySelected = selected.ready && !selected.supply;
+            const auto& m = snapshot_.missionActive[s.selected];
+            if ((MissionType)m.type == MissionType::Delivery && selected.aboard &&
+                !selected.handInName.empty() &&
+                (goal.step == Goal::Step::FlyTo || goal.step == Goal::Step::Undock))
+            {
+                b.localDelivery = s.docked && selected.handInId != s.dockedStationId;
+                if (!s.docked && goal.pointAt == m.destStationId)
+                    if (const auto* dest = StationById(m.destStationId))
+                    {
+                        b.localDelivery = true;
+                        b.inReach = nearbyStation_ == dest;
+                        b.busy = b.busy || BusyFlying(b.inReach ? m.destStationId : 0) ||
+                                 (playerShip_->IsAutopilotOn() && !b.inReach);
+                        b.warpOffered =
+                            Vector2Distance(dest->GetPosition(), playerShip_->GetPosition()) >
+                            Actions::DOCK_WARP_DISTANCE;
+                    }
+            }
+        }
+        return Goal::Guide(std::move(goal), b, keys);
+    }
 
     // The E key uses the first station in reach. Otherwise follow the pilot's
     // choice of station, falling back to the nearest one for the first click.
@@ -165,15 +216,33 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
     view.scannerKey = bindings_.Label(KEY_P);
     view.forPlayer = true;
     missionsTab_ = std::clamp(missionsTab_, 0, 1);
-    const bool                          offers = missionsTab_ == 1;
-    const std::vector<MissionList::Row> rows =
+    const bool                    offers = missionsTab_ == 1;
+    std::vector<MissionList::Row> rows =
         MissionList::Build(view, offers ? MissionList::Board::Offers : MissionList::Board::Active);
     const int taken = (int)snapshot_.missionActive.size();
 
-    // Something is always chosen while there is anything to choose: the details pane is the
-    // point of the window, and an empty one asks for a click nobody knows to make.
-    int& sel = missionsSel_[missionsTab_];
-    sel = rows.empty() ? -1 : std::clamp(sel, 0, (int)rows.size() - 1);
+    const bool guide = Goal::Shown(Ui::GoalSetting(), Ui::GoalLearned());
+    const int  suggested = offers && guide ? MissionList::FirstDelivery(view) : 0;
+    int        sel = -1;
+    if (offers)
+    {
+        // Put a short trip first while learning, but follow a manual choice by
+        // offer number even when another pilot takes the row just above it.
+        for (auto it = rows.begin(); suggested && it != rows.end(); ++it)
+            if (it->offerId == suggested)
+            {
+                std::rotate(rows.begin(), it, it + 1);
+                break;
+            }
+        for (int i = 0; i < (int)rows.size(); i++)
+            if (rows[i].offerId == missionOffer_)
+                sel = i;
+        if (sel < 0 && !rows.empty())
+            sel = 0;
+        missionOffer_ = sel < 0 ? 0 : rows[sel].offerId;
+    }
+    else if (!rows.empty())
+        sel = activeMission_ = std::clamp(activeMission_, 0, (int)rows.size() - 1);
 
     const std::vector<std::string> tabs = {
         std::string(TextFormat("Active  %d / %d", taken, MissionSystem::MAX_ACTIVE)),
@@ -181,11 +250,15 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
     };
 
     Ui::TableSpec table;
-    table.id = "missions";
+    table.id = offers ? "offers" : "active";
     table.columns = { { "mission", Size::Grow(), Ui::Align::Start, false },
-                      { offers ? "type" : "progress", Size::Fixed(64.0f), Ui::Align::Start, false },
-                      { "reward", Size::Fixed(56.0f), Ui::Align::End, false } };
+                      { offers ? "type" : "status", Size::Fixed(72.0f), Ui::Align::Start, false },
+                      { "pay", Size::Fixed(62.0f), Ui::Align::End, false } };
     table.rows = (int)rows.size();
+    if (offers)
+        table.rowKey = [&](int row) { return (uint32_t)rows[row].offerId; };
+    else
+        table.rowKey = [&](int row) { return missionRevision_ * MissionSystem::MAX_ACTIVE + row; };
     table.empty = !offers                   ? "None taken: a station's board has work"
                   : snapshot_.player.docked ? "This station has no work on its board"
                                             : "The board is a station's: dock to see its work";
@@ -203,21 +276,131 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
     table.tooltip = [&](int r)
     { return rows[r].description.empty() ? rows[r].summary : rows[r].description; };
 
-    // The chosen mission in full, and its buttons.
+    // The main action stays in reach even with a long description. Use the
+    // same station commands as Target, including the pilot's choice of drop.
+    std::vector<Actions::Action> acts;
+    int                          stationId = 0;
+    std::string                  actionKey;
+    bool                         fits = true;
+    int                          primary = -1;
+    auto                         prepare = [&]
+    {
+        if (sel < 0)
+            return;
+        const MissionList::Row& m = rows[sel];
+        const auto& raw = (offers ? snapshot_.missionOffers : snapshot_.missionActive)[m.index];
+        actionKey =
+            (offers ? "offer/" : "active/") + std::to_string(raw.offerId) + "/" +
+            std::to_string(m.handInId) + "/" +
+            (offers ? "" : std::to_string(missionRevision_) + "/" + std::to_string(m.index));
+        if (actionKey != missionDetails_)
+        {
+            L.ScrollToStart("details");
+            missionDetails_ = actionKey;
+        }
+        fits = !offers || MissionList::ParcelFits(snapshot_.player, raw);
+        Actions::MissionTarget target;
+        target.index = offers ? m.offerId : m.index;
+        target.offer = offers;
+        target.ready = m.ready;
+        target.docked = snapshot_.player.docked;
+        target.active = taken;
+        acts = Actions::ForMission(target);
+        if (!acts.empty())
+            primary = 0;
+
+        if (!offers && m.handInHere && !snapshot_.player.docked)
+        {
+            const Entity* there = m.job ? FindEntityById(m.handInId) : StationById(m.handInId);
+            if (!there)
+                return;
+            stationId = there->GetId();
+            const auto from = playerShip_->GetPosition();
+            const auto next =
+                there == nearbyStation_ ? Actions::Verb::Dock
+                : Vector2Distance(there->GetPosition(), from) > Actions::DOCK_WARP_DISTANCE
+                    ? Actions::Verb::Warp
+                    : Actions::Verb::Follow;
+            const bool guiding = guide && m.kind == "delivery" && m.aboard;
+            if (guiding && next == Actions::Verb::Follow && primary < 0)
+            {
+                // A fixed approach point goes stale as the station orbits.
+                primary = (int)acts.size();
+                acts.push_back(Actions::FollowToBerth(there->GetSize(), DockReach(*there)));
+            }
+            for (const auto& a : Actions::For(ActionTarget(*there), from))
+            {
+                if (a.verb != Actions::Verb::Select && a.verb != Actions::Verb::Approach &&
+                    a.verb != Actions::Verb::Warp && a.verb != Actions::Verb::Dock)
+                    continue;
+                if (guiding && primary < 0 && a.verb == next)
+                    primary = (int)acts.size();
+                acts.push_back(a);
+            }
+        }
+    };
+    auto button = [&](int k)
+    {
+        const auto& a = acts[k];
+        const bool  mission = a.verb == Actions::Verb::Accept || a.verb == Actions::Verb::HandIn;
+        const std::string id = actionKey + (k == primary ? "/main/" : "/more/") +
+                               std::to_string((int)a.verb) + "/" + std::to_string(k);
+        const auto        role = k == primary ? Ui::ButtonRole::Primary : Ui::ButtonRole::Normal;
+        const bool        enabled = !mission || (fits && !MissionPending());
+        const auto        icon = a.verb == Actions::Verb::Warp     ? Ui::Icon::Warp
+                                 : a.verb == Actions::Verb::Follow ? Ui::Icon::Follow
+                                 : a.verb == Actions::Verb::Dock   ? Ui::Icon::Dock
+                                                                   : Ui::Icon::Missions;
+        const std::string label = mission && !fits ? "Not enough room"
+                                  : mission ? a.label + "   " + Credits(rows[sel].reward) + " cr"
+                                            : a.label;
+        if (L.Button(id, label, role, enabled,
+                     k == primary ? std::optional<Ui::Icon>(icon) : std::nullopt))
+            Perform(a, mission ? 0 : stationId, { 0.0f, 0.0f });
+    };
+
+    // The selected job and secondary actions scroll independently of the list.
     auto details = [&]
     {
         if (sel < 0)
             return;
         const MissionList::Row& m = rows[sel];
-        L.Subject(m.title, offers ? "Mission offer" : "Active mission");
-        L.Text(m.description, TextStyle::Body().Wrap());
+        const bool  first = offers && suggested && m.offerId == suggested && Ui::GoalLearned() == 0;
+        const auto& job = (offers ? snapshot_.missionOffers : snapshot_.missionActive)[m.index];
+        const bool  parcel = m.kind == "delivery" && m.handInHere && job.targetCount > 0;
+        L.Subject(parcel ? m.handInName : m.title, first     ? "First trip  /  Delivery"
+                                                   : offers  ? "Mission offer"
+                                                   : m.ready ? "Ready to hand in"
+                                                             : "Active mission");
+        if (parcel)
+        {
+            L.Field(!offers && m.aboard ? "Aboard" : "Parcel",
+                    std::to_string(job.targetCount) + " " +
+                        ResourceName(ResourceType::FromIndex(job.resource)),
+                    t.colors.text);
+            if (!fits)
+                L.Text("Make room in your hold before accepting this delivery.",
+                       TextStyle::Small().Tint(t.colors.warn).Wrap());
+            else if (offers)
+                L.Text("Accept loads the parcel. Dock at the destination and hand it in for pay.",
+                       TextStyle::Body().Wrap());
+            else if (!m.ready && guide && m.aboard)
+                L.Text(snapshot_.player.docked
+                           ? "Undock, then open Missions with " + bindings_.Label(KEY_J) +
+                                 " for the flight controls."
+                           : "Fly to the station. When in range, press " + bindings_.Label(KEY_E) +
+                                 " to dock.",
+                       TextStyle::Body().Wrap());
+        }
+        else
+            L.Text(m.description, TextStyle::Body().Wrap());
         // Who gave it, in the instruments' colours: allegiance is the viewer's (#117).
         L.Field("Issuer", FactionName(m.faction), StandingColor(m.faction));
         L.Field("Reward", TextFormat("%.0f cr", m.reward), t.colors.money);
         if (m.marketValue > 0.0)
             L.Field("Market value", TextFormat("%.0f cr", m.marketValue), t.colors.dim);
         L.Field("Standing", TextFormat("%+.1f", m.rep), t.colors.text);
-        if (!offers)
+        if (!offers && !parcel)
         {
             L.Field("Progress", m.status, m.ready ? t.colors.good : t.colors.text);
             if (m.progress >= 0.0f)
@@ -260,101 +443,89 @@ void Game::DrawMissionsContent(const Ui::Frame& f)
                 L.Field("Where", m.where, t.colors.text);
             if (!m.due.empty())
                 L.Field("Time", m.due, m.due == "overdue" ? t.colors.warn : t.colors.text);
-            L.Field("Hand in at", m.handInHere ? m.handInName : "another system",
-                    m.handInHere ? t.colors.text : t.colors.dim);
+            if (!parcel)
+                L.Field("Hand in at", m.handInHere ? m.handInName : "another system",
+                        m.handInHere ? t.colors.text : t.colors.dim);
         }
-        if (!m.needs.empty())
+        // The destination is already the heading. Keep the warning if the
+        // parcel has gone missing instead of repeating where to dock.
+        if (!m.needs.empty() && !(parcel && m.aboard))
             L.Text("Needs: " + m.needs, TextStyle::Small().Tint(t.colors.dim).Wrap());
 
-        // What can be done: the mission's own actions, then the station's that take the ship
-        // there. The rest of the station's menu -- orbit, keep -- is the selected-item
-        // window's, one click away through Target.
-        Actions::MissionTarget target;
-        target.index = offers ? m.offerId : m.index;  // an offer by its number (#425)
-        target.offer = offers;
-        target.ready = m.ready;
-        target.docked = snapshot_.player.docked;
-        target.active = taken;
-        std::vector<Actions::Action> acts = Actions::ForMission(target);
-        int                          stationId = 0;
-        // Where it ends, when that is here: the station it is handed in at, or a supply job's
-        // site -- flown to the same way, and docked at only if it is a station.
-        Entity* there = nullptr;
-        if (m.handInHere && !snapshot_.player.docked)
-        {
-            if (m.job)
-            {
-                for (const auto& e : clientWorld_)
-                    if (e->GetId() == m.handInId)
-                        there = e.get();
-            }
-            else
-                there = StationById(m.handInId);
-        }
-        if (there != nullptr)
-        {
-            stationId = there->GetId();
-            for (const Actions::Action& a :
-                 Actions::For(ActionTarget(*there), playerShip_->GetPosition()))
-                if (a.verb == Actions::Verb::Select || a.verb == Actions::Verb::Approach ||
-                    a.verb == Actions::Verb::Warp || a.verb == Actions::Verb::Dock)
-                    acts.push_back(a);
-        }
         if (offers && snapshot_.player.docked && taken >= MissionSystem::MAX_ACTIVE)
-            L.Text(TextFormat("%d missions taken: hand one in before taking another", taken),
+            L.Text("Hand in a mission before taking another.",
                    TextStyle::Small().Tint(t.colors.warn).Wrap());
-        if (acts.empty())
+        if ((int)acts.size() <= (primary >= 0 ? 1 : 0))
             return;
         L.Divider();
-        // Two to a row, as in the selected-item window.
-        for (size_t i = 0; i < acts.size(); i += 2)
+        int k = 0;
+        while (k < (int)acts.size())
+        {
+            if (k == primary)
+            {
+                ++k;
+                continue;
+            }
             L.Row(Box().GrowX().Gap(t.metrics.rowGap),
                   [&]
                   {
-                      for (size_t k = i; k < std::min(acts.size(), i + 2); k++)
-                      {
-                          const std::string id = "act" + std::to_string(k);
-                          const bool        mission = acts[k].verb == Actions::Verb::Accept ||
-                                                      acts[k].verb == Actions::Verb::HandIn;
-                          if (L.Button(id, acts[k].label,
-                                       mission ? Ui::ButtonRole::Primary : Ui::ButtonRole::Normal))
-                              Perform(acts[k], mission ? 0 : stationId, { 0.0f, 0.0f });
-                      }
+                      button(k++);
+                      if (k == primary)
+                          ++k;
+                      if (k < (int)acts.size())
+                          button(k++);
                   });
+        }
     };
 
     // Side by side once there is room for a list and a description that wraps sensibly.
-    const bool wide = f.Area().width >= Ui::Px(520.0f);
+    const bool wide = f.Area().width >= Ui::Px(600.0f);
     L.Begin(f);
-    L.Column(Box().Grow().Gap(t.metrics.gap),
-             [&]
-             {
-                 L.Tabs("tabs", tabs, missionsTab_);
-                 auto list = [&]
-                 {
-                     const Ui::TableEvents ev = L.Table(table);
-                     if (ev.clicked >= 0)
-                         sel = ev.clicked;
-                 };
-                 auto pane = [&](Box box)
-                 { L.Scroll(box.Id("details").Gap(t.metrics.rowGap), details); };
-                 if (wide)
-                     L.Row(Box().Grow().Gap(t.metrics.padding),
-                           [&]
-                           {
-                               L.Column(Box().Width(Size::Percent(0.5f)).Height(Size::Grow()),
-                                        list);
-                               pane(Box().Grow());
-                           });
-                 else
-                 {
-                     // The list keeps a share of the height, so a long description scrolls
-                     // in its own pane rather than pushing the list away.
-                     L.Column(Box().GrowX().Height(Size::Percent(0.42f)), list);
-                     L.Divider();
-                     pane(Box().Grow());
-                 }
-             });
+    L.Column(
+        Box().Grow().Gap(t.metrics.gap),
+        [&]
+        {
+            L.Tabs("tabs", tabs, missionsTab_);
+            auto list = [&]
+            {
+                const Ui::TableEvents ev = L.Table(table);
+                if (ev.clicked >= 0)
+                {
+                    sel = ev.clicked;
+                    if (offers)
+                        missionOffer_ = rows[sel].offerId;
+                    else
+                        activeMission_ = sel;
+                }
+                prepare();
+            };
+            auto pane = [&](Box box)
+            {
+                L.Column(box.Gap(t.metrics.rowGap),
+                         [&]
+                         {
+                             L.Scroll(Box().Id("details").Grow().Gap(t.metrics.rowGap), details);
+                             if (primary >= 0)
+                                 button(primary);
+                         });
+            };
+            if (wide)
+                L.Row(Box().Grow().Gap(t.metrics.padding),
+                      [&]
+                      {
+                          L.Column(Box().Width(Size::Percent(0.5f)).Height(Size::Grow()), list);
+                          pane(Box().Grow());
+                      });
+            else
+            {
+                // The list keeps a share of the height, so a long description scrolls
+                // in its own pane rather than pushing the list away.
+                const float share = !offers && rows.size() == 1 ? 0.24f : 0.35f;
+                L.Column(Box().GrowX().Height(Size::Percent(share)), list);
+                L.Divider();
+                pane(Box().Grow());
+            }
+        });
     L.End();
     L.Draw();
 }

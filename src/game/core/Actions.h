@@ -121,6 +121,12 @@ constexpr float HOLD_RANGES[] = { 2.0f, 5.0f, 12.0f };
 float DefaultRange(float size);
 // Beyond this, a warp is offered as well as an approach.
 constexpr float WARP_MIN = 1800.0f;
+// On a docking run prefer a short approach to another warp when the station
+// has moved a little during the trip. The manual warp choices stay available.
+constexpr float DOCK_WARP_DISTANCE = 20000.0f;
+
+// Follow a moving station inside docking reach, clear of its hull.
+Action FollowToBerth(float radius, float dockReach);
 
 // The actions for a thing, seen from `from` (the ship), in the order a menu lists them:
 // the common ones, the standing behaviours, the warps, then what this kind of thing offers.

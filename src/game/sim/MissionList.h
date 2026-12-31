@@ -63,7 +63,7 @@ struct Row
     // handed in anywhere. The site by name, wherever it is, and whether the goods are aboard.
     bool        supply = false;
     std::string siteName;
-    bool        aboard = false;
+    bool        aboard = false;  // supply goods or a delivery parcel in the hold
     // A siege's job (#407): which side it is for -- the issuer's, besieged or besieging -- and
     // the faction it is against.
     bool      siege = false;
@@ -75,6 +75,20 @@ struct Row
 };
 
 std::vector<Row> Build(const Obs::View& view, Board board);
+
+// Only a delivery loads a parcel on acceptance. Other missions need no room up front.
+bool ParcelFits(const Proto::PlayerView& player, const Proto::MissionView& offer);
+
+// The first local delivery a new pilot can carry, in board order. Return the offer's
+// number, or zero when there is no suggestion. The board and its selection stay intact.
+int FirstDelivery(const Obs::View& view);
+
+// Find an active order after a board update, even after a reconnect cleared its
+// offer number. Returns -1 if it left the list.
+int ActiveIndex(const Proto::Snapshot& snapshot, const Proto::MissionView& order);
+
+// Evidence for counting one requested hand-in towards learning the loop (#7).
+bool HandInPaid(const Proto::Snapshot& before, const Proto::Snapshot& after, int requestedIndex);
 
 // "bounty", "mining", "delivery", a plan's "supply", "escort", "siege", "besiege", and a
 // market's "contract".

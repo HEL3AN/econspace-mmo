@@ -366,7 +366,7 @@ private:
     bool        DrawAimHint(bool paint) const;
     void        DrawStatusContent(const Ui::Frame& f);  // contents of the status window
     std::string Manoeuvre() const;
-    bool        BusyFlying() const;
+    bool        BusyFlying(int dockingAt = 0) const;
     void        SetWeapons(bool on);
     void        DrawTargetContent(const Ui::Frame& f);  // the selected item: what it is, what to do
     // ...and, for one's own armed structure, its rules of engagement and what they cost (#340)
@@ -930,10 +930,16 @@ private:
     // station's windows, which come in behind what the pilot already had out (#555).
     std::vector<std::string> openBeforeDock_;
     bool                     fitForward_ = false;  // --fit: the hangar to the front, once docked
-    bool      marketForward_ = false;              // --market: the market to the front, once docked
-    int       missionsSel_[2] = { 0, 0 };          // the mission chosen on each
-    Rectangle radarScope_ = { 0.0f, 0.0f, 0.0f, 0.0f };  // where the radar's picture was drawn
-    int       settingsTab_ = 0;
+    bool        marketForward_ = false;            // --market: the market to the front, once docked
+    int         missionOffer_ = 0;   // the board's stable offer id, never a row number
+    int         activeMission_ = 0;  // the active index the server expects
+    int         handInRequested_ = -1;
+    unsigned    missionRevision_ = 0;  // a stale hit must not activate a replacement row
+    double      missionRequestTime_ = -1.0;
+    bool        MissionPending() const;
+    std::string missionDetails_;  // reset scrolling only when inspecting a different job
+    Rectangle   radarScope_ = { 0.0f, 0.0f, 0.0f, 0.0f };  // where the radar's picture was drawn
+    int         settingsTab_ = 0;
     Controls::KeyBindings bindings_;
     std::set<int>         mutedMotion_;  // keys held while typing or assigning, until released
     int                   bindingEdit_ = KEY_NULL;

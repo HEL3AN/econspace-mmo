@@ -185,6 +185,25 @@ Every command and flag is listed in [CLAUDE.md](CLAUDE.md#build-and-run).
 
 ---
 
+## Your first delivery
+
+Follow **NEXT** under the system name. Fly to a station and press **E** when
+you are close enough to dock. **Missions → Offers** suggests a delivery
+within this system when the board has one that fits your hold. You can
+choose any other job or leave the station without one.
+
+1. Check the destination, parcel and pay. **Accept** loads the goods.
+2. Click **Undock** in Station. Open **Missions** with **J** if it closed.
+   The job is under **Active**.
+3. Use **Warp to** for the long leg. If the station has moved, **Follow
+   station** brings you alongside and matches its motion. Press **E** in
+   docking range.
+4. Choose **Hand in** to deliver the goods and collect the reward.
+
+The guide retires after three paid hand-ins. Turn **Settings → Interface →
+What to do next** off to hide it, or back on to start again. Prompts follow
+your key bindings.
+
 ## Controls
 
 The table shows the defaults. In **Settings → Keys**, choose a key beside a command
