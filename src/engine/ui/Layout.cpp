@@ -237,6 +237,7 @@ void Layout::Begin(Rectangle area, float scale, const Pointer& pointer)
     pointer_ = pointer;
     strings_.clear();
     commands_.clear();
+    fields_.clear();
     glows_.clear();
     depth_ = 0;
     scrollContent_.clear();
@@ -301,11 +302,28 @@ const std::vector<DrawCommand>& Layout::End()
     const UiClayCommand* cmds = nullptr;
     const int32_t        n = uiclay_end(clay_, &cmds);
     commands_.reserve((size_t)n);
+    std::vector<Rectangle> clips;
     for (int32_t i = 0; i < n; i++)
     {
         const UiClayCommand& c = cmds[i];
         DrawCommand          d;
         d.box = { area_.x + c.x, area_.y + c.y, c.w, c.h };
+        // Only a field's visible fill can claim a press. A scrolled-out field may
+        // sit behind a tab or a button in the very same window.
+        if (focus_ && !fields_.empty())
+        {
+            const Rectangle clip = clips.empty() ? area_ : clips.back();
+            if (c.kind == UICLAY_CMD_CLIP_BEGIN)
+                clips.push_back(Intersect(clip, d.box));
+            else if (c.kind == UICLAY_CMD_CLIP_END && !clips.empty())
+                clips.pop_back();
+            else if (c.kind == UICLAY_CMD_RECT)
+                if (auto it = fields_.find(c.id); it != fields_.end())
+                {
+                    const Rectangle r = Intersect(clip, d.box);
+                    focus_->FieldBox(owner_, it->second, r.x, r.y, r.width, r.height);
+                }
+        }
         d.color = ToColor(c.color);
         d.radius = c.radius;
         d.paint = (uint8_t)(c.paint & 0xFF);
@@ -1708,6 +1726,8 @@ bool Layout::Tabs(std::string_view id, const std::vector<std::string>& labels, i
 void Layout::FieldBox(std::string_view id, std::string_view shown, bool dim, bool focused,
                       Size width)
 {
+    if (focus_ && !id.empty())
+        fields_.emplace(uiclay_id(id.data(), (int32_t)id.size(), 0), id);
     const Theme& t = CurrentTheme();
     const bool   hover = Hovered(id);
     const float  pad = t.metrics.gap * 0.75f;

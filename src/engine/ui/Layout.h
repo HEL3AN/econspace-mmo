@@ -597,10 +597,11 @@ private:
     bool              open_ = false;
     std::string       lastError_;
 
-    Focus*      focus_ = nullptr;
-    std::string owner_;  // the window's id, which the focus is held under
-    bool        keysFed_ = false;
-    KeyInput    keys_;
+    Focus*                          focus_ = nullptr;
+    std::map<uint32_t, std::string> fields_;  // field ids by Clay rectangle, for early clicks
+    std::string                     owner_;   // the window's id, which the focus is held under
+    bool                            keysFed_ = false;
+    KeyInput                        keys_;
     std::string active_;  // a slider or a scroll indicator being dragged, until release
     std::map<std::string, std::string> edits_;   // number fields being typed in: the text so far
     std::string                        tipKey_;  // what the cursor has rested on, and for how long

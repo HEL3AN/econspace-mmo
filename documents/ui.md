@@ -395,6 +395,11 @@ the whole keyboard frame, including the press that finishes it. Release held
 fire when input moves to a field or key prompt. Thrust, brake and turns held
 through text entry or assignment must be released before resuming.
 
+The desk resolves a left press against the mouse owner's visible text and
+number fields from the previous frame before the game reads shortcuts. Only
+the part inside the layout and its scroll clips counts. The field consumes
+the actual text when drawn and must still be present to retain focus.
+
 ## Screens cover the windows
 
 A spec with `covers = true` -- the map, the sensor screen -- hides every window on a lower

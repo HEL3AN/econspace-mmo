@@ -677,6 +677,74 @@ TEST_CASE("TextField: a click takes the keyboard, Enter submits and lets it go")
     CHECK_FALSE(focus.Taken());
 }
 
+TEST_CASE("A field takes the first letter before shortcuts run, only in its own window")
+{
+    Layout l;
+    Monospaced(l);
+    Focus focus;
+    l.UseFocus(&focus, "cargo");
+    const Rectangle area{ 74, 91, 320, 150 };
+    std::string     filter;
+    float           qty = 4;
+    auto            draw = [&](Layout::Pointer pointer, KeyInput keys)
+    {
+        l.Begin(area, 1.5f, pointer);
+        l.FeedKeys(keys);
+        l.TextField("filter", filter);
+        l.WholeField("qty", qty, 0, 100);
+        l.End();
+    };
+    draw({}, {});
+    focus.EndFrame();
+    const Vector2 text = Centre(l.BoxOf("filter"));
+    const Vector2 number = Centre(l.BoxOf("qty"));
+    focus.PressField("settings", text.x, text.y);
+    focus.PressField("cargo", area.x - 1, text.y);
+    CHECK_FALSE(focus.Taken());
+    focus.PressField("cargo", text.x, text.y);
+    REQUIRE(focus.Holds("cargo", "filter"));
+    KeyInput input;
+    input.chars = "F";
+    draw(At(text, true), input);
+    CHECK(filter == "F");
+    focus.EndFrame();
+    focus.Release(Focus::Blur::Elsewhere);
+    focus.PressField("cargo", text.x, text.y);
+    CHECK(focus.TakeBlur("cargo", "filter") == Focus::Blur::None);
+    focus.Release(Focus::Blur::Elsewhere);
+    focus.PressField("cargo", number.x, number.y);
+    CHECK(focus.Holds("cargo", "qty"));
+    // The window goes away before its next draw.
+    focus.EndFrame();
+    focus.PressField("cargo", number.x, number.y);
+    CHECK_FALSE(focus.Taken());
+}
+
+TEST_CASE("Clicking outside the scrolling view cannot focus a clipped field")
+{
+    Layout l;
+    Monospaced(l);
+    Focus focus;
+    l.UseFocus(&focus, "corp");
+    std::string name;
+    l.Begin(AREA, 1.0f);
+    l.Scroll(Box().Id("policy").GrowX().Height(Size::Fixed(36)),
+             [&]
+             {
+                 l.Row(Box().GrowX().Height(Size::Fixed(26)), [] {});
+                 l.TextField("name", name);
+             });
+    l.End();
+    focus.EndFrame();
+    const Rectangle field = l.BoxOf("name");
+    REQUIRE(field.y < 36);
+    REQUIRE(field.y + field.height > 36);
+    focus.PressField("corp", Centre(field).x, 38);
+    CHECK_FALSE(focus.Taken());
+    focus.PressField("corp", Centre(field).x, 30);
+    CHECK(focus.Holds("corp", "name"));
+}
+
 TEST_CASE("TextField: a field under another window cannot be clicked into")
 {
     Layout l;
