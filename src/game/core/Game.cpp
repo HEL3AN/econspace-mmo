@@ -89,6 +89,11 @@ Game::Game(std::unique_ptr<Net::TcpConnection> conn) : player_(500.0), netConn_(
         uiSettingsWritable_ = Ui::LoadUiSettings(uiSettingsPath_, error);
         if (!uiSettingsWritable_)
             TraceLog(LOG_WARNING, "UI settings: %s", error.c_str());
+        if (!bindings_.Load(Ui::BindingSettings()))
+        {
+            Ui::SetBindingSettings({});
+            TraceLog(LOG_WARNING, "Invalid key assignments. Using defaults.");
+        }
         // No scale chosen yet: start from what this screen suggests (#362). A choice in
         // Settings always wins, and --uiscale overrides both for one run.
         if (!Ui::UserScaleChosen())
@@ -185,9 +190,9 @@ void Game::Run()
         rig_.SetViewport((float)screenWidth_, (float)screenHeight_);
 
         // Debug commands (work in any mode).
-        if (IsKeyPressed(KEY_F11))
+        if (IsKeyPressed(KEY_F11) && !EditingKey())
             ToggleBorderlessWindowed();
-        if (IsKeyPressed(KEY_F9))  // what a frame costs (#296)
+        if (IsKeyPressed(KEY_F9) && !EditingKey())  // what a frame costs (#296)
         {
             perfOverlay_ = !perfOverlay_;
             if (perfFrames_ < 0)
@@ -459,6 +464,65 @@ void Game::DrawStartChoice(bool choosing)
     L.Draw(true);
 }
 
+void Game::CancelKeyEdit()
+{
+    bindingEdit_ = KEY_NULL;
+    restoreKeys_ = false;
+    bindingError_.clear();
+}
+
+void Game::ApplyBindings(const Controls::KeyBindings& next)
+{
+    Ui::SetBindingSettings(next.Overrides());
+    if (!SaveSettings())
+    {
+        Ui::SetBindingSettings(bindings_.Overrides());
+        bindingError_ = "Could not save your keys. The previous assignments are still active.";
+        return;
+    }
+    bindings_ = next;
+    CancelKeyEdit();
+}
+
+// The prompt owns the entire frame, even when Esc or a successful change closes it.
+// Otherwise the same press could open chat, fire a weapon or close the window.
+bool Game::HandleKeyEdit()
+{
+    if (!EditingKey())
+        return false;
+    const auto& layout = desk_.Layout();
+    const int   h = layout.Find(WIN_SETTINGS);
+    const bool  click =
+        IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+    if (hudHidden_ || settingsTab_ != 3 || h == Ui::DeskLayout::NONE || !layout.Shown(h) ||
+        layout.Collapsed(h) || desk_.KeyboardTaken() || (click && !desk_.Owns(WIN_SETTINGS)) ||
+        IsKeyPressed(KEY_ESCAPE))
+    {
+        CancelKeyEdit();
+        return true;
+    }
+    // Let Cancel, window controls and tab changes win a simultaneous key press.
+    if (restoreKeys_ || click)
+        return true;
+    const int key = GetKeyPressed();
+    if (key == KEY_NULL)
+        return true;
+    const bool chord = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) ||
+                       IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT) ||
+                       IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) ||
+                       IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
+    if (chord || GetKeyPressed() != KEY_NULL)
+    {
+        bindingError_ = "Press one key without a modifier.";
+        return true;
+    }
+    Controls::KeyBindings next = bindings_;
+    bindingError_ = next.Assign(bindingEdit_, key);
+    if (bindingError_.empty())
+        ApplyBindings(next);
+    return true;
+}
+
 void Game::HandlePlayInput(float dt)
 {
     // Which windows are there at all: the station's while docked, space's while flying
@@ -527,15 +591,18 @@ void Game::HandlePlayInput(float dt)
         HandleMenuBar();
     desk_.BeginFrame();
 
-    if (IsKeyPressed(KEY_F10))  // the screen treatment's settings (#120)
+    const bool editing = HandleKeyEdit();
+    if (!editing && IsKeyPressed(KEY_F10))  // the screen treatment's settings (#120)
         desk_.Toggle(WIN_LOOK);
-    HandleEscape();
+    if (!editing)
+        HandleEscape();
     desk_.HandleMouse();  // raising, dragging and closing windows
     // Take the keyboard before flight hotkeys see the first letter. The field
     // suppresses just this opening Enter, even if a draft was left in it (#710).
     chatOpening_ = false;
-    if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !bench_ && !hudHidden_ &&
-        !desk_.KeyboardTaken() && !desk_.IsOpen(WIN_FLYOUT) && !desk_.IsOpen(WIN_CONTEXT))
+    if (!editing && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !bench_ &&
+        !hudHidden_ && !desk_.KeyboardTaken() && !desk_.IsOpen(WIN_FLYOUT) &&
+        !desk_.IsOpen(WIN_CONTEXT))
     {
         // A screen covering chat (map or sensors) must never leave a request
         // to take focus later, after the pilot returns to flight.
@@ -549,12 +616,44 @@ void Game::HandlePlayInput(float dt)
             chatOpening_ = true;
         }
     }
-    if (IsKeyPressed(KEY_F1))  // account is on the server — credit via command
+    if (!editing && IsKeyPressed(KEY_F1))  // account is on the server — credit via command
     {
         SendAction(Proto::Act::DebugMoney{});
     }
     if (flashTimer_ > 0.0f)
         flashTimer_ -= dt;
+
+    // A movement key held through a prompt must come up before the ship responds.
+    bool typing =
+        editing || desk_.KeyboardTaken() ||
+        (settingsTab_ == 3 && desk_.Owns(WIN_SETTINGS) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+    if (!typing && !bench_ && !hudHidden_)
+    {
+        // Naming can take focus on the same frame as the first letter.
+        HandleMapKeys();
+        typing = desk_.KeyboardTaken();
+    }
+    for (auto it = mutedMotion_.begin(); it != mutedMotion_.end();)
+        if (!IsKeyDown(*it) || IsKeyPressed(*it))
+            it = mutedMotion_.erase(it);
+        else
+            ++it;
+    if (typing)
+        for (int original : { KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT })
+        {
+            // Confirming defaults at draw time can change which key will move us.
+            if (restoreKeys_ && IsKeyDown(original))
+                mutedMotion_.insert(original);
+            const int key = bindings_.Key(original);
+            if (IsKeyDown(key))
+                mutedMotion_.insert(key);
+        }
+    if (holdingFire_ &&
+        (typing || mode_ != GameMode::Flying || !IsKeyDown(bindings_.Key(KEY_SPACE))))
+    {
+        SendAction(Proto::Act::Module{ 0, 1, 0, false });
+        holdingFire_ = false;
+    }
 
     // Input (edge triggers, UI, clicks) — once per frame. Continuous ship
     // control is also set here and read on every simulation step.
@@ -563,9 +662,9 @@ void Game::HandlePlayInput(float dt)
         // no input: the bench is the same frames on every run
     }
     else if (mode_ == GameMode::Flying)
-        HandleInput(dt);
+        HandleInput(dt, typing);
     else
-        HandleDockedInput();
+        HandleDockedInput(typing);
 }
 
 void Game::PlayScriptedClicks()
@@ -729,6 +828,8 @@ void Game::DrawPerfOverlay()
 void Game::SetPilotName(const std::string& n, const std::string& server)
 {
     reviewLayout_ = false;
+    CancelKeyEdit();
+    mutedMotion_.clear();
     corpView_ = {};
     corpMembership_ = {};
     ResetCorpFields();
@@ -832,7 +933,7 @@ void Game::CycleTarget(int dir)
     ShowSelection();
 }
 
-void Game::HandleInput(float dt)
+void Game::HandleInput(float dt, bool typing)
 {
     (void)dt;
 
@@ -868,9 +969,12 @@ void Game::HandleInput(float dt)
     // A text field that has the keyboard -- the map's name field, the range being typed --
     // takes every key: its letters are not hotkeys and its W is not thrust (#145, #297).
     // The mouse still works; only the keys are its.
-    const bool typing = desk_.KeyboardTaken();
-    auto       key = [typing](int k) { return !typing && IsKeyPressed(k); };
-    auto       held = [typing](int k) { return !typing && IsKeyDown(k); };
+    auto key = [this, typing](int k) { return !typing && IsKeyPressed(bindings_.Key(k)); };
+    auto held = [this, typing](int k)
+    {
+        const int physical = bindings_.Key(k);
+        return !typing && IsKeyDown(physical) && !mutedMotion_.count(physical);
+    };
 
     // The desk has chosen who the mouse belongs to (#297): a popup, a window, a screen, or
     // -- when none of them is under the cursor -- the world. The map and the sensor screen
@@ -901,18 +1005,13 @@ void Game::HandleInput(float dt)
     if (!typing && !IsKeyDown(KEY_LEFT_CONTROL) && !IsKeyDown(KEY_RIGHT_CONTROL))
     {
         for (int d = 0; d < 8; ++d)
-            if (IsKeyPressed(KEY_ONE + d))
+            if (key(KEY_ONE + d))
                 SendAction(Proto::Act::Module{ d + 1, 0, -1, false });
-        if (IsKeyPressed(KEY_SPACE))
+        if (key(KEY_SPACE))
         {
             SendAction(Proto::Act::Module{ 0, 1, 1, false });
             holdingFire_ = true;
         }
-    }
-    if (holdingFire_ && (typing || !IsKeyDown(KEY_SPACE)))
-    {
-        SendAction(Proto::Act::Module{ 0, 1, 0, false });
-        holdingFire_ = false;
     }
     // Next ship to look at, hostile first; L commits to the one selected, Shift+L lets go.
     if (key(KEY_TAB))
@@ -952,8 +1051,6 @@ void Game::HandleInput(float dt)
     if (key(KEY_P))  // the scanner (#346)
         desk_.Toggle(WIN_SCANNER);
 
-    if (!typing)
-        HandleMapKeys();
     // The sensor screen (#123); Esc closes it too (HandleEscape).
     if (key(KEY_V))
     {
@@ -1117,7 +1214,7 @@ void Game::DriveStartDock()
 
 // Docked, the ship takes no orders but leaving; the windows still open and close by key,
 // and the menu bar opens what has been closed (#297).
-void Game::HandleDockedInput()
+void Game::HandleDockedInput(bool typing)
 {
     startDockFrames_ = -1;  // --dock has done its job
     {
@@ -1125,13 +1222,12 @@ void Game::HandleDockedInput()
         Ui::MouseScope scope(desk_.Owns(WIN_CONTEXT));
         contextMenu_.Update();
     }
-    if (desk_.KeyboardTaken())  // a number being typed into the market is not a hotkey
+    if (typing)  // a number being typed into the market is not a hotkey
         return;
-    if (IsKeyPressed(KEY_J))
+    if (IsKeyPressed(bindings_.Key(KEY_J)))
         desk_.Toggle(WIN_MISSIONS);
-    if (IsKeyPressed(KEY_I))
+    if (IsKeyPressed(bindings_.Key(KEY_I)))
         desk_.Toggle(WIN_INVENTORY);
-    HandleMapKeys();
 }
 
 void Game::Undock()

@@ -15,9 +15,9 @@ bool NeedsDocking(const Mission& m)
 }
 
 // Where a mission goes back to, by name when it is in this system.
-std::string Destination(const Mission& m)
+std::string Destination(const Mission& m, const Keys& keys)
 {
-    return m.handInName.empty() ? std::string("its station, in another system (map, G)")
+    return m.handInName.empty() ? "its station, in another system (map, " + keys.map + ")"
                                 : m.handInName;
 }
 
@@ -35,9 +35,16 @@ Prompt Make(Step step, std::string text, int pointAt = 0, bool missionsWindow = 
     p.missionsWindow = missionsWindow;
     return p;
 }
+
+Prompt HandIn(const Mission& m, const Keys& keys)
+{
+    return Make(Step::HandIn,
+                "Hand in " + Quoted(m.title) + " in the Missions window (" + keys.missions + ")", 0,
+                true);
+}
 }  // namespace
 
-Prompt Next(const State& s, const Flight* flight)
+Prompt Next(const State& s, const Flight* flight, const Keys& keys)
 {
     // A finished mission comes first wherever the player is: it is money waiting.
     const Mission* ready = nullptr;
@@ -51,25 +58,24 @@ Prompt Next(const State& s, const Flight* flight)
     // ...and a plan's job is paid by wire (#345): handed in from wherever the ship is.
     for (const Mission& m : s.active)
         if (m.ready && m.anywhere)
-            return Make(Step::HandIn, "Hand in " + Quoted(m.title) + " in the Missions window (J)",
-                        0, true);
+            return HandIn(m, keys);
 
     if (s.docked)
     {
         for (const Mission& m : s.active)
             if (m.ready && m.handInId == s.dockedStationId)
-                return Make(Step::HandIn,
-                            "Hand in " + Quoted(m.title) + " in the Missions window (J)", 0, true);
+                return HandIn(m, keys);
         if (s.active.empty() && s.offers > 0 && s.roomForMore)
-            return Make(Step::TakeMission, "Take a mission from the board (Missions, J)", 0, true);
+            return Make(Step::TakeMission,
+                        "Take a mission from the board (Missions, " + keys.missions + ")", 0, true);
         if (ready != nullptr)
-            return Make(Step::Undock,
-                        "Undock and take " + Quoted(ready->title) + " to " + Destination(*ready));
+            return Make(Step::Undock, "Undock and take " + Quoted(ready->title) + " to " +
+                                          Destination(*ready, keys));
         if (!s.active.empty())
         {
             const Mission& m = s.active.front();
             if (NeedsDocking(m))
-                return Make(Step::Undock, "Undock and fly to " + Destination(m));
+                return Make(Step::Undock, "Undock and fly to " + Destination(m, keys));
             return Make(Step::Undock, "Undock and " + m.needs);
         }
         return Make(Step::Undock, "No work on this board: undock and try another station");
@@ -82,7 +88,8 @@ Prompt Next(const State& s, const Flight* flight)
                         "Fly to " + ready->handInName + " and dock to hand in " +
                             Quoted(ready->title),
                         ready->handInId);
-        return Make(Step::FarHandIn, "Take " + Quoted(ready->title) + " to " + Destination(*ready));
+        return Make(Step::FarHandIn,
+                    "Take " + Quoted(ready->title) + " to " + Destination(*ready, keys));
     }
     if (!s.active.empty())
     {
@@ -95,7 +102,7 @@ Prompt Next(const State& s, const Flight* flight)
         {
             if (!m.handInName.empty())
                 return Make(Step::FlyTo, "Fly to " + m.handInName + " and dock", m.handInId);
-            return Make(Step::Work, Quoted(m.title) + ": fly to " + Destination(m));
+            return Make(Step::Work, Quoted(m.title) + ": fly to " + Destination(m, keys));
         }
         // A plan's job points at what it is about when that is here: a supply job's site, an
         // escort's hauler (#430).
@@ -103,17 +110,21 @@ Prompt Next(const State& s, const Flight* flight)
                     (m.anywhere || m.supply) && !m.handInName.empty() ? m.handInId : 0);
     }
     if (s.nearestStationId == 0)
-        return Make(Step::FindStation, "No station here: open the map (G) and jump toward one");
+        return Make(Step::FindStation,
+                    "No station here: open the map (" + keys.map + ") and jump toward one");
     const int id = s.nearestStationId;
     if (!flight)
         return Make(Step::DockForWork, "Dock at " + s.nearestStationName + " to pick up work", id);
     if (flight->busy)
         return {};
     if (flight->inReach)
-        return Make(Step::DockNow, "Press E to dock at " + s.nearestStationName + " for work", id);
+        return Make(Step::DockNow,
+                    "Press " + keys.dock + " to dock at " + s.nearestStationName + " for work", id);
     if (!flight->shown)
         return Make(Step::DockForWork,
-                    flight->selected ? "Press T to open Target" : "Press O to open Overview", id);
+                    flight->selected ? "Press " + keys.target + " to open Target"
+                                     : "Press " + keys.overview + " to open Overview",
+                    id);
     if (flight->collapsed)
         return Make(Step::DockForWork, flight->selected ? "Expand Target" : "Expand Overview", id);
     if (flight->selected)

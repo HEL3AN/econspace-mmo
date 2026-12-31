@@ -405,6 +405,7 @@ add_executable(econspace
     src/game/core/GameMap.cpp      # the galaxy map and its routes (#432)
     src/game/core/Navigation.cpp   # the map's itinerary, planned as the server plans it (#432)
     src/game/core/ChatDraft.cpp    # chat commands and the recipient of an unfinished reply (#710)
+    src/game/core/KeyBindings.cpp  # pilot shortcuts and conflicts (#719)
     src/game/core/CorpMembership.cpp  # corporation membership and invitations (#711)
     src/game/core/FirstFlight.cpp   # the host's starting systems (#712)
     src/game/core/GameWindows.cpp  # missions, radar and settings, on Ui::Layout (#297)
@@ -589,6 +590,7 @@ add_executable(tests
     tests/navigation_tests.cpp
     src/game/core/Navigation.cpp  # the map's itinerary, tested without a window (#432)
     src/game/core/ChatDraft.cpp   # the chat editor's recipient and command handling (#710)
+    src/game/core/KeyBindings.cpp  # pilot shortcuts and conflicts (#719)
     src/game/core/CorpMembership.cpp  # membership confirmations against a changing roster (#711)
     src/game/core/FirstFlight.cpp  # choices and clipping on first entry (#712)
     tests/sensor_tests.cpp
@@ -613,6 +615,7 @@ add_executable(tests
     tests/actions_tests.cpp        # one list of actions, each matched by an agent's tool (#297)
     tests/agent_args_tests.cpp     # a tool's arguments held to its schema (#425)
     src/agent/Jsonrpc.cpp          # ...which econagent's JSON-RPC layer checks
+    tests/key_bindings_tests.cpp   # key assignments and saved permutations (#719)
     tests/goal_tests.cpp           # what to do next, from the player's state (#364)
     tests/mission_list_tests.cpp   # what the missions window lists (#297)
     tests/inventory_tests.cpp      # what the inventory window lists, and what a move offers (#472)

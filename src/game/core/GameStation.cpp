@@ -193,7 +193,8 @@ void Game::DrawStationContent(const Ui::Frame& f)
                         {
                             L.Field("Storage", TextFormat("%d / %d", p.storageUsed, p.storageCap),
                                     t.colors.text);
-                            if (L.Button("inventory", "Inventory  (I)"))
+                            if (L.Button("inventory",
+                                         "Inventory  (" + bindings_.Label(KEY_I) + ")"))
                                 desk_.SetOpen(WIN_INVENTORY, true);
                         }
                         DrawLicenceOffer(L);
@@ -1142,7 +1143,7 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
                 L.Gauge("untyped", 1.0f - typed, t.colors.accent);
         }
         // Weapon groups (#619 slice 3): every weapon of the ship as it flies now, with a group to
-        // pick for it (1-4). Group 1 is what Space fires; the module bar's digits and the `module`
+        // pick for it (1-4). The fire key holds group 1 on. The module shortcuts and the `module`
         // tool switch any. The groups are kept with the design, so one applied from the library
         // comes back as it was left.
         {
@@ -1154,7 +1155,9 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
             {
                 L.Divider();
                 L.Text("Weapon groups", TextStyle::Title());
-                L.Text("Pick a group for each weapon. Space fires group 1; keys 1-8 switch a slot.",
+                L.Text("Pick a group for each weapon. In flight, hold " +
+                           bindings_.Label(KEY_SPACE) +
+                           " to fire group 1. Use the key in brackets to toggle a slot.",
                        TextStyle::Small().Tint(t.colors.dim).Wrap());
                 for (size_t k = 0; k < mods.size(); ++k)
                 {
@@ -1167,9 +1170,12 @@ void Game::DrawFitTab(Ui::Layout& L, bool wide)
                               L.Row(Box().Width(Size::Percent(0.4f)),
                                     [&]
                                     {
-                                        L.Text(TextFormat("%d  %s", (int)k + 1,
-                                                          Obs::ModuleName(m.id).c_str()),
-                                               TextStyle::Body());
+                                        const auto key =
+                                            k < 8 ? " [" + bindings_.Label(KEY_ONE + (int)k) + "]"
+                                                  : "";
+                                        L.Text(std::to_string(k + 1) + key + "  " +
+                                                   Obs::ModuleName(m.id),
+                                               TextStyle::Body().Wrap());
                                     });
                               L.Text("Group", TextStyle::Small().Tint(t.colors.dim));
                               for (int g = 1; g <= Ships::MAX_GROUPS; ++g)

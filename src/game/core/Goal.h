@@ -75,7 +75,17 @@ struct Flight
     bool stationsListed = false;
 };
 
-Prompt Next(const State& state, const Flight* flight = nullptr);
+// Labels for the controls named in the prompt. Agents keep the default wording.
+struct Keys
+{
+    std::string map = "G";
+    std::string missions = "J";
+    std::string dock = "E";
+    std::string target = "T";
+    std::string overview = "O";
+};
+
+Prompt Next(const State& state, const Flight* flight = nullptr, const Keys& keys = {});
 
 // The prompt is for learning the loop -- dock, take work, do it, hand it in -- and goes away
 // once the player has been round it this many times, or turns it off in Settings.
