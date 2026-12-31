@@ -40,6 +40,7 @@ void Desk::AddSurface(const WindowSpec& spec, bool open, Surface surface)
 
 void Desk::BeginFrame()
 {
+    painted_.clear();
     focus_.EndFrame();  // a field that was not drawn last frame lets the keyboard go
     layout_.SetTitleHeight(CurrentTheme().metrics.titleHeight);
     layout_.SetSnapDistance(CurrentTheme().metrics.snap);
@@ -225,11 +226,21 @@ bool Desk::Escape()
     return true;
 }
 
+void Desk::CoverWindows(Rectangle area)
+{
+    for (Rectangle behind : painted_)
+    {
+        const Rectangle overlap = GetCollisionRec(area, behind);
+        if (overlap.width > 0 && overlap.height > 0)
+            DrawRectangleRec(overlap, CurrentTheme().colors.backdrop);
+    }
+    painted_.push_back(area);
+}
+
 void Desk::Draw(Layer layer)
 {
-    const int              owner = layout_.Owner();
-    const bool             overlay = CurrentTheme().style.panel == PanelStyle::Overlay;
-    std::vector<Rectangle> painted;
+    const int  owner = layout_.Owner();
+    const bool overlay = CurrentTheme().style.panel == PanelStyle::Overlay;
     for (int h : layout_.Order())
     {
         if (layout_.Spec(h).layer != layer || layout_.Covered(h))
@@ -266,16 +277,10 @@ void Desk::Draw(Layer layer)
             if (overlay)
             {
                 const Rectangle area = c.instrument ? Window::ContentArea(bounds, true) : bounds;
-                if (!(c.instrument && layout_.Spec(h).instrument))
-                {
-                    for (Rectangle behind : painted)
-                    {
-                        const Rectangle overlap = GetCollisionRec(area, behind);
-                        if (overlap.width > 0 && overlap.height > 0)
-                            DrawRectangleRec(overlap, CurrentTheme().colors.backdrop);
-                    }
-                }
-                painted.push_back(area);
+                if (c.instrument && layout_.Spec(h).instrument)
+                    painted_.push_back(area);
+                else
+                    CoverWindows(area);
             }
             it.window->Draw(bounds, c, &focus_, layout_.Spec(h).id);
         }

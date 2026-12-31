@@ -679,8 +679,18 @@ Use compact Overview as the reference. `DrawSurface` draws a single layer for th
 title and content of a window. Compact Overview keeps this layer too. `SurfaceColor`
 uses the theme backdrop at 88% opacity. The fade ends inside the leading padding
 so text keeps its contrast even over a bright station. The desk masks intersections
-between ordinary windows to keep text from showing through. Window controls appear
-on hover and stay visible while pinned or collapsed.
+between ordinary windows to keep text from showing through. Track the windows
+actually drawn from BeginFrame through the last overlay, including when the HUD
+passes through the screen treatment. The menu strip calls `Desk::CoverWindows`
+with its visible bounds so a window under it cannot show text between its
+shortcuts. The rest of the strip stays transparent. Window controls appear on
+hover and stay visible while pinned or collapsed.
+
+Each new ship loss reveals the existing report and starts its scroll at the top.
+Keep the way back to station or flight outside the scroll. Pause the mission
+prompt and pointer only while the report is expanded. Show the hull and fit
+value, cargo units and actual payout separately. A zero payout says nothing
+about coverage and the snapshot does not say whether a wreck survived.
 
 Use the title face and a rule below it. Use mixed-case labels for commands and
 `CommandFill` for their idle, hover, selected and disabled states inside windows.
