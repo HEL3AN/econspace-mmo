@@ -830,6 +830,11 @@ void Game::SetPilotName(const std::string& n, const std::string& server)
     reviewLayout_ = false;
     CancelKeyEdit();
     mutedMotion_.clear();
+    missionOffer_ = 0;
+    activeMission_ = 0;
+    handInRequested_ = -1;
+    missionRequestTime_ = -1.0;
+    missionDetails_.clear();
     corpView_ = {};
     corpMembership_ = {};
     ResetCorpFields();
@@ -1205,7 +1210,7 @@ void Game::DriveStartDock()
         SendAction(Proto::Act::Dock{});
     else if (!playerShip_->IsWarping() && !playerShip_->IsAutopilotOn())
     {
-        if (best > 20000.0f)
+        if (best > Actions::DOCK_WARP_DISTANCE)
             OrderWarp(nearest->GetPosition(), nearest->GetSize() + 60.0f);
         else
             OrderAutopilot(nearest->GetPosition(), nearest->GetSize() + 60.0f);
@@ -1423,16 +1428,17 @@ void Game::Perform(const Actions::Action& a, int targetId, Vector2 point)
         case Verb::Accept:
         case Verb::HandIn:
         {
+            // A second press on a changing board must not take the next offer or
+            // submit a second hand-in against the same active index.
+            if (MissionPending())
+                return;
+            missionRequestTime_ = snapshot_.time;
             if (a.verb == Verb::Accept)
                 SendAction(Proto::Act::AcceptOffer{ a.mission });
             else
-                SendAction(Proto::Act::CompleteMission{ a.mission });
-            // Once round the loop: the goal prompt goes after a few (#364). Counted when
-            // the player asks, which is offered only when the server says it would work.
-            if (a.verb == Verb::HandIn && Ui::GoalLearned() < Goal::LEARNED_AFTER)
             {
-                Ui::SetGoalLearned(Ui::GoalLearned() + 1);
-                SaveSettings();
+                handInRequested_ = a.mission;
+                SendAction(Proto::Act::CompleteMission{ a.mission });
             }
             return;
         }

@@ -35,6 +35,7 @@ struct State
     int                  offers = 0;            // on the docked station's board
     bool                 roomForMore = true;    // fewer missions taken than the most one may have
     std::vector<Mission> active;                // in the order the server lists them
+    int                  selected = 0;          // active row the pilot chose
     int                  nearestStationId = 0;  // the nearest station in this system, 0 if none
     std::string          nearestStationName;
 };
@@ -86,6 +87,25 @@ struct Keys
 };
 
 Prompt Next(const State& state, const Flight* flight = nullptr, const Keys& keys = {});
+
+// What the player can actually do on the desk (#7). An agent has no such desk.
+// The board may be a tab, a collapsed window, or closed for the whole trip.
+struct Board
+{
+    bool shown = false;
+    bool collapsed = false;
+    bool offers = false;
+    bool fits = true;
+    bool readySelected = false;
+    bool localDelivery = false;
+    bool busy = false;
+    bool inReach = false;
+    bool warpOffered = false;
+    bool stationShown = true;
+    bool stationCollapsed = false;
+};
+
+Prompt Guide(Prompt goal, const Board& board, const Keys& keys = {});
 
 // The prompt is for learning the loop -- dock, take work, do it, hand it in -- and goes away
 // once the player has been round it this many times, or turns it off in Settings.

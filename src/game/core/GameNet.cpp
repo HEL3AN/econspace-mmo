@@ -8,6 +8,7 @@
 #include "core/Game.h"
 
 #include "sim/InventoryList.h"
+#include "sim/MissionList.h"
 #include "core/Archetype.h"
 #include "sim/PlayerStep.h"
 
@@ -24,6 +25,7 @@
 #include "entities/Structure.h"
 #include "economy/Resource.h"
 #include "ui/Button.h"
+#include "ui/Theme.h"
 #include "ui/UiTheme.h"
 #include "ui/Window.h"
 #include "render/Textures.h"
@@ -34,6 +36,16 @@
 #include <algorithm>
 #include <fstream>
 #include <set>
+
+// Wait for a hand-in to leave the active list. A refusal leaves it unchanged,
+// so allow a retry after five seconds of fresh server snapshots. A stalled
+// connection cannot release the guard. Accept uses a stable number and only
+// needs protection from a double click.
+bool Game::MissionPending() const
+{
+    return missionRequestTime_ >= 0.0 &&
+           snapshot_.time - missionRequestTime_ < (handInRequested_ >= 0 ? 5.0 : 0.5);
+}
 
 void Game::BuildNetworkBeams()
 {
@@ -405,7 +417,43 @@ void Game::BuildClientSnapshot()
     {
         // What the next delta is based on: once per frame, however many arrived.
         clientLink_->Send(Proto::EncodeAck({ snapIn_.Latest() }));
+        // The board is shared. Only a change to this pilot's active work can
+        // advance the guide. A vanished offer may have gone to somebody else.
+        const bool  teaching = Goal::Shown(Ui::GoalSetting(), Ui::GoalLearned());
+        const auto& old = snapshot_.missionActive;
+        if (old.size() != incoming.missionActive.size())
+        {
+            const bool paid = MissionList::HandInPaid(snapshot_, incoming, handInRequested_);
+            ++missionRevision_;
+            if (activeMission_ >= 0 && activeMission_ < (int)old.size())
+                activeMission_ =
+                    std::max(0, MissionList::ActiveIndex(incoming, old[activeMission_]));
+            if (handInRequested_ >= 0 && handInRequested_ < (int)old.size())
+                handInRequested_ =
+                    paid ? -1 : MissionList::ActiveIndex(incoming, old[handInRequested_]);
+            if (paid && Ui::GoalLearned() < Goal::LEARNED_AFTER)
+            {
+                Ui::SetGoalLearned(Ui::GoalLearned() + 1);
+                SaveSettings();
+            }
+            if (teaching && snapshot_.player.docked && incoming.player.docked &&
+                snapshot_.player.dockedStationId == incoming.player.dockedStationId)
+            {
+                if (snapshot_.missionActive.empty())
+                {
+                    missionsTab_ = 0;
+                    activeMission_ = 0;
+                }
+                else if (paid && incoming.missionActive.empty() && !incoming.missionOffers.empty())
+                {
+                    missionsTab_ = 1;
+                    missionOffer_ = 0;
+                }
+            }
+        }
         snapshot_ = std::move(incoming);
+        if (!MissionPending())
+            handInRequested_ = -1;
         // The map's itinerary follows the ship: a hop made, a waypoint passed, the order's
         // word on how it goes (#432). Written only when it changed.
         if (navigation_.Observe(snapshot_, universe_, NavigationMass()))
@@ -504,9 +552,13 @@ void Game::BuildClientSnapshot()
                         desk_.Layout().Spec(h).layer == Ui::Layer::Panels)
                         openBeforeDock_.push_back(desk_.Layout().Spec(h).id);
                 desk_.SetOpen(WIN_STATION, true);
-                bool ready = false;
-                for (const Proto::MissionView& m : snapshot_.missionActive)
-                    ready = ready || m.completable;
+                missionOffer_ = 0;
+                const auto& active = snapshot_.missionActive;
+                const auto  done = std::find_if(active.begin(), active.end(),
+                                                [](const auto& m) { return m.completable; });
+                const bool  ready = done != active.end();
+                if (ready)
+                    activeMission_ = (int)(done - active.begin());
                 if (ready || !snapshot_.missionOffers.empty())
                 {
                     stationBoard_ = !desk_.IsOpen(WIN_MISSIONS);

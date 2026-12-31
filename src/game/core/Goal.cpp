@@ -46,6 +46,9 @@ Prompt HandIn(const Mission& m, const Keys& keys)
 
 Prompt Next(const State& s, const Flight* flight, const Keys& keys)
 {
+    // Keep the destination and the controls on the same row. An agent has no
+    // selection, and a board that just shrank can have lost the selected row.
+    const int row = s.selected >= 0 && s.selected < (int)s.active.size() ? s.selected : 0;
     // A finished mission comes first wherever the player is: it is money waiting.
     const Mission* ready = nullptr;
     for (const Mission& m : s.active)
@@ -73,7 +76,7 @@ Prompt Next(const State& s, const Flight* flight, const Keys& keys)
                                           Destination(*ready, keys));
         if (!s.active.empty())
         {
-            const Mission& m = s.active.front();
+            const Mission& m = s.active[row];
             if (NeedsDocking(m))
                 return Make(Step::Undock, "Undock and fly to " + Destination(m, keys));
             return Make(Step::Undock, "Undock and " + m.needs);
@@ -93,7 +96,7 @@ Prompt Next(const State& s, const Flight* flight, const Keys& keys)
     }
     if (!s.active.empty())
     {
-        const Mission& m = s.active.front();
+        const Mission& m = s.active[row];
         // The goods aboard and the site in this system: it is what to fly to (#429).
         if (m.supply && m.aboard && m.handInId != 0 && !m.handInName.empty())
             return Make(Step::FlyTo, "Fly to " + m.handInName + " to deliver " + Quoted(m.title),
@@ -134,6 +137,53 @@ Prompt Next(const State& s, const Flight* flight, const Keys& keys)
     if (!flight->stationsListed)
         return Make(Step::DockForWork, "Choose Go in Overview to see stations", id);
     return Make(Step::DockForWork, "Select " + s.nearestStationName + " in Overview", id);
+}
+
+Prompt Guide(Prompt goal, const Board& b, const Keys& keys)
+{
+    if (b.busy)
+        return {};
+    if (goal.step == Step::Undock && b.localDelivery)
+    {
+        if (!b.stationShown)
+            goal.text = "Open Station to undock";
+        else if (b.stationCollapsed)
+            goal.text = "Expand Station to undock";
+        else
+            goal.text = "Cargo aboard. Click Undock in Station";
+        return goal;
+    }
+
+    const bool route = goal.step == Step::FlyTo && b.localDelivery;
+    if (route && b.inReach)
+        return Make(Step::DockNow, "Press " + keys.dock + " to dock for delivery", goal.pointAt);
+    if (!route && goal.step != Step::TakeMission && goal.step != Step::HandIn)
+        return goal;
+
+    if (!b.shown)
+        goal.text =
+            "Press " + keys.missions + (route ? " for delivery controls" : " to open Missions");
+    else if (b.collapsed)
+        goal.text = "Expand Missions";
+    else if (goal.step == Step::TakeMission)
+    {
+        if (!b.offers)
+            goal.text = "Choose Offers in Missions";
+        else if (!b.fits)
+            goal.text = "Hold too full. Choose another offer";
+        else
+            goal.text = b.localDelivery ? "Click Accept to load the parcel"
+                                        : "Choose a job and click Accept";
+    }
+    else if (b.offers)
+        goal.text = "Choose Active in Missions";
+    else if (route)
+        goal.text =
+            b.warpOffered ? "In Missions, click Warp to" : "Click Follow station in Missions";
+    else
+        goal.text =
+            b.readySelected ? "Click Hand in to collect your pay" : "Select a ready mission";
+    return goal;
 }
 
 bool Shown(bool setting, int handedIn)

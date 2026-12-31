@@ -350,6 +350,30 @@ Proto::MissionView Job(MissionType type, int giver, int dest, int target, int pr
 
 }  // namespace
 
+TEST_CASE("NEXT names the actual offer and active index without window bindings (#7)")
+{
+    Docked d;
+    auto   offer = Job(MissionType::Delivery, 3, 44, 4, 0);
+    offer.resource = 0;
+    offer.offerId = 42;
+    d.s.player.cargoCap = 500;
+    d.s.missionOffers.push_back(Job(MissionType::Bounty, 3, 0, 3, 0));
+    d.s.missionOffers.push_back(offer);
+    CHECK(Obs::NextHint(d.v) == "Choose an offer from the station board");
+    auto& dest = d.layout[44];
+    dest.id = 44;
+    dest.kind = Proto::EntityKind::Station;
+    dest.name = "Vela Hub";
+    CHECK(Obs::NextHint(d.v) == "Take delivery [42] to Vela Hub (#44) (cargo loads on acceptance)");
+    d.s.player.cargoCap = 0;
+    CHECK(Obs::NextHint(d.v) == "Choose an offer from the station board");
+    d.s.missionActive = d.s.missionOffers;
+    d.s.missionOffers.clear();
+    d.s.player.dockedStationId = 44;
+    d.s.missionActive.back().completable = true;
+    CHECK(Obs::NextHint(d.v) == "Hand in [1] A job with complete_mission");
+}
+
 TEST_CASE("the mission list numbers what accept and complete take, and says what is missing (#109)")
 {
     Docked d;

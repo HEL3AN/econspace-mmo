@@ -49,6 +49,9 @@ struct Container
     int Room(ResourceType type) const;  // ...for one more of `type`, the ore hold counted
 };
 
+// The ship alone, without copying hangar and corporation storage for a capacity check.
+Container Hold(const Proto::PlayerView& p);
+
 // The hold first, then what is reachable here.
 std::vector<Container> Reachable(const Proto::PlayerView& p);
 // ...and in space, the cans and wrecks within loot reach that hold anything (#472), from the

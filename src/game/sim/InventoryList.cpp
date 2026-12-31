@@ -43,16 +43,21 @@ int Container::Room(ResourceType type) const
     return std::max(0, room);
 }
 
-std::vector<Container> Reachable(const Proto::PlayerView& p)
+Container Hold(const Proto::PlayerView& p)
 {
-    std::vector<Container> out;
-    Container              hold;
+    Container hold;
     hold.id = "hold";
     hold.name = "Hold";
     hold.goods = p.cargoByType;
     hold.capacity = p.cargoCap;
     hold.ore = p.oreCap;
-    out.push_back(hold);
+    return hold;
+}
+
+std::vector<Container> Reachable(const Proto::PlayerView& p)
+{
+    std::vector<Container> out;
+    out.push_back(Hold(p));
     if (p.docked && p.hangar.capacity > 0)  // (#472)
     {
         Container h;

@@ -1762,10 +1762,13 @@ void Game::DrawModuleBar(Ui::Layout& L)
              });
 }
 
-bool Game::BusyFlying() const
+bool Game::BusyFlying(int dockingAt) const
 {
+    // Following the berth is how the pilot stays in reach of a moving station.
+    const bool atBerth = dockingAt && playerShip_->GetHoldMode() == HoldMode::Follow &&
+                         playerShip_->GetHoldTargetId() == dockingAt;
     return EditingKey() || desk_.KeyboardTaken() || playerShip_->IsWarping() ||
-           playerShip_->GetHoldMode() != HoldMode::None || snapshot_.player.mining ||
+           (playerShip_->GetHoldMode() != HoldMode::None && !atBerth) || snapshot_.player.mining ||
            !snapshot_.player.locks.empty() || weaponOn_;
 }
 
@@ -2413,7 +2416,9 @@ void Game::DrawHud()
     desk_.Draw(Ui::Layer::Popup);  // the context menu, over the windows
     Ui::DrawTooltip();             // over everything the HUD draws
 
-    DrawCentreColumn(flying, goal.step == Goal::Step::DockNow);
+    // On leaving a station it is still within docking range. Don't ask a
+    // pilot following a mission to immediately dock back at the departure.
+    DrawCentreColumn(flying, goal.step == Goal::Step::DockNow || goal.step == Goal::Step::FlyTo);
 }
 
 // The bottom centre has one owner (#660): the dock prompt, the hold line and the flash are one
@@ -2453,8 +2458,19 @@ void Game::DrawCentreColumn(bool flying, bool dockHintShown)
     const int pad = (int)Ui::Px(10.0f);
     if (flashTimer_ > 0.0f)
     {
-        const int maxW = std::max(160, std::min(760, screenWidth_ - 2 * pad - 2 * (int)MenuBarW()));
-        Line      l{ {}, FONT, Ui::CurrentTheme().colors.text, true };
+        int maxW = std::max(160, std::min(760, screenWidth_ - 2 * pad - 2 * (int)MenuBarW()));
+        if (!flying)
+        {
+            // Keep a long job receipt in the space beside the station stack.
+            const int h = layout.Find(WIN_MISSIONS);
+            if (h != Ui::DeskLayout::NONE && layout.Shown(h))
+            {
+                const Rectangle r = layout.Rect(h);
+                const float     room = std::max(r.x - MenuBarW(), screenWidth_ - r.x - r.width);
+                maxW = std::min(maxW, std::max(160, (int)room - 4 * pad));
+            }
+        }
+        Line               l{ {}, FONT, Ui::CurrentTheme().colors.text, true };
         std::string        cur;
         std::istringstream words(flashMsg_);
         for (std::string w; words >> w;)
