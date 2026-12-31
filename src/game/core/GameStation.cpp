@@ -524,33 +524,43 @@ void Game::DrawLossContent(const Ui::Frame& f)
     Ui::Layout&            L = lossLayout_;
     const Proto::LossView& loss = snapshot_.player.loss;
     const std::string starter = GetShipCatalog().empty() ? "starter" : GetShipCatalog()[0].name;
+    const bool        docked = mode_ != GameMode::Flying;
     L.Begin(f);
-    L.Column(Box().Grow().Gap(t.metrics.rowGap),
+    const float room = f.Area().width / L.ScaleFactor() - L.ScrollGutter();
+    auto        line = [&](const std::string& text, TextStyle style)
+    { L.Text(L.BreakLongWords(text, style, room), style.Wrap()); };
+    L.Column(Box().Grow().Gap(t.metrics.gap),
              [&]
              {
-                 L.Text(TextFormat("Your %s was destroyed", loss.hull.c_str()),
-                        TextStyle::Title().Tint(t.colors.warn));
-                 L.Field("Where", loss.system, t.colors.text);
-                 if (loss.value > 0.0)
-                     L.Field("Lost", TextFormat("the hull and its fit, %.0f cr", loss.value),
+                 // A fresh report starts at the top even if the previous one was scrolled.
+                 L.Scroll(
+                     Box().Id("report", loss.seq).Grow().Gap(t.metrics.rowGap),
+                     [&]
+                     {
+                         line(loss.hull + " destroyed", TextStyle::Heading().Tint(t.colors.warn));
+                         line("Lost in " + loss.system, TextStyle::Body());
+                         L.Divider();
+                         L.Field("Hull and fit", TextFormat("%.0f cr", loss.value), t.colors.text);
+                         L.Field(
+                             "Cargo lost",
+                             TextFormat("%d %s", loss.cargo, loss.cargo == 1 ? "unit" : "units"),
                              t.colors.text);
-                 else
-                     L.Field("Lost", "nothing of value: the starter is free", t.colors.dim);
-                 if (loss.cargo > 0)
-                     L.Field("Cargo lost", TextFormat("%d units", loss.cargo), t.colors.text);
-                 if (loss.paid > 0.0)
-                     L.Field("Insurance paid", TextFormat("%.0f cr", loss.paid), t.colors.good);
-                 else if (loss.value > 0.0)
-                     L.Field("Insurance", "none: nothing paid", t.colors.warn);
-                 L.Field("You woke", loss.wokeAt.empty() ? std::string("in space") : loss.wokeAt,
-                         t.colors.text);
-                 L.Divider();
-                 L.Text(TextFormat("You fly the %s now: it is free, and always in the hangar. "
-                                   "A wreck where you fell holds a share of what was lost. "
-                                   "Insure a ship in the hangar before you take it out.",
-                                   starter.c_str()),
-                        TextStyle::Small().Tint(t.colors.dim).Wrap());
-                 if (L.Button("ok", "Understood", true))
+                         L.Field("Insurance paid", TextFormat("%.0f cr", loss.paid),
+                                 loss.paid > 0.0 ? t.colors.good : t.colors.text);
+                         L.Divider();
+                         line("Free replacement", TextStyle::Caption().Tint(t.colors.dim));
+                         line(starter, TextStyle::Strong());
+                         line(loss.wokeAt.empty() ? "You woke in space."
+                                                  : "You woke at " + loss.wokeAt + ".",
+                              TextStyle::Body());
+                         // Only the server knows whether anything survived the loss.
+                         if (loss.value > 0.0 || loss.cargo > 0)
+                             line("If a wreck remains, any pilot can salvage it.",
+                                  TextStyle::Small().Tint(t.colors.dim));
+                     });
+                 if (L.Button("ok", docked ? "Back to station" : "Back to flight",
+                              Ui::ButtonRole::Primary, true,
+                              docked ? Ui::Icon::Station : Ui::Icon::Flight))
                      desk_.SetOpen(WIN_LOSS, false);
              });
     L.End();

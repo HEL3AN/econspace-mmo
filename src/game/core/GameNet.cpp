@@ -421,7 +421,7 @@ void Game::BuildClientSnapshot()
     if (p.loss.seq > lossSeen_)
     {
         lossSeen_ = p.loss.seq;
-        desk_.SetOpen(WIN_LOSS, true);
+        desk_.Reveal(WIN_LOSS);
     }
     {
         // RECONCILIATION (Gambetta), in core/Prediction.h: drop what the snapshot acks,

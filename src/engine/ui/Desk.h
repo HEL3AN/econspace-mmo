@@ -61,6 +61,9 @@ public:
     // Draws the open windows and surfaces of one layer that the desk draws, bottom to top.
     // What a screen covers is not drawn (WindowSpec::covers).
     void Draw(Layer layer);
+    // For a transparent surface such as the menu strip. Hide only the parts of
+    // earlier windows it crosses, and let higher windows cover it in turn.
+    void CoverWindows(Rectangle area);
     // Writes the layout if a window moved, opened or closed since the last call.
     void Persist();
 
@@ -116,18 +119,19 @@ private:
 
     void Close(int h);
 
-    DeskLayout        layout_;
-    Focus             focus_;
-    std::vector<Item> items_;  // by handle
-    int               dragging_ = DeskLayout::NONE;
-    bool              resizing_ = false;             // the drag is of the corner, not the title bar
-    int               tabPress_ = DeskLayout::NONE;  // a tab held, not yet pulled out
-    int               lastTitle_ = DeskLayout::NONE;  // for a double click on a title
-    double            lastTitleTime_ = -1.0;
-    Vector2           dragOffset_{ 0.0f, 0.0f };
-    std::string       file_;
-    std::string       account_;
-    bool              canSave_ = false;
+    DeskLayout             layout_;
+    Focus                  focus_;
+    std::vector<Item>      items_;    // by handle
+    std::vector<Rectangle> painted_;  // window areas already drawn this frame, across layers
+    int                    dragging_ = DeskLayout::NONE;
+    bool                   resizing_ = false;  // the drag is of the corner, not the title bar
+    int                    tabPress_ = DeskLayout::NONE;   // a tab held, not yet pulled out
+    int                    lastTitle_ = DeskLayout::NONE;  // for a double click on a title
+    double                 lastTitleTime_ = -1.0;
+    Vector2                dragOffset_{ 0.0f, 0.0f };
+    std::string            file_;
+    std::string            account_;
+    bool                   canSave_ = false;
 };
 
 }  // namespace Ui

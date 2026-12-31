@@ -1591,6 +1591,8 @@ void Game::DrawMenuBar(const char* owner)
     const bool       overlay = t.style.panel == Ui::PanelStyle::Overlay;
     Ui::Layout&      L = menuLayout_;
     const Rectangle  area{ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ };
+    if (overlay)
+        desk_.CoverWindows(area);
     L.Begin(desk_.SurfaceFrame(owner, area));
 
     // Clay rounds each length separately. Budget whole pixels so even the last
@@ -2089,6 +2091,9 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
     build({ full.x + shift.x, full.y + shift.y, full.width, full.height }, !hintPass, hintPass,
           hintPass ? plateBottom : 0.0f);
     const bool overWorld = flying && t.style.panel == Ui::PanelStyle::Overlay;
+    // At very high scale even the system name can be behind a window title.
+    if (!hintPass && si && t.style.panel == Ui::PanelStyle::Overlay)
+        desk_.CoverWindows(L.BoxOf("plate"));
     L.Draw(overWorld);
     if (flying && !hintPass && si)
     {
@@ -2301,13 +2306,14 @@ void Game::DrawSpaceBrackets()
 
 void Game::DrawHud()
 {
-    if (corpMembership_.IsPending())
+    auto expanded = [&](const std::string& id)
     {
         const auto& layout = desk_.Layout();
-        const int   h = layout.Find(WIN_CORP);
-        if (hudHidden_ || h == Ui::DeskLayout::NONE || !layout.Shown(h) || layout.Collapsed(h))
-            corpMembership_.Cancel();
-    }
+        const int   h = layout.Find(id);
+        return h != Ui::DeskLayout::NONE && layout.Shown(h) && !layout.Collapsed(h);
+    };
+    if (corpMembership_.IsPending() && (hudHidden_ || !expanded(WIN_CORP)))
+        corpMembership_.Cancel();
     if (hudHidden_)
         return;
     // Docked, the windows stand in the station's hall: nothing here is about flying.
@@ -2315,7 +2321,9 @@ void Game::DrawHud()
     if (flying && !desk_.IsOpen(WIN_SENSOR))
         DrawScaleBar();  // a scale for the world view; the sensor screen states its own
     // Under the windows: one dragged over it covers it, never mixes with it.
-    const Goal::Prompt goal = CurrentGoal();
+    // Let the pilot read what happened before suggesting another mission. The hint,
+    // its reserved space and the pointer resume together when the report rolls up.
+    const Goal::Prompt goal = expanded(WIN_LOSS) ? Goal::Prompt{} : CurrentGoal();
     DrawLocation(goal, false);
     if (flying && !desk_.IsOpen(WIN_SENSOR) && !desk_.IsOpen(WIN_MAP))
         DrawSpaceBrackets();

@@ -241,6 +241,48 @@ TEST_CASE("Desk: Esc closes from the top layer down, and a station stops it")
     CHECK(h.d.Escape() == h.look);  // above the station, F10's panel still closes
 }
 
+TEST_CASE("Desk: a new loss expands the saved report above Missions at its chosen place (#713)")
+{
+    const WindowSpec missions = Panel("missions", Anchor::TopLeft, { 300, 90, 520, 500 });
+    WindowSpec       loss = Panel("loss", Anchor::Top, { 0, 120, 380, 300 });
+    loss.layer = Layer::Overlay;
+    loss.reopen = false;
+    loss.resizable = true;
+
+    DeskLayout      saved;
+    const int       board = saved.Add(missions, true);
+    const int       report = saved.Add(loss, true);
+    const Rectangle custom{ 740, 180, 420, 270 };
+    saved.SetRect(report, custom);
+    saved.Settle(report);
+    saved.SetCollapsed(report, true);
+    nlohmann::json file;
+    DeskLayout::WriteFile(file, "pilot", saved);
+    TempDir           dir;
+    const std::string path = dir.Path("layout.json");
+    std::ofstream(path) << file.dump();
+
+    Ui::Desk desk;
+    desk.AddWindow(missions, "MISSIONS", true, {});
+    desk.AddWindow(loss, "SHIP LOST", false, {});
+    desk.UseLayoutFile(path, "pilot");
+    const auto& layout = desk.Layout();
+    REQUIRE_FALSE(layout.IsOpen(report));
+    REQUIRE(layout.Collapsed(report));
+    const Vector2 overlap{ 760, 300 };
+    CHECK(layout.HitTest(overlap) == board);
+
+    desk.Reveal("loss");
+    desk.Raise("missions");  // docking brings the station's windows forward
+    CHECK(layout.Shown(board));
+    CHECK(layout.Shown(report));
+    CHECK_FALSE(layout.Collapsed(report));
+    CHECK(Equal(layout.Rect(report), custom));
+    CHECK(layout.HitTest(overlap) == report);
+    CHECK(desk.Escape());
+    CHECK(layout.HitTest(overlap) == board);
+}
+
 TEST_CASE("Desk: a moved window is where it was left after a restart at another size")
 {
     GameDesk before;
