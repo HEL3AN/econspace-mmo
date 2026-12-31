@@ -637,553 +637,620 @@ void Game::ApplyUiScale(float s)
         Ui::ChooseUserScale(s);
     else
         Ui::UseAutoUserScale(AutoUiScale());
-    if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
-        TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
+    SaveSettings();
 }
 
 void Game::SetLowGraphics(bool low)
 {
     Ui::SetLowGraphicsSetting(low);
+    SaveSettings();
+}
+
+void Game::SaveSettings() const
+{
     if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
         TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
 }
 
-// The settings window: what the display shows, how the interface is sized, and the keys.
-// Every setting here is applied as it is chosen and kept where it was kept before: the UI
-// scale in ui_settings.json, the screen treatment in look.json, the window layout in
-// ui_layout.json.
+namespace
+{
+// Keep the hint and the context together even in a resized window. Editing text
+// takes the gameplay keys, including on the map and at a station.
+void DrawKeyHelp(Ui::Layout& L, int& page)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto&              t = Ui::CurrentTheme();
+    const float              width = L.Area().width / L.ScaleFactor();
+    std::vector<std::string> tabs{ "General", "Flight", "Combat" };
+    if (L.TabsWidth(tabs) > width)
+        tabs = { "Main", "Fly", "Fight" };
+    // A stack can inherit the height of a very short chat window.
+    const bool shortStack = L.Area().height / L.ScaleFactor() < 5 * t.metrics.buttonHeight;
+    if (!shortStack)
+        L.Tabs("keySections", tabs, page);
+    const float keys = std::min(112.0f, (width - L.ScrollGutter()) * 0.4f);
+    auto        section = [&](const char* title)
+    {
+        L.Text(title, TextStyle::Caption().Wrap());
+        L.Divider();
+    };
+    auto key = [&](const char* name, const char* action)
+    {
+        L.Row(Box().GrowX().Gap(t.metrics.gap),
+              [&]
+              {
+                  L.Column(Box().Width(Ui::Size::Fixed(keys)),
+                           [&] { L.Text(name, TextStyle::Strong().Tint(t.colors.accent).Wrap()); });
+                  L.Column(Box().GrowX(), [&] { L.Text(action, TextStyle::Body().Wrap()); });
+              });
+    };
+    L.Scroll(Box().Id("commands", page).Grow().Gap(t.metrics.gap),
+             [&]
+             {
+                 if (shortStack)
+                     L.Tabs("keySections", tabs, page);
+                 if (page == 0)
+                 {
+                     section("In flight and at a station");
+                     key("Enter", "Open chat or send a message");
+                     key("I", "Cargo and storage");
+                     key("J", "Missions");
+                     key("G", "Open or close the galaxy map");
+                     key("N", "Name a selected system on the map when allowed");
+                     key("Esc", "Cancel an edit or drag, or close the top window");
+                     L.Text("Typing in a field pauses flight shortcuts.",
+                            TextStyle::Small().Tint(t.colors.dim).Wrap());
+                     section("Windows and cargo");
+                     key("Drag title", "Move a window or drop it on a title to stack tabs");
+                     key("Shift + drag", "Move a window on its own or move a whole cargo stack");
+                     section("Display");
+                     key("F9", "Frame times");
+                     key("F10", "Screen treatment");
+                     key("F11", "Borderless fullscreen");
+                 }
+                 else if (page == 1)
+                 {
+                     section("Flying");
+                     key("W / Up", "Thrust");
+                     key("S / Down", "Brake");
+                     key("A / Left", "Turn left");
+                     key("D / Right", "Turn right");
+                     key("E", "Dock within reach of a station");
+                     key("X", "Toggle the stabiliser");
+                     key("M", "Toggle the mining laser");
+                     section("View and navigation");
+                     key("Left click", "Select an object");
+                     key("Right click", "Show available actions");
+                     key("Middle drag", "Look around");
+                     key("Wheel", "Zoom over space");
+                     key("C", "Return the camera to your ship");
+                     key("O", "Overview");
+                     key("R", "Radar");
+                     key("P", "Scanner");
+                     key("V", "Switch between sensors and flight");
+                 }
+                 else
+                 {
+                     section("Targets in flight");
+                     key("Tab", "Select the next ship, hostiles first");
+                     key("Shift + Tab", "Select the previous ship");
+                     key("T", "Show or hide Target, or leave sensors for Target");
+                     key("L", "Lock the selection or make its lock active");
+                     key("Shift + L", "Release the selected or active lock");
+                     section("Guns and modules");
+                     key("F", "Toggle guns on the active lock");
+                     key("Shift + F", "Stop all guns after their current cycles");
+                     key("Space", "Hold to fire weapon group 1");
+                     key("1 to 8", "Toggle the corresponding module slot");
+                 }
+             });
+}
+}  // namespace
+
+// The tabs are local to this window. A scale, theme or key reference belongs to the machine,
+// safety to the account on the server, and the window placement to the local pilot profile.
 void Game::DrawSettingsContent(const Ui::Frame& f)
 {
     using Ui::Box;
-    using Ui::Size;
     using Ui::TextStyle;
-    const Ui::Theme& t = Ui::CurrentTheme();
-    Ui::Layout&      L = settingsLayout_;
+    const auto& t = Ui::CurrentTheme();
+    Ui::Layout& L = settingsLayout_;
+    L.Begin(f);
+    std::vector<std::string> tabs{ "Display", "Interface", "Pilot", "Keys" };
+    const float              width = f.Area().width / L.ScaleFactor();
+    if (L.TabsWidth(tabs) > width)
+        tabs = { "Screen", "UI", "Pilot", "Keys" };
+    const bool shortStack = f.Area().height / L.ScaleFactor() < 5 * t.metrics.buttonHeight;
+    L.Column(
+        Box().Grow().Gap(shortStack ? t.metrics.rowGap : t.metrics.gap),
+        [&]
+        {
+            if (L.TabsWidth(tabs) > width)
+            {
+                // A tab dropped onto a small radar can be narrower than our own minimum.
+                L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                      [&]
+                      {
+                          for (int i = 0; i < 4; ++i)
+                              if (L.Button("page" + std::to_string(i), i ? tabs[i] : "View",
+                                           settingsTab_ == i) &&
+                                  settingsTab_ != i)
+                              {
+                                  settingsTab_ = i;
+                                  reviewLayout_ = false;
+                              }
+                      });
+            }
+            else if (L.Tabs("tabs", tabs, settingsTab_))
+                reviewLayout_ = false;
+            if (settingsTab_ == 3)
+                DrawKeyHelp(L, keyPage_);
+            else if (settingsTab_ == 2)
+                DrawPilotSettings(L);
+            else
+                L.Scroll(
+                    Box().Grow().Id(settingsTab_ == 0 ? "display" : "interface").Gap(t.metrics.gap),
+                    [&]
+                    {
+                        if (settingsTab_ == 0)
+                            DrawDisplaySettings(f, L);
+                        else
+                            DrawInterfaceSettings(f, L);
+                    });
 
+            if (!shortStack)
+                L.Text(std::string(Version::NAME) + "  (" + Version::NUMBER + ")",
+                       TextStyle::Small().Tint(t.colors.dim));
+        });
+    L.End();
+    L.Draw();
+}
+
+void Game::DrawDisplaySettings(const Ui::Frame& f, Ui::Layout& L)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto& t = Ui::CurrentTheme();
+    const float width = L.Area().width / L.ScaleFactor() - L.ScrollGutter();
+    const bool  wide = width >= 440.0f;
+    auto        hint = [&](const std::string& text, Color c)
+    { L.Text(text, TextStyle::Small().Tint(c).Wrap()); };
+    auto form = [&](const char* title, auto controls)
+    {
+        if (width >= 300.0f)
+            L.FormRow(title, controls);
+        else
+        {
+            L.Text(title, TextStyle::Label().Wrap());
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap).Align(Ui::Align::Start, Ui::Align::Center),
+                  controls);
+        }
+    };
+    L.Text("Window size", TextStyle::Caption());
     struct Res
     {
         int w, h;
     };
-    static const Res   modes[] = { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 } };
-    static const float scales[] = { 1.0f, 1.25f, 1.5f, 2.0f };
-    // The keys, as HandleInput reads them. Not rebindable yet; this is the list to learn.
-    static const char* const keys[][2] = {
-        { "W  /  Up", "Thrust" },
-        { "S  /  Down", "Brake" },
-        { "A D  /  Left Right", "Turn" },
-        { "E", "Dock, near a station" },
-        { "X", "Stabiliser" },
-        { "M", "Mining laser" },
-        { "Tab / Shift+Tab", "Select next or previous ship" },
-        { "L", "Lock selection or make its lock active" },
-        { "Shift+L", "Release selected lock or active lock" },
-        { "F / Shift+F", "Toggle guns / stop all guns" },
-        { "Space", "Hold to fire weapon group 1" },
-        { "1 - 8", "Toggle a module slot" },
-        { "P", "Scanner" },
-        { "C", "Camera back to the ship" },
-        { "Middle drag", "Look around" },
-        { "Wheel", "Zoom" },
-        { "T", "Target" },
-        { "O", "Overview" },
-        { "R", "Radar" },
-        { "J", "Missions" },
-        { "I", "Cargo" },
-        { "G", "Galaxy map" },
-        { "N", "Name this system, on the map" },
-        { "V", "Sensor screen" },
-        { "Esc", "Close what is on top" },
-        { "F9", "What a frame costs" },
-        { "F10", "Screen treatment" },
-        { "F11", "Fullscreen" },
-    };
+    static const Res modes[] = { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 } };
+    Box              group = Box().GrowX().Gap(t.metrics.rowGap);
+    if (width < 300.0f)
+        group.Column();
+    L.Open(group);
+    for (int i = 0; i < 3; i++)
+    {
+        const Res& r = modes[i];
+        const bool current = screenWidth_ == r.w && screenHeight_ == r.h;
+        if (L.Button("res" + std::to_string(i), TextFormat("%d x %d", r.w, r.h), current))
+            ApplyResolution(r.w, r.h);
+    }
+    L.Close();
+    const bool fs = IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
+    form("Fullscreen",
+         [&]
+         {
+             if (L.Button("fullscreen", fs ? "On" : "Off", fs))
+                 ToggleBorderlessWindowed();
+         });
+    L.Tooltip("fullscreen", "Borderless, the size of the monitor (F11)");
 
-    // The scale's slider moves a draft; letting go applies it. Applied while held, the
-    // window would grow under the cursor and the slider run away from it.
+    L.Divider();
+    L.Text("Graphics", TextStyle::Caption());
+    const bool low = Ui::LowGraphicsSetting();
+    form("Low graphics",
+         [&]
+         {
+             if (L.Button("lowGraphics", low ? "On" : "Off", low))
+                 SetLowGraphics(!low);
+         });
+    L.Tooltip("lowGraphics", "Use 2D and skip screen effects on a slower GPU.");
+    if (low)
+    {
+        hint("Stations and structures use 2D. Screen effects and blur are off. "
+             "Paint is capped at 0.5 MP. Turn off Low graphics to restore "
+             "your settings.",
+             t.colors.dim);
+    }
+    else
+    {
+        const bool on = treatment_.Config().enabled;
+        form("Screen treatment",
+             [&]
+             {
+                 if (L.Button("treat", on ? "On" : "Off", on))
+                 {
+                     treatment_.Config().enabled = !on;
+                     SaveTreatment();
+                 }
+                 if (L.Button("tune", "Tune...", desk_.IsOpen(WIN_LOOK)))
+                     desk_.Toggle(WIN_LOOK);
+             });
+        L.Tooltip("tune", "Every pass of the treatment, one by one (F10)");
+        if (!treatment_.Available())
+            hint("This machine compiled none of its shaders: the picture is drawn "
+                 "without it.",
+                 t.colors.warn);
+
+        L.Divider();
+        L.Text("Detail", TextStyle::Caption());
+        // How large a planet or a station may be painted at full detail (#553).
+        // Presets and the two values; kept on this machine, never sent.
+        struct Preset
+        {
+            const char* name;
+            float       mp;
+        };
+        static const Preset    presets[] = { { "Laptop", 0.5f },
+                                             { "Desktop", 1.0f },
+                                             { "High", 2.0f } };
+        const GraphicsSettings graphics = CurrentGraphics(treatment_.Config());
+        if (!budgetDragging_)
+        {
+            paintDraft_ = graphics.paintBudget;
+            builtDraft_ = graphics.builtBudget;
+        }
+        form("Paint quality",
+             [&]
+             {
+                 // Four in a line when there is room, two by two otherwise.
+                 struct Choice
+                 {
+                     std::string id, label;
+                     bool        on;
+                     float       mp;  // 0: the look's own
+                 };
+                 std::vector<Choice> choices;
+                 for (int i = 0; i < 3; i++)
+                     choices.push_back(
+                         { "paintPreset" + std::to_string(i), presets[i].name,
+                           Ui::PaintBudgetSetting() > 0.0f &&
+                               std::fabs(graphics.paintBudget - presets[i].mp) < 0.001f &&
+                               std::fabs(graphics.builtBudget - presets[i].mp) < 0.001f,
+                           presets[i].mp });
+                 choices.push_back(
+                     { "paintDefault", "Default",
+                       Ui::PaintBudgetSetting() <= 0.0f && Ui::BuiltBudgetSetting() <= 0.0f,
+                       0.0f });
+                 const size_t perRow = wide ? 4 : 2;
+                 L.Column(Box().GrowX().Gap(t.metrics.rowGap),
+                          [&]
+                          {
+                              for (size_t r = 0; r < choices.size(); r += perRow)
+                                  L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                                        [&]
+                                        {
+                                            for (size_t i = r;
+                                                 i < std::min(r + perRow, choices.size()); i++)
+                                            {
+                                                const Choice& c = choices[i];
+                                                if (!L.Button(c.id, c.label, c.on))
+                                                    continue;
+                                                Ui::SetPaintBudgetSetting(c.mp);
+                                                Ui::SetBuiltBudgetSetting(c.mp);
+                                                SaveSettings();
+                                            }
+                                        });
+                          });
+             });
+        L.Tooltip("paintDefault", "What the game ships with (look.json)");
+        form("Planets and stars",
+             [&]
+             {
+                 if (L.Slider("paintBudget", paintDraft_, Ui::MIN_PAINT_BUDGET,
+                              Ui::MAX_PAINT_BUDGET, true))
+                 {
+                     budgetDragging_ = true;
+                     Ui::SetPaintBudgetSetting(paintDraft_);
+                 }
+                 L.Text(TextFormat("%.2f MP", paintDraft_), TextStyle::Body());
+             });
+        form("Stations and ships",
+             [&]
+             {
+                 if (L.Slider("builtBudget", builtDraft_, Ui::MIN_PAINT_BUDGET,
+                              Ui::MAX_PAINT_BUDGET, true))
+                 {
+                     budgetDragging_ = true;
+                     Ui::SetBuiltBudgetSetting(builtDraft_);
+                 }
+                 L.Text(TextFormat("%.2f MP", builtDraft_), TextStyle::Body());
+             });
+        if (budgetDragging_ && !f.Down(MOUSE_BUTTON_LEFT))
+        {
+            budgetDragging_ = false;
+            SaveSettings();
+        }
+        hint("Detail limits in megapixels. Higher values look sharper up close and use more GPU "
+             "time.",
+             t.colors.dim);
+
+        // How stations and structures are drawn (#618): flat as ever, or as lit
+        // solids with more and more of the light worked out. This machine's.
+        {
+            const int shown = shapeBackend_.BuiltLookNow();
+            form("Built objects",
+                 [&]
+                 {
+                     L.Column(Box().GrowX().Gap(t.metrics.rowGap),
+                              [&]
+                              {
+                                  const size_t perRow = wide ? 3 : 2;
+                                  // The five looks, then the look's own.
+                                  for (int r = 0; r <= Render::BuiltLook::COUNT; r += (int)perRow)
+                                      L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                                            [&]
+                                            {
+                                                for (int i = r;
+                                                     i < std::min(r + (int)perRow,
+                                                                  Render::BuiltLook::COUNT + 1);
+                                                     i++)
+                                                {
+                                                    const bool own = i == Render::BuiltLook::COUNT;
+                                                    const bool on =
+                                                        own ? Ui::BuiltLookSetting() < 0
+                                                            : Ui::BuiltLookSetting() == i;
+                                                    if (!L.Button("builtLook" + std::to_string(i),
+                                                                  own ? "Default"
+                                                                      : Render::BuiltLook::Name(i),
+                                                                  on))
+                                                        continue;
+                                                    Ui::SetBuiltLookSetting(own ? -1 : i);
+                                                    SaveSettings();
+                                                }
+                                            });
+                              });
+                 });
+            L.Tooltip("builtLook5", "What the game ships with (look.json): shadows");
+            if (!shapeBackend_.Built3DProblem().empty())
+                hint("This machine could not make solids: built objects are "
+                     "drawn flat.",
+                     t.colors.warn);
+            else if (shapeBackend_.BuiltLookReduced())
+                hint(TextFormat("Frames were slow with stations in view: drawn as "
+                                "%s for now. Choose a look again to retry.",
+                                Render::BuiltLook::Name(shown)),
+                     t.colors.warn);
+            else
+                hint("Lighting steps down automatically if frames slow down near stations.",
+                     t.colors.dim);
+        }
+    }
+    L.Divider();
+    const bool share = Ui::SharePerfSetting();
+    form("Share performance data",
+         [&]
+         {
+             if (L.Button("shareperf", share ? "On" : "Off", share))
+             {
+                 Ui::SetSharePerfSetting(!share);
+                 SaveSettings();
+             }
+         });
+    hint("When enabled, this client sends your GPU, driver, window size, graphics settings and "
+         "frame times to this server every few minutes.",
+         t.colors.dim);
+}
+
+void Game::DrawInterfaceSettings(const Ui::Frame& f, Ui::Layout& L)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto& t = Ui::CurrentTheme();
+    const float width = L.Area().width / L.ScaleFactor() - L.ScrollGutter();
+    auto        hint = [&](const std::string& text)
+    { L.Text(text, TextStyle::Small().Tint(t.colors.dim).Wrap()); };
+
+    // Apply the slider only on release. Changing scale mid-drag moves its track.
     if (!scaleDragging_)
         scaleDraft_ = Ui::UserScale();
+    L.Text("Interface scale", TextStyle::Caption());
+    L.Row(Box().GrowX().Gap(t.metrics.gap).Align(Ui::Align::Start, Ui::Align::Center),
+          [&]
+          {
+              if (L.Slider("scale", scaleDraft_, Ui::MIN_USER_SCALE, Ui::MAX_USER_SCALE))
+                  scaleDragging_ = true;
+              L.Text(TextFormat("%.0f%%", scaleDraft_ * 100.0f), TextStyle::Body());
+          });
+    if (scaleDragging_ && !f.Down(MOUSE_BUTTON_LEFT))
+    {
+        scaleDragging_ = false;
+        ApplyUiScale(std::round(scaleDraft_ * 20.0f) / 20.0f);
+    }
 
-    const bool wide = f.Area().width >= Ui::Px(440.0f);
-    L.Begin(f);
-    L.Column(
-        Box().Grow().Gap(t.metrics.gap),
+    static const float scales[] = { 1.0f, 1.25f, 1.5f, 2.0f };
+    const int          across = width >= 265.0f ? 4 : 2;
+    for (int first = 0; first < 4; first += across)
+        L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+              [&]
+              {
+                  for (int i = first; i < first + across; ++i)
+                  {
+                      const bool current = !uiScaleLocked_ && Ui::UserScaleChosen() &&
+                                           fabsf(Ui::UserScale() - scales[i]) < 0.01f;
+                      if (L.Button("scale" + std::to_string(i),
+                                   TextFormat("%.0f%%", scales[i] * 100.0f), current))
+                          ApplyUiScale(scales[i]);
+                  }
+              });
+    const bool automatic = !Ui::UserScaleChosen() && !uiScaleLocked_;
+    if (L.Button("scaleauto", TextFormat("Automatic  %.0f%%", AutoUiScale() * 100.0f), automatic))
+        ApplyUiScale(0.0f);
+    if (uiScaleLocked_)
+        hint("Scale was set for this run. Choose one here to save it.");
+    L.Tooltip("scaleauto", TextFormat("Use the screen size and DPI. Display scale is %.0f%%.",
+                                      Ui::DisplayScale() * 100));
+    L.Divider();
+
+    L.Text("Theme", TextStyle::Caption());
+    const size_t columns = width >= 280.0f ? 2 : 1;
+    for (size_t first = 0; first < themes_.size(); first += columns)
+        L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+              [&]
+              {
+                  for (size_t i = first; i < std::min(first + columns, themes_.size()); ++i)
+                  {
+                      const std::string id = "theme" + std::to_string(i);
+                      if (L.Button(id, themes_[i].name, themes_[i].id == t.id))
+                          themeToUse_ = themes_[i].id;
+                      L.Tooltip(id, themes_[i].name);
+                  }
+              });
+    const bool blurOn = Ui::BlurSetting();
+    L.FormRow("Blur behind windows",
+              [&]
+              {
+                  if (Ui::LowGraphicsSetting())
+                      L.Text("Off in Low graphics", TextStyle::Small().Wrap());
+                  else if (L.Button("blur", blurOn ? "On" : "Off", blurOn))
+                  {
+                      Ui::SetBlurSetting(!blurOn);
+                      SaveSettings();
+                  }
+              });
+    if (!Ui::LowGraphicsSetting())
+        hint(t.style.blurs ? "Turn off background blur to reduce GPU load."
+                           : "Only themes such as Glass HUD use this setting.");
+    L.Divider();
+    L.Text("Flight aids", TextStyle::Caption());
+    const bool brackets = Ui::BracketSetting();
+    L.FormRow("Brackets in space",
+              [&]
+              {
+                  if (L.Button("brackets", brackets ? "On" : "Off", brackets))
+                  {
+                      Ui::SetBracketSetting(!brackets);
+                      SaveSettings();
+                  }
+              });
+    hint("Mark your ship and show other ships' standings in space.");
+    const bool palette = Ui::ColourBlindSetting();
+    L.FormRow("Colour-blind palette",
+              [&]
+              {
+                  if (L.Button("cblind", palette ? "On" : "Off", palette))
+                  {
+                      Ui::SetColourBlindSetting(!palette);
+                      SaveSettings();
+                  }
+              });
+    hint("Use orange and blue for standings on radar, Overview and brackets.");
+    const bool next = Ui::GoalSetting() && Ui::GoalLearned() < Goal::LEARNED_AFTER;
+    L.FormRow("What to do next",
+              [&]
+              {
+                  if (L.Button("goal", next ? "On" : "Off", next))
+                  {
+                      Ui::SetGoalSetting(!next);
+                      if (!next)
+                          Ui::SetGoalLearned(0);
+                      SaveSettings();
+                  }
+              });
+    hint("Show a hint until you finish a few missions. Turn it back on to restart the guide.");
+}
+
+void Game::DrawPilotSettings(Ui::Layout& L)
+{
+    using Ui::Box;
+    using Ui::TextStyle;
+    const auto& t = Ui::CurrentTheme();
+    const float room = L.Area().width / L.ScaleFactor() - L.ScrollGutter();
+
+    // The review occupies the same page. Its two commands always stay reachable.
+    L.Scroll(
+        Box().Id(reviewLayout_ ? "resetReview" : "pilot").Grow().Gap(t.metrics.gap),
         [&]
         {
-            L.Tabs("tabs", { "Display", "Interface", "Keys" }, settingsTab_);
-            // Which build this is, on every tab: the first thing to ask about a bug report (#400).
-            L.Text(std::string(Version::NAME) + "  (" + Version::NUMBER + ")",
-                   TextStyle::Small().Tint(t.colors.dim));
-            if (settingsTab_ == 2)
+            if (reviewLayout_)
             {
-                Ui::TableSpec table;
-                table.id = "keys";
-                table.columns = { { "key", Size::Fixed(wide ? 140.0f : 112.0f) },
-                                  { "does", Size::Grow() } };
-                table.rows = (int)(sizeof(keys) / sizeof(keys[0]));
-                table.cell = [&](int r, int c)
-                { return Ui::Cell{ keys[r][c], c == 0 ? t.colors.accent : t.colors.text }; };
-                table.tooltip = [&](int r)
-                { return std::string(keys[r][0]) + "  -  " + keys[r][1]; };
-                L.Table(table);
+                L.Text("Reset window layout?", TextStyle::Title().Tint(t.colors.warn).Wrap());
+                L.Text(L.BreakLongWords("For " + pilotName_ + " on this server.", TextStyle::Body(),
+                                        room),
+                       TextStyle::Body().Wrap());
+                L.Divider();
+                L.Text("Restore default positions, sizes and tabs. This removes your groups and "
+                       "pins and expands collapsed windows.",
+                       TextStyle::Body().Wrap());
+                L.Text("Your theme, scale, safety and other pilots' layouts stay the same.",
+                       TextStyle::Small().Tint(t.colors.dim).Wrap());
                 return;
             }
 
-            L.Scroll(
-                Box().Grow().Id("page").Gap(t.metrics.gap),
-                [&]
-                {
-                    // A form: each setting's name on the left, its controls beside it, and
-                    // what needs saying about it under the controls.
-                    auto hint = [&](const std::string& text, Color c)
-                    { L.FormRow("", [&] { L.Text(text, TextStyle::Small().Tint(c).Wrap()); }); };
-                    if (settingsTab_ == 0)
-                    {
-                        L.FormRow("Resolution",
-                                  [&]
-                                  {
-                                      // Side by side when there is room for three, one above
-                                      // the other otherwise.
-                                      Box group = Box().GrowX().Gap(t.metrics.rowGap);
-                                      if (!wide)
-                                          group.Column();
-                                      L.Open(group);
-                                      for (int i = 0; i < 3; i++)
-                                      {
-                                          const Res& r = modes[i];
-                                          const bool current =
-                                              screenWidth_ == r.w && screenHeight_ == r.h;
-                                          if (L.Button("res" + std::to_string(i),
-                                                       TextFormat("%d x %d", r.w, r.h), current))
-                                              ApplyResolution(r.w, r.h);
-                                      }
-                                      L.Close();
-                                  });
-
-                        const bool fs = IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE);
-                        L.FormRow("Fullscreen",
-                                  [&]
-                                  {
-                                      if (L.Button("fullscreen", fs ? "On" : "Off", fs))
-                                          ToggleBorderlessWindowed();
-                                  });
-                        L.Tooltip("fullscreen", "Borderless, the size of the monitor (F11)");
-
-                        const bool low = Ui::LowGraphicsSetting();
-                        L.FormRow("Low graphics",
-                                  [&]
-                                  {
-                                      if (L.Button("lowGraphics", low ? "On" : "Off", low))
-                                          SetLowGraphics(!low);
-                                  });
-                        L.Tooltip("lowGraphics", "Use 2D and skip screen effects on a slower GPU.");
-                        if (low)
-                        {
-                            hint("Stations and structures use 2D. Screen effects and blur are off. "
-                                 "Paint is capped at 0.5 MP. Turn off Low graphics to restore "
-                                 "your settings.",
-                                 t.colors.dim);
-                            return;
-                        }
-
-                        const bool on = treatment_.Config().enabled;
-                        L.FormRow("Screen treatment",
-                                  [&]
-                                  {
-                                      if (L.Button("treat", on ? "On" : "Off", on))
-                                      {
-                                          treatment_.Config().enabled = !on;
-                                          SaveTreatment();
-                                      }
-                                      if (L.Button("tune", "Tune...", desk_.IsOpen(WIN_LOOK)))
-                                          desk_.Toggle(WIN_LOOK);
-                                  });
-                        L.Tooltip("tune", "Every pass of the treatment, one by one (F10)");
-                        if (!treatment_.Available())
-                            hint("This machine compiled none of its shaders: the picture is drawn "
-                                 "without it.",
-                                 t.colors.warn);
-
-                        // How large a planet or a station may be painted at full detail (#553).
-                        // Presets and the two values; kept on this machine, never sent.
-                        struct Preset
-                        {
-                            const char* name;
-                            float       mp;
-                        };
-                        static const Preset presets[] = { { "Laptop", 0.5f },
-                                                          { "Desktop", 1.0f },
-                                                          { "High", 2.0f } };
-                        auto                saveBudgets = [&]
-                        {
-                            if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
-                                TraceLog(LOG_WARNING, "UI settings: cannot write %s",
-                                         uiSettingsPath_.c_str());
-                        };
-                        const GraphicsSettings graphics = CurrentGraphics(treatment_.Config());
-                        if (!budgetDragging_)
-                        {
-                            paintDraft_ = graphics.paintBudget;
-                            builtDraft_ = graphics.builtBudget;
-                        }
-                        L.FormRow(
-                            "Paint quality",
-                            [&]
-                            {
-                                // Four in a line when there is room, two by two otherwise.
-                                struct Choice
-                                {
-                                    std::string id, label;
-                                    bool        on;
-                                    float       mp;  // 0: the look's own
-                                };
-                                std::vector<Choice> choices;
-                                for (int i = 0; i < 3; i++)
-                                    choices.push_back(
-                                        { "paintPreset" + std::to_string(i), presets[i].name,
-                                          Ui::PaintBudgetSetting() > 0.0f &&
-                                              std::fabs(graphics.paintBudget - presets[i].mp) <
-                                                  0.001f &&
-                                              std::fabs(graphics.builtBudget - presets[i].mp) <
-                                                  0.001f,
-                                          presets[i].mp });
-                                choices.push_back({ "paintDefault", "Default",
-                                                    Ui::PaintBudgetSetting() <= 0.0f &&
-                                                        Ui::BuiltBudgetSetting() <= 0.0f,
-                                                    0.0f });
-                                const size_t perRow = wide ? 4 : 2;
-                                L.Column(
-                                    Box().GrowX().Gap(t.metrics.rowGap),
-                                    [&]
-                                    {
-                                        for (size_t r = 0; r < choices.size(); r += perRow)
-                                            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                                                  [&]
-                                                  {
-                                                      for (size_t i = r;
-                                                           i < std::min(r + perRow, choices.size());
-                                                           i++)
-                                                      {
-                                                          const Choice& c = choices[i];
-                                                          if (!L.Button(c.id, c.label, c.on))
-                                                              continue;
-                                                          Ui::SetPaintBudgetSetting(c.mp);
-                                                          Ui::SetBuiltBudgetSetting(c.mp);
-                                                          saveBudgets();
-                                                      }
-                                                  });
-                                    });
-                            });
-                        L.Tooltip("paintDefault", "What the game ships with (look.json)");
-                        L.FormRow("Planets and stars",
-                                  [&]
-                                  {
-                                      if (L.Slider("paintBudget", paintDraft_, Ui::MIN_PAINT_BUDGET,
-                                                   Ui::MAX_PAINT_BUDGET, true))
-                                      {
-                                          budgetDragging_ = true;
-                                          Ui::SetPaintBudgetSetting(paintDraft_);
-                                      }
-                                      L.Text(TextFormat("%.2f MP", paintDraft_), TextStyle::Body());
-                                  });
-                        L.FormRow("Stations and ships",
-                                  [&]
-                                  {
-                                      if (L.Slider("builtBudget", builtDraft_, Ui::MIN_PAINT_BUDGET,
-                                                   Ui::MAX_PAINT_BUDGET, true))
-                                      {
-                                          budgetDragging_ = true;
-                                          Ui::SetBuiltBudgetSetting(builtDraft_);
-                                      }
-                                      L.Text(TextFormat("%.2f MP", builtDraft_), TextStyle::Body());
-                                  });
-                        if (budgetDragging_ && !f.Down(MOUSE_BUTTON_LEFT))
-                        {
-                            budgetDragging_ = false;
-                            saveBudgets();
-                        }
-                        hint("Million pixels a body may cover before it is painted smaller and "
-                             "scaled up. A faster graphics card can take more and look sharper "
-                             "close up; a slow one wants less.",
-                             t.colors.dim);
-
-                        // How stations and structures are drawn (#618): flat as ever, or as lit
-                        // solids with more and more of the light worked out. This machine's.
-                        {
-                            const int shown = shapeBackend_.BuiltLookNow();
-                            L.FormRow(
-                                "Built objects",
-                                [&]
-                                {
-                                    L.Column(
-                                        Box().GrowX().Gap(t.metrics.rowGap),
-                                        [&]
-                                        {
-                                            const size_t perRow = wide ? 3 : 2;
-                                            // The five looks, then the look's own.
-                                            for (int r = 0; r <= Render::BuiltLook::COUNT;
-                                                 r += (int)perRow)
-                                                L.Row(
-                                                    Box().GrowX().Gap(t.metrics.rowGap),
-                                                    [&]
-                                                    {
-                                                        for (int i = r;
-                                                             i <
-                                                             std::min(r + (int)perRow,
-                                                                      Render::BuiltLook::COUNT + 1);
-                                                             i++)
-                                                        {
-                                                            const bool own =
-                                                                i == Render::BuiltLook::COUNT;
-                                                            const bool on =
-                                                                own ? Ui::BuiltLookSetting() < 0
-                                                                    : Ui::BuiltLookSetting() == i;
-                                                            if (!L.Button(
-                                                                    "builtLook" + std::to_string(i),
-                                                                    own ? "Default"
-                                                                        : Render::BuiltLook::Name(
-                                                                              i),
-                                                                    on))
-                                                                continue;
-                                                            Ui::SetBuiltLookSetting(own ? -1 : i);
-                                                            saveBudgets();
-                                                        }
-                                                    });
-                                        });
-                                });
-                            L.Tooltip("builtLook5",
-                                      "What the game ships with (look.json): shadows");
-                            if (!shapeBackend_.Built3DProblem().empty())
-                                hint("This machine could not make solids: built objects are "
-                                     "drawn flat.",
-                                     t.colors.warn);
-                            else if (shapeBackend_.BuiltLookReduced())
-                                hint(TextFormat("Frames were slow with stations in view: drawn as "
-                                                "%s for now. Choose a look again to retry.",
-                                                Render::BuiltLook::Name(shown)),
-                                     t.colors.warn);
-                            else
-                                hint("Stations, structures and outposts as lit solids, leaned "
-                                     "toward you. Basic is cheapest; shadows and occlusion cost "
-                                     "more on a weak graphics card. Drops a step by itself if "
-                                     "frames get slow.",
-                                     t.colors.dim);
-                        }
-                    }
-                    else
-                    {
-                        // How a crime is treated before it is done (#651); the pilot's, kept by
-                        // the server with the account, so it follows them to any machine.
-                        L.FormRow("Safety",
-                                  [&]
-                                  {
-                                      static const char* names[] = { "Green", "Yellow", "Red" };
-                                      for (int i = 0; i < 3; i++)
-                                          if (L.Button("safety" + std::to_string(i), names[i],
-                                                       snapshot_.player.safety == i))
-                                              SendAction(Proto::Act::SetSafety{ i });
-                                  });
-                        hint(snapshot_.player.safety == 0
-                                 ? "Green: a criminal act -- locking a lawful ship in a system "
-                                   "under law -- is refused, naming the law."
-                             : snapshot_.player.safety == 1
-                                 ? "Yellow: a criminal act is asked about first; lock again to go "
-                                   "ahead."
-                                 : "Red: criminal acts go ahead. The law, the police and the "
-                                   "flag are yours to answer.",
-                             snapshot_.player.safety == 2 ? t.colors.warn : t.colors.dim);
-                        // Every theme in data/ui_themes/; the one in use lit.
-                        // One under another: five names in a line are wider than the window.
-                        L.FormRow("Theme",
-                                  [&]
-                                  {
-                                      L.Column(Box().GrowX().Gap(t.metrics.rowGap),
-                                               [&]
-                                               {
-                                                   for (size_t i = 0; i < themes_.size(); i++)
-                                                       if (L.Button("theme" + std::to_string(i),
-                                                                    themes_[i].name,
-                                                                    themes_[i].id == t.id))
-                                                           themeToUse_ = themes_[i].id;
-                                               });
-                                  });
-                        // Off until asked for: the world is drawn into a texture and blurred
-                        // every frame, which a laptop's GPU feels (#297).
-                        const bool blurOn = Ui::BlurSetting();
-                        L.FormRow("Blur behind windows",
-                                  [&]
-                                  {
-                                      if (Ui::LowGraphicsSetting())
-                                      {
-                                          L.Text("Off in Low graphics", TextStyle::Small());
-                                          return;
-                                      }
-                                      if (L.Button("blur", blurOn ? "On" : "Off", blurOn))
-                                      {
-                                          Ui::SetBlurSetting(!blurOn);
-                                          if (uiSettingsWritable_ &&
-                                              !Ui::SaveUiSettings(uiSettingsPath_))
-                                              TraceLog(LOG_WARNING, "UI settings: cannot write %s",
-                                                       uiSettingsPath_.c_str());
-                                      }
-                                  });
-                        if (!Ui::LowGraphicsSetting())
-                            hint(t.style.blurs
-                                     ? "Blurs the view behind windows. Turn it off to reduce "
-                                       "GPU load."
-                                     : "This theme ignores blur. The setting is saved for "
-                                       "themes that support it, such as Glass HUD.",
-                                 t.colors.dim);
-                        // The instruments over the world view (#361): the marker on the
-                        // player's own ship and the standing brackets on the others.
-                        const bool bracketsOn = Ui::BracketSetting();
-                        L.FormRow(
-                            "Brackets in space",
-                            [&]
-                            {
-                                if (L.Button("brackets", bracketsOn ? "On" : "Off", bracketsOn))
-                                {
-                                    Ui::SetBracketSetting(!bracketsOn);
-                                    if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
-                                        TraceLog(LOG_WARNING, "UI settings: cannot write %s",
-                                                 uiSettingsPath_.c_str());
-                                }
-                            });
-                        hint("A mark on your ship, and on every ship in view one in the colour "
-                             "of its standing toward you.",
-                             t.colors.dim);
-                        // What the playtest learns its machines from (#363).
-                        const bool shareOn = Ui::SharePerfSetting();
-                        L.FormRow("Share performance data with the server",
-                                  [&]
-                                  {
-                                      if (L.Button("shareperf", shareOn ? "On" : "Off", shareOn))
-                                      {
-                                          Ui::SetSharePerfSetting(!shareOn);
-                                          if (uiSettingsWritable_ &&
-                                              !Ui::SaveUiSettings(uiSettingsPath_))
-                                              TraceLog(LOG_WARNING, "UI settings: cannot write %s",
-                                                       uiSettingsPath_.c_str());
-                                      }
-                                  });
-                        hint("Every few minutes: your graphics card and driver, the window size, "
-                             "these settings and frame times, sent to the server you play on. "
-                             "Nothing else about your computer.",
-                             t.colors.dim);
-                        // Orange and blue for the standings, over any theme (#362).
-                        const bool cbOn = Ui::ColourBlindSetting();
-                        L.FormRow("Colour-blind palette",
-                                  [&]
-                                  {
-                                      if (L.Button("cblind", cbOn ? "On" : "Off", cbOn))
-                                      {
-                                          Ui::SetColourBlindSetting(!cbOn);
-                                          if (uiSettingsWritable_ &&
-                                              !Ui::SaveUiSettings(uiSettingsPath_))
-                                              TraceLog(LOG_WARNING, "UI settings: cannot write %s",
-                                                       uiSettingsPath_.c_str());
-                                      }
-                                  });
-                        hint("Standings in orange and blue rather than red and green, on the "
-                             "radar, the overview and the brackets. Each is a shape as well.",
-                             t.colors.dim);
-                        // The goal prompt (#364). Turning it on again starts the count again:
-                        // a player who asks for it back wants to see it.
-                        const bool goalOn =
-                            Ui::GoalSetting() && Ui::GoalLearned() < Goal::LEARNED_AFTER;
-                        L.FormRow("What to do next",
-                                  [&]
-                                  {
-                                      if (L.Button("goal", goalOn ? "On" : "Off", goalOn))
-                                      {
-                                          Ui::SetGoalSetting(!goalOn);
-                                          if (!goalOn)
-                                              Ui::SetGoalLearned(0);
-                                          if (uiSettingsWritable_ &&
-                                              !Ui::SaveUiSettings(uiSettingsPath_))
-                                              TraceLog(LOG_WARNING, "UI settings: cannot write %s",
-                                                       uiSettingsPath_.c_str());
-                                      }
-                                  });
-                        hint("A line under the system's name with the next step, until you have "
-                             "handed in a few missions.",
-                             t.colors.dim);
-                        L.FormRow("Interface scale",
-                                  [&]
-                                  {
-                                      if (L.Slider("scale", scaleDraft_, Ui::MIN_USER_SCALE,
-                                                   Ui::MAX_USER_SCALE))
-                                          scaleDragging_ = true;
-                                      L.Text(TextFormat("%.0f%%", scaleDraft_ * 100.0f),
-                                             TextStyle::Body());
-                                  });
-                        if (scaleDragging_ && !f.Down(MOUSE_BUTTON_LEFT))
-                        {
-                            scaleDragging_ = false;
-                            ApplyUiScale(std::round(scaleDraft_ * 20.0f) / 20.0f);  // 5% steps
-                        }
-                        L.FormRow(
-                            "",
-                            [&]
-                            {
-                                // Four in a line when there is room, two by two
-                                // otherwise: in a wider face four ran off the window.
-                                Box group = Box().GrowX().Gap(t.metrics.rowGap);
-                                if (!wide)
-                                    group.Column();
-                                L.Open(group);
-                                for (int row = 0; row < (wide ? 1 : 2); row++)
-                                    L.Row(Box().GrowX().Gap(t.metrics.rowGap),
-                                          [&]
-                                          {
-                                              const int n = wide ? 4 : 2;
-                                              for (int k = 0; k < n; k++)
-                                              {
-                                                  const int   i = row * n + k;
-                                                  const float s = scales[i];
-                                                  const bool  current =
-                                                      !uiScaleLocked_ && Ui::UserScaleChosen() &&
-                                                      fabsf(Ui::UserScale() - s) < 0.01f;
-                                                  if (L.Button("scale" + std::to_string(i),
-                                                               TextFormat("%.0f%%", s * 100.0f),
-                                                               current))
-                                                      ApplyUiScale(s);
-                                              }
-                                          });
-                                L.Close();
-                            });
-                        if (uiScaleLocked_)
-                            hint("Set for this run by --uiscale; choosing one here keeps it.",
-                                 t.colors.dim);
-                        hint("Times what the display asks for, which is " +
-                                 std::string(TextFormat("%.0f%%", Ui::DisplayScale() * 100.0f)) +
-                                 " here.",
-                             t.colors.dim);
-                        // Until one is chosen, the scale is what this screen suggests (#362).
-                        const bool auto_ = !Ui::UserScaleChosen() && !uiScaleLocked_;
-                        L.FormRow("",
-                                  [&]
-                                  {
-                                      if (L.Button("scaleauto",
-                                                   TextFormat("Automatic  %.0f%%",
-                                                              AutoUiScale() * 100.0f),
-                                                   auto_))
-                                          ApplyUiScale(0.0f);
-                                  });
-                        L.Tooltip("scaleauto", "What this screen's size and DPI suggest; "
-                                               "choosing a scale above replaces it");
-
-                        L.FormRow("Windows",
-                                  [&]
-                                  {
-                                      if (L.Button("reset", "Reset layout"))
-                                          desk_.ResetLayout();
-                                  });
-                        hint("Every window back where it started: unpinned, ungrouped and out of "
-                             "its tabs.",
-                             t.colors.dim);
-                    }
-                });
+            L.Text(L.BreakLongWords(pilotName_, TextStyle::Title(), room),
+                   TextStyle::Title().Wrap());
+            L.Text("Safety on this server", TextStyle::Caption());
+            L.Row(Box().GrowX().Gap(t.metrics.rowGap),
+                  [&]
+                  {
+                      static const char* names[] = { "Green", "Yellow", "Red" };
+                      for (int i = 0; i < 3; i++)
+                          if (L.Button("safety" + std::to_string(i), names[i],
+                                       snapshot_.player.safety == i))
+                              SendAction(Proto::Act::SetSafety{ i });
+                  });
+            L.Text(snapshot_.player.safety == 0
+                       ? "Blocks criminal actions such as locking a lawful ship in protected space."
+                   : snapshot_.player.safety == 1
+                       ? "Asks before a criminal action. Repeat the action on the same target "
+                         "before the warning expires."
+                       : "Allows criminal actions without confirmation. Police can respond and you "
+                         "can be flagged.",
+                   TextStyle::Body()
+                       .Tint(snapshot_.player.safety == 2 ? t.colors.warn : t.colors.text)
+                       .Wrap());
+            L.Divider();
+            L.Text("Window layout", TextStyle::Caption());
+            L.Text("Drag a title to move its window. Drop it on another title to stack tabs. Use "
+                   "the pin to keep it in place.",
+                   TextStyle::Body().Wrap());
+            L.Text("This computer remembers your layout for this pilot and server.",
+                   TextStyle::Small().Tint(t.colors.dim).Wrap());
         });
-    L.End();
-    L.Draw();
+    if (L.Area().height / L.ScaleFactor() >= 5 * t.metrics.buttonHeight)
+        L.Divider();
+    const bool review = reviewLayout_;
+    L.Row(Box().GrowX().Gap(t.metrics.gap),
+          [&]
+          {
+              if (review)
+              {
+                  if (L.Button("cancelLayout", "Cancel"))
+                      reviewLayout_ = false;
+                  if (L.Button("confirmLayout", "Reset now", Ui::ButtonRole::Primary))
+                  {
+                      reviewLayout_ = false;
+                      desk_.ResetLayout();
+                  }
+              }
+              else
+              {
+                  // The first click is in the left half, over Cancel in the review.
+                  if (L.Button("reviewLayout", "Reset layout"))
+                  {
+                      L.ScrollToStart("resetReview");
+                      reviewLayout_ = true;
+                  }
+                  L.Spacer();
+              }
+          });
 }

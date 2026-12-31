@@ -439,7 +439,7 @@ void Game::SetupWindows()
     sensorSpec.menu = { Icon::Sensor, NavigationTools };
     desk_.AddSurface(sensorSpec, false, sensor);
 
-    WindowSpec settings = panel(WIN_SETTINGS, "Settings", "Settings: display, interface, keys",
+    WindowSpec settings = panel(WIN_SETTINGS, "Settings", "Display, interface, pilot and keys",
                                 Anchor::Top, { 0.0f, 100.0f, 360.0f, 460.0f });
     settings.resizable = true;
     settings.minSize = { 260.0f, 240.0f };
@@ -1483,8 +1483,8 @@ void Game::HandleMenuBar()
     if (!themeToUse_.empty() && Ui::UseTheme(themeToUse_))
     {
         Ui::SetThemeSetting(themeToUse_);
-        if (uiSettingsWritable_ && !Ui::SaveUiSettings(uiSettingsPath_))
-            TraceLog(LOG_WARNING, "UI settings: cannot write %s", uiSettingsPath_.c_str());
+        reviewLayout_ = false;
+        SaveSettings();
     }
     themeToUse_.clear();
 }
@@ -1892,7 +1892,7 @@ double Game::MarketFeeHere() const
 // Where a HUD block of `want`'s size goes: `want` if the desk's open windows leave it free, else
 // the nearest place that is (#660, #668). A screen that covers the view (map, sensor) is not an
 // obstacle; the bar down the left edge is.
-Rectangle Game::FreeHudSpot(Rectangle want, bool avoidTopBand) const
+Rectangle Game::FreeHudSpot(Rectangle want, bool avoidTopBand, bool* fits) const
 {
     const bool             quick = CompactMenu();
     std::vector<Rectangle> others;
@@ -1904,8 +1904,14 @@ Rectangle Game::FreeHudSpot(Rectangle want, bool avoidTopBand) const
         others.push_back({ 0.0f, 0.0f, MenuBarW(), (float)screenHeight_ });
     if (avoidTopBand && topBand_.width > 0.0f)
         others.push_back(topBand_);  // the system plate and NEXT, set first
-    Rectangle at = want;
-    if (!Ui::FreeSpot(want, others, (float)screenWidth_, (float)screenHeight_, Ui::Px(8.0f), at))
+    if (avoidTopBand && extraHint_.width > 0.0f)
+        others.push_back(extraHint_);
+    Rectangle  at = want;
+    const bool found =
+        Ui::FreeSpot(want, others, (float)screenWidth_, (float)screenHeight_, Ui::Px(8.0f), at);
+    if (fits)
+        *fits = found;
+    if (!found)
         at = Ui::LeastCovering(want, others, (float)screenWidth_, (float)screenHeight_,
                                Ui::Px(8.0f));
     return at;
@@ -1935,7 +1941,8 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
     // The block is set where the open windows leave room (#668, FreeHudSpot): measured whole
     // by the first pass, which keeps the offset that carries it there for both passes.
     static float   plateBottom = 0.0f;
-    static Vector2 shift{ 0.0f, 0.0f };
+    static Vector2 hintShift{};
+    Vector2        shift = hintShift;
     const bool     flying = mode_ == GameMode::Flying;
     const bool     quick = CompactMenu();
     const float    inset = quick ? 26.0f : t.metrics.gap;
@@ -2057,6 +2064,7 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
         plateBottom = 0.0f;
         shift = { 0.0f, 0.0f };
         topBand_ = { 0.0f, 0.0f, 0.0f, 0.0f };
+        extraHint_ = {};
         const bool hasP = plate.width > 0.0f, hasH = hint.width > 0.0f;
         if (hasP || hasH)
         {
@@ -2067,21 +2075,20 @@ void Game::DrawLocation(const Goal::Prompt& goal, bool hintPass)
             const float y1 =
                 std::max(hasP ? plate.y + plate.height : 0.0f, hasH ? hint.y + hint.height : 0.0f);
             const Rectangle want{ x0, y0, x1 - x0, y1 - y0 };
-            const Rectangle at = FreeHudSpot(want, false);
+            bool            fits = false;
+            const Rectangle at = FreeHudSpot(want, false, &fits);
             topBand_ = { at.x, at.y, want.width, want.height };
             shift = { at.x - want.x, at.y - want.y };
-            // On a very short screen the combined band can cover a row of
-            // commands. Prefer a gap for NEXT alone. The location stays behind
-            // the windows while the hint passes over them.
-            if (hasH && hasP)
+            hintShift = shift;
+            // If only NEXT fits in a gap, moving the whole column there can push
+            // the name and security off screen. Reserve space for each part.
+            if (hasH && hasP && !fits)
             {
-                const Rectangle prompt{ hint.x + shift.x, hint.y + shift.y, hint.width,
-                                        hint.height };
-                const Rectangle clear = FreeHudSpot(prompt, false);
-                shift.x += clear.x - prompt.x;
-                shift.y += clear.y - prompt.y;
-                topBand_.x += clear.x - prompt.x;
-                topBand_.y += clear.y - prompt.y;
+                topBand_ = FreeHudSpot(plate, false);
+                shift = { topBand_.x - plate.x, topBand_.y - plate.y };
+                extraHint_ = FreeHudSpot(
+                    { hint.x + shift.x, hint.y + shift.y, hint.width, hint.height }, true);
+                hintShift = { extraHint_.x - hint.x, extraHint_.y - hint.y };
             }
         }
         // Where the hint begins, from the plate as it will stand (shifted or not).
@@ -2314,6 +2321,8 @@ void Game::DrawHud()
     };
     if (corpMembership_.IsPending() && (hudHidden_ || !expanded(WIN_CORP)))
         corpMembership_.Cancel();
+    if (reviewLayout_ && (hudHidden_ || !expanded(WIN_SETTINGS)))
+        reviewLayout_ = false;
     if (hudHidden_)
         return;
     // Docked, the windows stand in the station's hall: nothing here is about flying.
