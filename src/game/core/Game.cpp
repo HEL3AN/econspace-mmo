@@ -5,6 +5,7 @@
 // so that finding "how does a click become an order" does not mean scrolling past the
 // station screen. See GameNet.cpp and GameHud.cpp.
 #include "core/Game.h"
+#include "core/FirstFlight.h"
 #include "ui/Drag.h"
 #include "render/Perf.h"
 #include "core/GameBench.h"
@@ -32,14 +33,12 @@
 #include "entities/JumpGate.h"
 #include "entities/Structure.h"
 #include "economy/Resource.h"
-#include "ui/Button.h"
 #include "ui/Controls.h"
 #include "ui/Input.h"
 #include "ui/Paint.h"
 #include "ui/UiTheme.h"
 #include "render/Textures.h"
 #include "raymath.h"
-#include <sstream>
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <string>
@@ -185,72 +184,6 @@ void Game::Run()
         screenHeight_ = GetScreenHeight();
         rig_.SetViewport((float)screenWidth_, (float)screenHeight_);
 
-        // Which windows are there at all: the station's while docked, space's while flying
-        // (#297). Then who the mouse belongs to this frame, decided once for everything: a
-        // click reaches the window in front of it and nothing behind.
-        // A board opened at docking would otherwise displace the overview on departure.
-        // Leave the pilot's own mission window alone, including a tab they took out,
-        // pinned or closed and opened again here. Check before the station tabs go away.
-        if (stationBoard_)
-        {
-            const auto& layout = desk_.Layout();
-            const int   h = layout.Find(WIN_MISSIONS);
-            if (!desk_.IsOpen(WIN_MISSIONS) || layout.Pinned(h) ||
-                (layout.Moving() && layout.Owner() == h))
-                stationBoard_ = false;
-            else if (mode_ == GameMode::Flying)
-            {
-                desk_.SetOpen(WIN_MISSIONS, false);
-                stationBoard_ = false;
-            }
-        }
-        desk_.SetContext(CTX_DOCKED, mode_ == GameMode::Docked);
-        desk_.SetContext(CTX_SPACE, mode_ == GameMode::Flying);
-        // Opened on docking for what there is to do, it is a tab of the market (#364): the
-        // station's windows came back in front of it just now, so it is brought forward.
-        if (missionsForward_)
-        {
-            missionsForward_ = false;
-            const int h = desk_.Layout().Find(WIN_MISSIONS);
-            if (h != Ui::DeskLayout::NONE && desk_.IsOpen(WIN_MISSIONS) &&
-                !desk_.Layout().Shown(h) && !desk_.Layout().Covered(h))
-                desk_.Raise(WIN_MISSIONS);
-        }
-        // --fit: after the missions, so the hangar is the tab in front of the docked stack.
-        if (fitForward_ && mode_ == GameMode::Docked)
-        {
-            fitForward_ = false;
-            hangarTab_ = 1;
-            const int h = desk_.Layout().Find(WIN_HANGAR);
-            if (!desk_.IsOpen(WIN_HANGAR))
-                desk_.SetOpen(WIN_HANGAR, true);
-            else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h) &&
-                     !desk_.Layout().Covered(h))
-                desk_.Raise(WIN_HANGAR);
-        }
-        if (marketForward_ && mode_ == GameMode::Docked)  // --market, the same way
-        {
-            marketForward_ = false;
-            const int h = desk_.Layout().Find(WIN_MARKET);
-            if (!desk_.IsOpen(WIN_MARKET))
-                desk_.SetOpen(WIN_MARKET, true);
-            else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h) &&
-                     !desk_.Layout().Covered(h))
-                desk_.Raise(WIN_MARKET);
-        }
-        // What was open before docking stays in front of what docking opens (#555): after
-        // every forward above, in the order it had.
-        if (!openBeforeDock_.empty() && mode_ == GameMode::Docked)
-        {
-            for (const std::string& id : openBeforeDock_)
-                desk_.Raise(id);
-            openBeforeDock_.clear();
-        }
-        // Last frame's menu press can change the area that takes the mouse this frame.
-        if (!choosingStart_ && !bench_)
-            HandleMenuBar();
-        desk_.BeginFrame();
-
         // Debug commands (work in any mode).
         if (IsKeyPressed(KEY_F11))
             ToggleBorderlessWindowed();
@@ -261,50 +194,13 @@ void Game::Run()
                 Render::Perf::Enable(perfOverlay_);
             perfRolled_ = GetTime();
         }
-        if (IsKeyPressed(KEY_F10))  // the screen treatment's settings (#120)
-            desk_.Toggle(WIN_LOOK);
-        HandleEscape();
-        desk_.HandleMouse();  // raising, dragging and closing windows
-        // Take the keyboard before flight hotkeys see the first letter. The field
-        // suppresses just this opening Enter, even if a draft was left in it (#710).
-        chatOpening_ = false;
-        if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !choosingStart_ && !bench_ &&
-            !hudHidden_ && !desk_.KeyboardTaken() && !desk_.IsOpen(WIN_FLYOUT) &&
-            !desk_.IsOpen(WIN_CONTEXT))
-        {
-            // A screen covering chat (map or sensors) must never leave a request
-            // to take focus later, after the pilot returns to flight.
-            const char* chat = ChatWindow();
-            const auto& layout = desk_.Layout();
-            const int   h = layout.Find(chat);
-            if (h != Ui::DeskLayout::NONE && layout.Available(h) && !layout.Covered(h))
-            {
-                desk_.Reveal(chat);
-                desk_.KeyboardFocus().Take(chat, "line");
-                chatOpening_ = true;
-            }
-        }
-        if (IsKeyPressed(KEY_F1))  // account is on the server — credit via command
-        {
-            SendAction(Proto::Act::DebugMoney{});
-        }
-        if (flashTimer_ > 0.0f)
-            flashTimer_ -= dt;
 
-        // Input (edge triggers, UI, clicks) — once per frame. Continuous ship
-        // control is also set here and read on every simulation step.
-        if (choosingStart_)
-        {
-            // nothing to fly yet: the start screen takes the clicks as it is drawn
-        }
-        else if (bench_)
-        {
-            // no input: the bench is the same frames on every run
-        }
-        else if (mode_ == GameMode::Flying)
-            HandleInput(dt);
-        else
-            HandleDockedInput();
+        // A start offer can arrive in the network pump below. Answering it also changes
+        // choosingStart_ immediately. Keep one screen in charge until the end of the frame.
+        const bool choosing = choosingStart_;
+        const bool entering = choosing || snapshot_.systemId.empty();
+        if (!entering)
+            HandlePlayInput(dt);
 
         // The simulation runs at a fixed step, separate from the render rate.
         // The accumulator is clamped against the "spiral of death" on frame drops.
@@ -316,7 +212,7 @@ void Game::Run()
             simAccumulator_ = Sim::MAX_CATCHUP_SECONDS;
         while (simAccumulator_ >= SIM_DT)
         {
-            if (mode_ == GameMode::Flying && !choosingStart_)
+            if (mode_ == GameMode::Flying && !entering)
             {
                 // CLIENT-SIDE PREDICTION of the own ship's movement (core/Prediction.h). The
                 // input is numbered, kept until the server acks it, and the ship stepped by
@@ -411,7 +307,7 @@ void Game::Run()
         // its own and blurred, before anything else is drawn this frame, and the frame then
         // draws that texture in its place. Only in flight, only when the player asked for it
         // and the theme is glass -- otherwise none of it is paid for.
-        const bool blur = mode_ == GameMode::Flying && !hudHidden_ && graphics.blur &&
+        const bool blur = !entering && mode_ == GameMode::Flying && !hudHidden_ && graphics.blur &&
                           Ui::CurrentTheme().style.blurs;
         if (blur)
             backdrop_.Capture(screenWidth_, screenHeight_, [this]() { DrawWorld(); });
@@ -433,8 +329,8 @@ void Game::Run()
         // over the berth only when the player asked for it on the interface.
         const bool useChain = treatment && (flying || treatHud) && (!shooting || shotTreated_);
 
-        if (choosingStart_)
-            DrawStartChoice();
+        if (entering)
+            DrawStartChoice(choosing);
         else
         {
             if (useChain)
@@ -453,15 +349,17 @@ void Game::Run()
         }
         Render::Perf::Mark(Render::Perf::Phase::Treatment);
 
-        if (!treatHud && !choosingStart_)
-            DrawHud();
+        if (!entering)
+        {
+            if (!treatHud)
+                DrawHud();
 
-        // Above everything, and never treated: a settings screen seen through the effect
-        // it is adjusting is a settings screen you cannot read while adjusting it.
-        desk_.Draw(Ui::Layer::Overlay);
-        TakeWorldDrop();   // a good let go over no window: jettisoned (#472)
-        Ui::Drag::Draw();  // what is being dragged, over everything (#472)
-        // Not a window: it is read, never clicked, so it takes no part in who owns the mouse.
+            // Above everything, and never treated: a settings screen seen through the effect
+            // it is adjusting is a settings screen you cannot read while adjusting it.
+            desk_.Draw(Ui::Layer::Overlay);
+            TakeWorldDrop();   // a good let go over no window: jettisoned (#472)
+            Ui::Drag::Draw();  // what is being dragged, over everything (#472)
+        }
         if (perfOverlay_)
             DrawPerfOverlay();
         Render::Perf::Mark(Render::Perf::Phase::Hud);
@@ -492,10 +390,11 @@ void Game::Run()
             }
         }
         EndDrawing();
-        desk_.Persist();  // a window moved, opened or closed: the layout is written now
+        if (!entering)
+            desk_.Persist();  // a window moved, opened or closed: the layout is written now
         Render::Perf::Mark(Render::Perf::Phase::Present);
         Render::Perf::EndFrame();
-        if (bench_ && BenchAfterFrame())
+        if (bench_ && BenchAfterFrame(drewScene))
             break;
         TelemetryAfterFrame();
 
@@ -532,75 +431,141 @@ void Game::ChooseStart(const std::string& system)
     choosingStart_ = false;  // the ship, its system and its first snapshot follow
 }
 
-// Where to begin (#342 S2): the capital of each civilisation, whose space it is and the
-// station you arrive at, and a way to leave it to chance. Drawn over the starfield, before
-// there is a ship to draw anything else round.
-void Game::DrawStartChoice()
+// Until the first snapshot, only the offer can take a click. A returning pilot
+// and an automatic start both pass straight through the waiting screen.
+void Game::DrawStartChoice(bool choosing)
 {
     for (const BgStar& s : bgStars_)
         DrawPixelV({ fmodf(s.base.x, (float)screenWidth_), fmodf(s.base.y, (float)screenHeight_) },
                    Color{ s.shade, s.shade, s.shade, 255 });
-    const float w = fminf(760.0f, (float)screenWidth_ - 32.0f);
-    const int   rows = starts_.randomOnly ? 1 : (int)starts_.options.size() + 1;
-    // Each start is its name and what to choose it by; the rows shrink to fit the screen, down
-    // to a name and two lines, and never run off it (#649).
-    const float rowH = fminf(86.0f, fmaxf(60.0f, ((float)screenHeight_ - 32.0f - 150.0f) /
-                                                     (float)fmaxf(1.0f, (float)rows)) -
-                                        8.0f);
-    const float h = 90.0f + (rowH + 8.0f) * (float)(rows - 1) + 40.0f + 24.0f;
-    const float x = ((float)screenWidth_ - w) / 2.0f,
-                y = fmaxf(16.0f, ((float)screenHeight_ - h) / 2.0f);
     const auto& t = Ui::CurrentTheme();
-    const bool  overlay = t.style.panel == Ui::PanelStyle::Overlay;
-    if (overlay)
-        Ui::DrawSurface({ x, y, w, h });
-    else
+    const float scale = Ui::Scale();
+    const auto  rows = choosing && !starts_.randomOnly ? starts_.options.size() : 0;
+    const float w = std::min(screenWidth_ - 32.0f, (rows ? 900.0f : 420.0f) * scale);
+    const float h =
+        std::min(screenHeight_ - 32.0f, (rows ? 115.0f + 65.0f * rows : 152.0f) * scale);
+    const Rectangle area{ (screenWidth_ - w) / 2, (screenHeight_ - h) / 2, w, h };
+    auto&           L = startLayout_;
+    L.Begin(Ui::Frame(area, choosing));
+    if (choosing)
     {
-        DrawRectangleRec({ x, y, w, h }, Ui::PANEL_BG);
-        DrawRectangleLinesEx({ x, y, w, h }, 1.0f, Ui::PANEL_BORDER);
+        if (const auto answer = FirstFlight::Choices(L, starts_))
+            ChooseStart(answer->system);
     }
-    Ui::Text("Where do you begin?", (int)x + 24, (int)y + 22, 26, Ui::TEXT);
-    Ui::Text(starts_.randomOnly ? "This server deals every new pilot a start."
-                                : "The capital of each civilisation, and what each is like. "
-                                  "The frontier lies beyond.",
-             (int)x + 24, (int)y + 58, 15, Ui::TEXT_DIM);
-    float row = y + 90.0f;
-    if (!starts_.randomOnly)
-        for (const Proto::StartOption& o : starts_.options)
+    else
+        L.Column(Ui::Box().Grow().Align(Ui::Align::Center, Ui::Align::Center), [&]
+                 { L.Text("Joining the galaxy...", Ui::TextStyle::Body().Tint(t.colors.dim)); });
+    L.End();
+    L.Draw(true);
+}
+
+void Game::HandlePlayInput(float dt)
+{
+    // Which windows are there at all: the station's while docked, space's while flying
+    // (#297). Then who the mouse belongs to this frame, decided once for everything: a
+    // click reaches the window in front of it and nothing behind.
+    // A board opened at docking would otherwise displace the overview on departure.
+    // Leave the pilot's own mission window alone, including a tab they took out,
+    // pinned or closed and opened again here. Check before the station tabs go away.
+    if (stationBoard_)
+    {
+        const auto& layout = desk_.Layout();
+        const int   h = layout.Find(WIN_MISSIONS);
+        if (!desk_.IsOpen(WIN_MISSIONS) || layout.Pinned(h) ||
+            (layout.Moving() && layout.Owner() == h))
+            stationBoard_ = false;
+        else if (mode_ == GameMode::Flying)
         {
-            const Rectangle r = { x + 24.0f, row, w - 48.0f, rowH };
-            const bool      over = Ui::MouseOver(r);
-            if (overlay)
-                DrawRectangleRec(r, Ui::CommandFill(t, over, false));
-            else
-            {
-                DrawRectangleRec(r, Fade(over ? Ui::ACCENT : Ui::TITLE_BG, over ? 0.35f : 0.6f));
-                DrawRectangleLinesEx(r, 1.0f, Ui::PANEL_BORDER);
-            }
-            FactionId f = Factions::Unaffiliated();
-            Factions::Find(o.owner, f);
-            // No colour stripe: a faction's colour is how the instruments say who is friend or
-            // foe to *this* pilot, and a newcomer has no standing yet (#117, #649). What a start
-            // is like is said in words.
-            Ui::Text(o.name.c_str(), (int)r.x + 14, (int)r.y + 6, 20, Ui::TEXT);
-            const std::string line = "arrive at " + o.station + "  -  " + FactionName(f) + " space";
-            const int         lw = Ui::TextWidth(line.c_str(), 13);
-            Ui::Text(line.c_str(), (int)(r.x + r.width) - lw - 12, (int)r.y + 11, 13, Ui::TEXT_DIM);
-            // The facts the server worked out (HostRules::StartAbout), a line each.
-            float              ty = r.y + 32.0f;
-            std::istringstream facts(o.about);
-            for (std::string fl; std::getline(facts, fl); ty += 17.0f)
-                Ui::Text(fl.c_str(), (int)r.x + 14, (int)ty, 13, Ui::TEXT);
-            if (over && Ui::MousePressed(MOUSE_BUTTON_LEFT))
-            {
-                ChooseStart(o.system);
-                return;
-            }
-            row += rowH + 8.0f;
+            desk_.SetOpen(WIN_MISSIONS, false);
+            stationBoard_ = false;
         }
-    if (Ui::SmallButton({ x + 24.0f, row, w - 48.0f, 40.0f },
-                        starts_.randomOnly ? "Begin" : "Any of them -- leave it to chance"))
-        ChooseStart(std::string());
+    }
+    desk_.SetContext(CTX_DOCKED, mode_ == GameMode::Docked);
+    desk_.SetContext(CTX_SPACE, mode_ == GameMode::Flying);
+    // Opened on docking for what there is to do, it is a tab of the market (#364): the
+    // station's windows came back in front of it just now, so it is brought forward.
+    if (missionsForward_)
+    {
+        missionsForward_ = false;
+        const int h = desk_.Layout().Find(WIN_MISSIONS);
+        if (h != Ui::DeskLayout::NONE && desk_.IsOpen(WIN_MISSIONS) && !desk_.Layout().Shown(h) &&
+            !desk_.Layout().Covered(h))
+            desk_.Raise(WIN_MISSIONS);
+    }
+    // --fit: after the missions, so the hangar is the tab in front of the docked stack.
+    if (fitForward_ && mode_ == GameMode::Docked)
+    {
+        fitForward_ = false;
+        hangarTab_ = 1;
+        const int h = desk_.Layout().Find(WIN_HANGAR);
+        if (!desk_.IsOpen(WIN_HANGAR))
+            desk_.SetOpen(WIN_HANGAR, true);
+        else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h) &&
+                 !desk_.Layout().Covered(h))
+            desk_.Raise(WIN_HANGAR);
+    }
+    if (marketForward_ && mode_ == GameMode::Docked)  // --market, the same way
+    {
+        marketForward_ = false;
+        const int h = desk_.Layout().Find(WIN_MARKET);
+        if (!desk_.IsOpen(WIN_MARKET))
+            desk_.SetOpen(WIN_MARKET, true);
+        else if (h != Ui::DeskLayout::NONE && !desk_.Layout().Shown(h) &&
+                 !desk_.Layout().Covered(h))
+            desk_.Raise(WIN_MARKET);
+    }
+    // What was open before docking stays in front of what docking opens (#555): after
+    // every forward above, in the order it had.
+    if (!openBeforeDock_.empty() && mode_ == GameMode::Docked)
+    {
+        for (const std::string& id : openBeforeDock_)
+            desk_.Raise(id);
+        openBeforeDock_.clear();
+    }
+    // Last frame's menu press can change the area that takes the mouse this frame.
+    if (!bench_)
+        HandleMenuBar();
+    desk_.BeginFrame();
+
+    if (IsKeyPressed(KEY_F10))  // the screen treatment's settings (#120)
+        desk_.Toggle(WIN_LOOK);
+    HandleEscape();
+    desk_.HandleMouse();  // raising, dragging and closing windows
+    // Take the keyboard before flight hotkeys see the first letter. The field
+    // suppresses just this opening Enter, even if a draft was left in it (#710).
+    chatOpening_ = false;
+    if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !bench_ && !hudHidden_ &&
+        !desk_.KeyboardTaken() && !desk_.IsOpen(WIN_FLYOUT) && !desk_.IsOpen(WIN_CONTEXT))
+    {
+        // A screen covering chat (map or sensors) must never leave a request
+        // to take focus later, after the pilot returns to flight.
+        const char* chat = ChatWindow();
+        const auto& layout = desk_.Layout();
+        const int   h = layout.Find(chat);
+        if (h != Ui::DeskLayout::NONE && layout.Available(h) && !layout.Covered(h))
+        {
+            desk_.Reveal(chat);
+            desk_.KeyboardFocus().Take(chat, "line");
+            chatOpening_ = true;
+        }
+    }
+    if (IsKeyPressed(KEY_F1))  // account is on the server — credit via command
+    {
+        SendAction(Proto::Act::DebugMoney{});
+    }
+    if (flashTimer_ > 0.0f)
+        flashTimer_ -= dt;
+
+    // Input (edge triggers, UI, clicks) — once per frame. Continuous ship
+    // control is also set here and read on every simulation step.
+    if (bench_)
+    {
+        // no input: the bench is the same frames on every run
+    }
+    else if (mode_ == GameMode::Flying)
+        HandleInput(dt);
+    else
+        HandleDockedInput();
 }
 
 void Game::PlayScriptedClicks()
