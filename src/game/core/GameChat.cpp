@@ -309,7 +309,8 @@ void Game::DrawChatContent(const Ui::Frame& f)
                     const float available = width - t.fontSize.body - gap - (split ? 0 : 94 + gap) -
                                             (canReply ? 72 + gap : 0) - (canCorp ? 72 + gap : 0);
                     L.Column(Box().Id("channel").GrowX(),
-                             [&] {
+                             [&]
+                             {
                                  L.Text(PilotLabel(channel, L.U(available)),
                                         TextStyle::Small().Tint(ink));
                              });

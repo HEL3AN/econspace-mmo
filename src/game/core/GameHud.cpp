@@ -271,9 +271,8 @@ void Game::SetupWindows()
     // Where the station's stack of tabs stands (#364): beside the station window, under the
     // location plate and the goal line.
     constexpr Rectangle DOCKED_STACK{ 344.0f, 96.0f, 520.0f, 500.0f };
-    auto                fullScreen = [this]() {
-        return Rectangle{ 0.0f, 0.0f, (float)screenWidth_, (float)screenHeight_ };
-    };
+    auto                fullScreen = [this]()
+    { return Rectangle{ 0.0f, 0.0f, (float)screenWidth_, (float)screenHeight_ }; };
 
     // The places are the ones the windows have always
     // had at 1280 x 720; anchored, they now keep to their side at any other size.
@@ -431,9 +430,8 @@ void Game::SetupWindows()
     mapSpec.menu = { Icon::Map, NavigationTools };
     desk_.AddSurface(mapSpec, false, map);
     Ui::Desk::Surface sensor;
-    sensor.bounds = [this]() {
-        return Rectangle{ MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ };
-    };
+    sensor.bounds = [this]()
+    { return Rectangle{ MenuBarW(), 0.0f, screenWidth_ - MenuBarW(), (float)screenHeight_ }; };
     sensor.draw = [this]() { DrawSensorScreen(); };
     WindowSpec sensorSpec =
         screen(WIN_SENSOR, "Sensor", "Sensor grid around your ship", Ui::EscRule::Close);
@@ -609,8 +607,7 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
                                                  Overview::Sort::Distance };
     const std::vector<Overview::Row> rows = Overview::Build(
         snapshot_.entities, snapshot_.player.pos, filters[overviewTab_],
-        SORTS[std::clamp(overviewSort_.column, 0, 2)],
-        [this](const Proto::EntitySnapshot& e)
+        SORTS[std::clamp(overviewSort_.column, 0, 2)], [this](const Proto::EntitySnapshot& e)
         { return e.kind == Proto::EntityKind::Npc && HostileToPlayerFaction(e.faction); });
 
     const int  selId = selected_ != nullptr ? selected_->GetId() : 0;
@@ -785,7 +782,8 @@ void Game::DrawOverviewContent(const Ui::Frame& f)
                                     .Id("full")
                                     .Pad(m.padding, m.rowGap)
                                     .Fill(hot && canSwitch ? t.colors.hover : Color{}),
-                                [&] {
+                                [&]
+                                {
                                     L.Text("Full", Ui::TextStyle::Body().Tint(hot && canSwitch
                                                                                   ? t.colors.text
                                                                                   : t.colors.dim));
@@ -909,7 +907,7 @@ void Game::DrawTargetContent(const Ui::Frame& f)
         const std::string distance = Ui::Distance(dist);
         const float       side = narrow ? m.buttonHeight : m.rowHeight * 2;
         const TextStyle   title{ Ui::Face::Strong, narrow ? t.fontSize.title : t.fontSize.heading,
-                               t.colors.titleText };
+                                 t.colors.titleText };
         const TextStyle   digits{ Ui::Face::Numbers, t.fontSize.title, t.colors.text };
         const auto        width = [&](std::string_view text)
         { return Ui::MeasureString(title.face, L.U(title.size), text).x; };
@@ -1412,7 +1410,7 @@ void Game::DrawDefenceControls(Ui::Layout& L, const Proto::EntityLayout& el)
         "Never fires, not even back",
         "Fires back at whoever shot at it in the last minute",
         ("Also fires first at factions you stand below the threshold with, and at players "
-          "wanted by a lawful faction"),
+         "wanted by a lawful faction"),
         "Fires at everyone but you and the names on the allow-list",
     };
     for (int row = 0; row < 2; row++)
@@ -1527,9 +1525,8 @@ void Game::DrawQuick()
     const auto  cargoKey = bindings_.Label(KEY_I);
     const float gap = open ? m.rowGap : m.gap + m.border;
     const float menu = m.menuBar + t.fontSize.small;
-    const auto  label = [&](const char* id) {
-        return TextStyle{ Ui::Face::Strong, t.fontSize.title, L.Hovered(id) ? c.accent : c.text };
-    };
+    const auto  label = [&](const char* id)
+    { return TextStyle{ Ui::Face::Strong, t.fontSize.title, L.Hovered(id) ? c.accent : c.text }; };
     L.Row(Box().Grow(),
           [&]
           {
@@ -1798,8 +1795,8 @@ std::string Game::Manoeuvre() const
     const std::string at = Ui::Distance(range);
     std::string       line =
         hm == HoldMode::Orbit  ? TextFormat("ORBITING %s  at %s", name.c_str(), at.c_str())
-              : hm == HoldMode::Keep ? TextFormat("HOLDING %s FROM %s", at.c_str(), name.c_str())
-                                     : TextFormat("FOLLOWING %s  at %s", name.c_str(), at.c_str());
+        : hm == HoldMode::Keep ? TextFormat("HOLDING %s FROM %s", at.c_str(), name.c_str())
+                               : TextFormat("FOLLOWING %s  at %s", name.c_str(), at.c_str());
     if (t != nullptr)
         line += "  (now " +
                 Ui::Distance(Vector2Distance(t->GetPosition(), playerShip_->GetPosition())) + ")";
@@ -2284,7 +2281,7 @@ void Game::DrawSpaceBrackets()
         const float nearFade = 1.0f - 0.55f * LogRamp(dist, 2000.0f, 30000.0f);
         float       alpha =
             hostile ? 0.95f * std::max(0.7f, std::min(nearFade, 1.0f)) * std::max(0.7f, zoomFade)
-                          : 0.6f * nearFade * zoomFade;
+                    : 0.6f * nearFade * zoomFade;
         const bool aimed = e.get() == selected_;
         if (aimed)
         {
@@ -2690,9 +2687,8 @@ void Game::DrawSensorScreen()
         const auto  standing = reads.at(contact->id);
         const auto  distance = Ui::Distance(Vector2Distance(contact->pos, snapshot_.player.pos));
         const auto& cells = sensorPicture_.cells;
-        const bool  visible =
-            std::any_of(cells.begin(), cells.end(),
-                        [&](const Sensor::Cell& entry) { return entry.id == contact->id; });
+        const bool  visible = std::any_of(cells.begin(), cells.end(), [&](const Sensor::Cell& entry)
+                                          { return entry.id == contact->id; });
         L.Text(Overview::LabelOf(*contact), TextStyle::Title().Wrap());
         L.Row(Box().GrowX().Gap(m.gap).Align(Ui::Align::Start, Ui::Align::Center),
               [&]

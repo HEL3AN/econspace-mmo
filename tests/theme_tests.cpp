@@ -646,7 +646,7 @@ TEST_CASE("for a deuteranope, the palette keeps hostile apart from everything el
 
     const Ui::Theme::Standing& p = Ui::ColourBlindStanding();
     const Color                own = Deuteranope(p.own), friendly = Deuteranope(p.friendly),
-                hostile = Deuteranope(p.hostile), neutral = Deuteranope(p.neutral);
+                               hostile = Deuteranope(p.hostile), neutral = Deuteranope(p.neutral);
     MESSAGE("hostile/friendly " << Distance(hostile, friendly) << ", hostile/own "
                                 << Distance(hostile, own) << ", hostile/neutral "
                                 << Distance(hostile, neutral) << ", own/friendly "

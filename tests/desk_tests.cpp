@@ -479,7 +479,7 @@ TEST_CASE("Desk: a layout kept at another screen is fitted to this one, and find
     two.Arrange();
     const Rectangle ra = two.Rect(a2), rb = two.Rect(b2);
     const bool      apart = ra.x + ra.width <= rb.x + 0.5f || rb.x + rb.width <= ra.x + 0.5f ||
-                       ra.y + ra.height <= rb.y + 0.5f || rb.y + rb.height <= ra.y + 0.5f;
+                            ra.y + ra.height <= rb.y + 0.5f || rb.y + rb.height <= ra.y + 0.5f;
     CHECK(apart);
     CHECK(rb.x + rb.width <= 1280.0f);
     CHECK(rb.y + rb.height <= 720.0f);

@@ -258,8 +258,8 @@ Sized Rasterise(FaceData& f, int px)
     {
         // A Latin-only theme keeps its own baseline and texture. Borrow only missing
         // letters, measuring their advances with the same face and scale as the ink.
-        const bool borrow = f.glyph[(size_t)i] == 0 && f.fallback && f.fallback->ok &&
-                            CyrillicLetter(cps[(size_t)i]);
+        const bool      borrow = f.glyph[(size_t)i] == 0 && f.fallback && f.fallback->ok &&
+                                 CyrillicLetter(cps[(size_t)i]);
         const FaceData& face = borrow ? *f.fallback : f;
         const int       glyph = face.glyph[(size_t)i];
         const float     scale =

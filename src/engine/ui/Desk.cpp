@@ -359,8 +359,7 @@ std::vector<Desk::MenuSlot> Desk::MenuSlots() const
             slots.push_back({ layout_.Spec(h).id, layout_.Spec(h).menuLabel,
                               layout_.Spec(h).menuTip, layout_.IsOpen(h), layout_.Shown(h),
                               layout_.Spec(h).menu });
-    std::stable_sort(slots.begin(), slots.end(),
-                     [](const MenuSlot& a, const MenuSlot& b)
+    std::stable_sort(slots.begin(), slots.end(), [](const MenuSlot& a, const MenuSlot& b)
                      { return a.style.group < b.style.group; });
     return slots;
 }

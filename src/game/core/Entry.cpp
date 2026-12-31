@@ -125,12 +125,12 @@ public:
     bool Done() const { return quit_; }
 
 private:
-    Screen screen_ = Screen::Home;
-    Screen from_ = Screen::Home;
-    int    selected_ = 0;
-    int    saved_ = -1;
-    bool   quit_ = false, showInvite_ = false, showSecret_ = false, stopping_ = false,
-         quitAfterSave_ = false;
+    Screen              screen_ = Screen::Home;
+    Screen              from_ = Screen::Home;
+    int                 selected_ = 0;
+    int                 saved_ = -1;
+    bool                quit_ = false, showInvite_ = false, showSecret_ = false, stopping_ = false,
+                        quitAfterSave_ = false;
     std::atomic<bool>   cancel_{ false };
     std::string         loginError_;
     std::string         nextTheme_;
@@ -612,7 +612,7 @@ void Arrival::Draw()
         const int  chosen = Menu(
             selected_,
             { { quit ? "Stay in menu" : "Keep server", Symbol::Back },
-               { quit ? "Quit game" : "Remove server", quit ? Symbol::Quit : Symbol::Disconnect } },
+              { quit ? "Quit game" : "Remove server", quit ? Symbol::Quit : Symbol::Disconnect } },
             quit ? "Quit EconSpace?" : "Remove this entry from the list?",
             quit ? "" : "The pilot will still exist on the server.",
             quit ? Version::NAME : recent_.Items()[saved_].Address());

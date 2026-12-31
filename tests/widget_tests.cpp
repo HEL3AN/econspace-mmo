@@ -25,10 +25,8 @@ namespace
 {
 void Monospaced(Layout& l)
 {
-    l.SetMeasure(
-        [](Ui::Face, float px, std::string_view text) {
-            return Vector2{ 0.5f * px * (float)text.size(), px };
-        });
+    l.SetMeasure([](Ui::Face, float px, std::string_view text)
+                 { return Vector2{ 0.5f * px * (float)text.size(), px }; });
 }
 
 Vector2 Centre(Rectangle r)
@@ -73,9 +71,8 @@ struct TableHarness
         s.rows = (int)names.size();
         if (!keys.empty())
             s.rowKey = [&](int row) { return keys[row]; };
-        s.cell = [&](int r, int c) {
-            return Ui::Cell{ c == 0 ? names[r] : std::to_string(r * 10), WHITE };
-        };
+        s.cell = [&](int r, int c)
+        { return Ui::Cell{ c == 0 ? names[r] : std::to_string(r * 10), WHITE }; };
         s.sort = &sort;
         s.reversible = reversible;
         s.empty = "nothing here";
@@ -183,8 +180,7 @@ TEST_CASE("EditText: Cyrillic is opt-in and never bypasses a character filter")
     CHECK(Ui::EditText(text, KeyInput{ "x" }, 5, nullptr, true).rejected);
     CHECK(text == mixed.chars);
     text.clear();
-    Ui::EditText(
-        text, mixed, 12, [](char c) { return c >= '0' && c <= '9'; }, true);
+    Ui::EditText(text, mixed, 12, [](char c) { return c >= '0' && c <= '9'; }, true);
     CHECK(text == "1");
 
     // A direction override, zero-width space, overlong slash and truncated letter.
