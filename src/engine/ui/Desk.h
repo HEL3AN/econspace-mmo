@@ -54,7 +54,7 @@ public:
     // title, it becomes a tab of that one. A tab pulled out of the title bar comes away as a
     // window of its own. Every window placed on the desk behaves so; none asks to.
     void HandleMouse();
-    // Closes the top thing Esc closes; true if something was. A text field that holds the
+    // Closes the top thing Esc closes or opens the fallback menu. A text field that holds the
     // keyboard takes the Esc instead: it lets go, and nothing closes; so does an item being
     // dragged (#472), which is dropped nowhere.
     bool Escape();

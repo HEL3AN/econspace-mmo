@@ -20,12 +20,16 @@ bool Ui::UseTheme(const std::string& id)
         TraceLog(LOG_ERROR, "UI theme: %s -- keeping the one in use", error.c_str());
     // The fonts are rasterised again either way: on the first load the theme in use is the
     // built-in one, whose fonts have not been loaded yet.
-    const Theme&    c = CurrentTheme();
-    FontFiles       files;
-    const FaceSpec* faces[FACE_COUNT] = { &c.fonts.regular, &c.fonts.strong, &c.fonts.heading,
-                                          &c.fonts.numbers };
+    const Theme&       c = CurrentTheme();
+    FontFiles          files;
+    const FaceSpec*    faces[FACE_COUNT] = { &c.fonts.regular, &c.fonts.strong, &c.fonts.heading,
+                                             &c.fonts.numbers };
+    const Theme::Fonts defaults;
+    const FaceSpec* fallback[FACE_COUNT] = { &defaults.regular, &defaults.strong, &defaults.heading,
+                                             &defaults.numbers };
     for (int i = 0; i < FACE_COUNT; i++)
-        files.faces[i] = { g_dataDir + faces[i]->file, faces[i]->textCase, faces[i]->tracking };
+        files.faces[i] = { g_dataDir + faces[i]->file, faces[i]->textCase, faces[i]->tracking,
+                           g_dataDir + fallback[i]->file };
     files.gamma = c.text.gamma;
     LoadFonts(files);
     return ok;

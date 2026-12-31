@@ -248,8 +248,8 @@ void Show(const Message& message, const std::string& shotPath, int shotFrames)
     int               frame = 0;
     while (!WindowShouldClose())
     {
-        if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))
-            break;
+        const bool dismiss =
+            IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
         const bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
         if (ctrl && IsKeyPressed(KEY_C))
         {
@@ -281,7 +281,7 @@ void Show(const Message& message, const std::string& shotPath, int shotFrames)
         }
         EndDrawing();
 
-        if (a == Action::Close)
+        if (dismiss || a == Action::Close)
             break;
         if (a == Action::Copy)
         {

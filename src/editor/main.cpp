@@ -1,6 +1,7 @@
 // EconSpace world editor — entry point.
 #include "Editor.h"
 #include "core/DataDir.h"
+#include "core/UserDir.h"
 #include "core/Version.h"
 
 #include <cstdio>
@@ -54,6 +55,7 @@ static void PrintUsage(FILE* to)
 
 int main(int argc, char** argv)
 {
+    UserDir::DesktopLog("worldeditor");
     // Before data/ is looked for: a version or the usage is asked of a binary that may be
     // anywhere.
     if (argc > 1 && std::string(argv[1]) == "--version")

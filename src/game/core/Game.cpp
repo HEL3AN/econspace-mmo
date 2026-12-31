@@ -14,10 +14,12 @@
 #include "sim/Observation.h"
 #include "sim/PlayerStep.h"
 #include "sim/WarpPath.h"
+#include "sim/WorldRules.h"
 
 #include "core/Archetype.h"
 #include "core/Blueprint.h"
 #include "core/DataDir.h"
+#include "core/EntryMenu.h"
 #include "core/Version.h"
 #include "core/ErrorScreen.h"
 #include "core/World.h"
@@ -67,16 +69,24 @@ static float SalvageReach(const Entity& wreck)
 
 Game::Game(std::unique_ptr<Net::TcpConnection> conn) : player_(500.0), netConn_(std::move(conn))
 {
-    // The connection is established by main() before the window opens, so it is
-    // always live here — there is no offline mode to degrade into.
+    // Both the direct command and the entry screen supply a live connection.
     clientLink_ = netConn_.get();
 
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);                   // window can be resized by its edge
-    InitWindow(screenWidth_, screenHeight_, Version::NAME);  // "EconSpace 0.1 Anchor" (#400)
+    ownsWindow_ = !IsWindowReady();
+    if (ownsWindow_)
+    {
+        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+        InitWindow(screenWidth_, screenHeight_, Version::NAME);
+    }
+    else
+    {
+        screenWidth_ = GetScreenWidth();
+        screenHeight_ = GetScreenHeight();
+    }
     SetWindowMinSize(960, 600);
     SetTargetFPS(60);
     // raylib quits on Esc unless told otherwise. Here Esc closes what is on top
-    // (HandleEscape); leaving the game is the window's close button.
+    // (HandleEscape), then opens the session menu.
     SetExitKey(KEY_NULL);
 
     // Presentation data: factions, archetypes, materials. Found by main() (DataDir.h): the
@@ -154,7 +164,8 @@ Game::Game(std::unique_ptr<Net::TcpConnection> conn) : player_(500.0), netConn_(
 
 Game::~Game()
 {
-    netConn_.reset();  // close the socket; main() unloads winsock after we're gone
+    Ui::Drag::Cancel();  // A dropped payload may never carry over to another pilot.
+    netConn_.reset();    // close the socket; main() unloads winsock after we're gone
     Tex::Unload();
     backdrop_.Unload();
     // Every shader and render target before the window: the members' own destructors run
@@ -164,12 +175,13 @@ Game::~Game()
     treatment_.Unload();
     materials_.Unload();
     Ui::UnloadAssets();
-    CloseWindow();
+    if (ownsWindow_)
+        CloseWindow();
 }
 void Game::Run()
 {
     bool drewScene = false;
-    while (!WindowShouldClose())
+    while (exit_ == Exit::None && !WindowShouldClose())
     {
         Render::Perf::BeginFrame();
         float dt = GetFrameTime();
@@ -251,8 +263,7 @@ void Game::Run()
         {
             endTitle_ = heardFromServer_ ? "Connection lost" : "Could not join the server";
             endReason_ = "The connection to the server ended (" + netConn_->CloseReason() +
-                         "). The server may have stopped or restarted, or the network dropped; "
-                         "start the game again to reconnect.";
+                         "). The server may have stopped or restarted, or the network dropped.";
         }
         if (!endReason_.empty())
             break;
@@ -308,12 +319,11 @@ void Game::Run()
         materials_.SetPaintBudget(graphics.paintBudget * 1000000.0f);
         materials_.SetBuiltBudget(graphics.builtBudget * 1000000.0f);
         shapeBackend_.SetBuiltLook(graphics.builtLook);
-        // Glass windows over a blurred world (#297): the world is drawn once into a texture of
-        // its own and blurred, before anything else is drawn this frame, and the frame then
-        // draws that texture in its place. Only in flight, only when the player asked for it
-        // and the theme is glass -- otherwise none of it is paid for.
-        const bool blur = !entering && mode_ == GameMode::Flying && !hudHidden_ && graphics.blur &&
-                          Ui::CurrentTheme().style.blurs;
+        // Only glass panels sample the blurred world (#297). The session menu
+        // leaves the ship or berth in focus and replaces all the instruments.
+        const bool session = !entering && desk_.IsOpen(WIN_SESSION);
+        const bool blur = !entering && !session && mode_ == GameMode::Flying && !hudHidden_ &&
+                          graphics.blur && Ui::CurrentTheme().style.blurs;
         if (blur)
             backdrop_.Capture(screenWidth_, screenHeight_, [this]() { DrawWorld(); });
         Ui::SetBackdrop(blur ? Ui::Backdrop{ &backdrop_.Blurred(),
@@ -340,6 +350,9 @@ void Game::Run()
         {
             if (useChain)
                 treatment_.Begin(screenWidth_, screenHeight_, shooting ? &shotTarget_ : nullptr);
+            // Use the world-only framing for this draw without changing the pilot's HUD.
+            const bool hidden = hudHidden_;
+            hudHidden_ = hidden || session;
             drewScene = flying;
             if (flying && blur)
                 backdrop_.Present();
@@ -347,14 +360,15 @@ void Game::Run()
                 DrawWorld();
             else
                 drewScene = DrawStationHall();
-            if (treatHud)
+            hudHidden_ = hidden;
+            if (treatHud && !session)
                 DrawHud();
             if (useChain)
                 treatment_.End();
         }
         Render::Perf::Mark(Render::Perf::Phase::Treatment);
 
-        if (!entering)
+        if (!entering && !session)
         {
             if (!treatHud)
                 DrawHud();
@@ -365,7 +379,9 @@ void Game::Run()
             TakeWorldDrop();   // a good let go over no window: jettisoned (#472)
             Ui::Drag::Draw();  // what is being dragged, over everything (#472)
         }
-        if (perfOverlay_)
+        if (session)
+            desk_.Draw(Ui::Layer::Session);
+        if (perfOverlay_ && !session)
             DrawPerfOverlay();
         Render::Perf::Mark(Render::Perf::Phase::Hud);
 
@@ -424,7 +440,10 @@ void Game::Run()
             }
         }
     }
-    if (!endReason_.empty())
+    // The entry screen can repair an ordinary refused login in place. Keep the
+    // dedicated error screen for CLI, a link to a different build or a lost session.
+    if (!endReason_.empty() && (ownsWindow_ || heardFromServer_ || endReason_.size() > 120 ||
+                                !ErrorScreen::FindLink(endReason_).empty()))
         ErrorScreen::Show({ endTitle_, endReason_ }, shotPath_);
 }
 
@@ -591,16 +610,19 @@ void Game::HandlePlayInput(float dt)
         HandleMenuBar();
     desk_.BeginFrame();
 
+    const bool menuWasOpen = desk_.IsOpen(WIN_SESSION);
     const bool editing = HandleKeyEdit();
-    if (!editing && IsKeyPressed(KEY_F10))  // the screen treatment's settings (#120)
+    if (!editing && !menuWasOpen && IsKeyPressed(KEY_F10))  // screen treatment (#120)
         desk_.Toggle(WIN_LOOK);
     if (!editing)
         HandleEscape();
+    // Keep the frame of both opening and dismissing the menu out of gameplay.
+    const bool menu = menuWasOpen || desk_.IsOpen(WIN_SESSION);
     desk_.HandleMouse();  // raising, dragging and closing windows
     // Take the keyboard before flight hotkeys see the first letter. The field
     // suppresses just this opening Enter, even if a draft was left in it (#710).
     chatOpening_ = false;
-    if (!editing && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !bench_ &&
+    if (!menu && !editing && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !bench_ &&
         !hudHidden_ && !desk_.KeyboardTaken() && !desk_.IsOpen(WIN_FLYOUT) &&
         !desk_.IsOpen(WIN_CONTEXT))
     {
@@ -616,7 +638,7 @@ void Game::HandlePlayInput(float dt)
             chatOpening_ = true;
         }
     }
-    if (!editing && IsKeyPressed(KEY_F1))  // account is on the server — credit via command
+    if (!menu && !editing && IsKeyPressed(KEY_F1))  // account is on the server — credit via command
     {
         SendAction(Proto::Act::DebugMoney{});
     }
@@ -625,7 +647,7 @@ void Game::HandlePlayInput(float dt)
 
     // A movement key held through a prompt must come up before the ship responds.
     bool typing =
-        editing || desk_.KeyboardTaken() ||
+        menu || editing || desk_.KeyboardTaken() ||
         (settingsTab_ == 3 && desk_.Owns(WIN_SETTINGS) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
     if (!typing && !bench_ && !hudHidden_)
     {
@@ -653,6 +675,15 @@ void Game::HandlePlayInput(float dt)
     {
         SendAction(Proto::Act::Module{ 0, 1, 0, false });
         holdingFire_ = false;
+    }
+
+    // Keep sending numbered ticks and receiving snapshots. Drop held axes and any
+    // unsent one-shot input, without cancelling orders already on the server.
+    if (menu)
+    {
+        cmd_ = {};
+        cmd_.targetId = selected_ ? selected_->GetId() : 0;
+        return;
     }
 
     // Input (edge triggers, UI, clicks) — once per frame. Continuous ship
@@ -839,6 +870,7 @@ void Game::SetPilotName(const std::string& n, const std::string& server)
     corpMembership_ = {};
     ResetCorpFields();
     pilotName_ = n;
+    serverName_ = server;
     LoadNavigation(server);  // the map's itinerary, this server's and this pilot's (#432)
     // Next to the executable, not in data/: it is this machine's preference, not the game's.
     // Per pilot on a server, as the itinerary is (#427): one name on two servers is two
@@ -1603,12 +1635,8 @@ void Game::SaveTreatment()
         TraceLog(LOG_WARNING, "Treatment: %s", error.c_str());
 }
 
-// Esc closes the topmost thing that is open and does nothing when nothing is; the desk
-// keeps the order (#297): F10's panel, then a popup, then the map or the sensor screen,
-// then the window in front. It never quits: an MMO client that drops you on a stray key is
-// a ship left drifting. The station screen is not closed by it either -- leaving it is
-// undocking, an order to the server, and that wants its own button -- so it stops Esc
-// there rather than letting it reach the windows behind it.
+// The desk keeps the order (#297). Only an Esc that reaches the bottom opens
+// the game menu (#432), and an Esc in the menu itself always returns to play.
 void Game::HandleEscape()
 {
     if (!IsKeyPressed(KEY_ESCAPE))  // a text field with the keyboard takes it (Desk::Escape)
@@ -1624,6 +1652,66 @@ void Game::HandleEscape()
         }
     }
     desk_.Escape();
+}
+
+void Game::DrawGameMenu()
+{
+    using Entry::Symbol;
+    // Keep contrast behind the text, then clear the view before the ship at centre.
+    const int column = (int)(screenWidth_ * 0.30f);
+    const int edge = screenWidth_ / 2;
+    DrawRectangleGradientH(0, 0, column, screenHeight_, { 3, 7, 9, 245 }, { 3, 7, 9, 204 });
+    DrawRectangleGradientH(column, 0, edge - column, screenHeight_, { 3, 7, 9, 204 },
+                           { 3, 7, 9, 68 });
+    DrawRectangleGradientH(edge, 0, screenWidth_ - edge, screenHeight_, { 3, 7, 9, 68 },
+                           { 3, 7, 9, 50 });
+    const int footerHeight = screenHeight_ / 7;
+    DrawRectangleGradientV(0, screenHeight_ - footerHeight, screenWidth_, footerHeight,
+                           { 3, 7, 9, 0 }, { 3, 7, 9, 164 });
+    const bool        docked = mode_ == GameMode::Docked;
+    const std::string footer = pilotName_ + "  /  " + (localHost_ ? "Local server" : serverName_);
+    if (confirmExit_ != Exit::None)
+    {
+        const bool        quit = confirmExit_ == Exit::Quit;
+        const std::string detail = localHost_ ? "Save the world and stop the local server?"
+                                   : docked
+                                       ? "Your ship is safely docked."
+                                       : "Your ship stays in space for at least " +
+                                             std::to_string(WorldRules::LINGER_SECONDS) + " s.";
+        const char*       warning =
+            localHost_ || docked ? "" : "It can be destroyed. Dock first to leave safely.";
+        const int action = Entry::Menu(
+            gameMenuRow_,
+            { { "Return to game", Symbol::Back },
+              { quit ? "Quit game" : "Disconnect", quit ? Symbol::Quit : Symbol::Disconnect } },
+            detail, warning, footer);
+        if (action == 0)
+            desk_.SetOpen(WIN_SESSION, false);
+        if (action == 1)
+            exit_ = confirmExit_;
+        return;
+    }
+
+    const std::string location =
+        (docked ? "Docked  /  " : "In space  /  ") + MapSystemName(snapshot_.systemId);
+    const int action =
+        Entry::Menu(gameMenuRow_,
+                    { { "Resume", Symbol::Next },
+                      { "Settings", Symbol::Settings },
+                      { "Disconnect", Symbol::Disconnect },
+                      { "Quit game", Symbol::Quit } },
+                    location, "The world keeps running while the menu is open.", footer);
+    if (action == 0 || action == 1)
+    {
+        desk_.SetOpen(WIN_SESSION, false);
+        if (action == 1)
+            desk_.Reveal(WIN_SETTINGS);
+    }
+    else if (action == 2 || action == 3)
+    {
+        confirmExit_ = action == 2 ? Exit::Disconnect : Exit::Quit;
+        gameMenuRow_ = 0;  // confirming by keyboard always starts on the safe choice
+    }
 }
 
 std::string Game::NamingRefusal(const std::string& system) const

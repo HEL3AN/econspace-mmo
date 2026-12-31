@@ -8,9 +8,11 @@
 //   connect to an econserver host
 //
 // Connecting is mandatory: the world lives on an authoritative server and the
-// client is a renderer plus an input source. The connection is established here,
-// before the window opens, so Game cannot be constructed without one.
+// client is a renderer plus an input source. The entry screen and direct connect
+// both establish a connection before constructing Game.
 #include "core/DataDir.h"
+#include "core/Entry.h"
+#include "core/UserDir.h"
 #include "core/Version.h"
 #include "core/ErrorScreen.h"
 #include "core/Game.h"
@@ -27,7 +29,7 @@
 static int Usage(const char* exe)
 {
     std::fprintf(stderr,
-                 "EconSpace — connect to a server:\n"
+                 "EconSpace — run without arguments for the main menu, or connect directly:\n"
                  "  %s connect <host> <port> <name> <secret>\n"
                  "      the secret is this account's; the first login sets it\n"
                  "      --invite CODE\n"
@@ -89,6 +91,7 @@ static int Usage(const char* exe)
 
 int main(int argc, char** argv)
 {
+    UserDir::DesktopLog("econspace");
     // Before data/ is looked for: a version is asked of a binary that may be anywhere (#400).
     if (argc >= 2 && std::strcmp(argv[1], "--version") == 0)
     {
@@ -99,6 +102,8 @@ int main(int argc, char** argv)
     // arguments are read: --data is taken out of them.
     if (DataDir::Resolve(argc, argv, "econspace").empty())
         return 1;
+    if (argc == 1 || std::strcmp(argv[1], "--menu") == 0)
+        return Entry::Run(argc, argv);
     if (argc < 6 || std::strcmp(argv[1], "connect") != 0)
         return Usage(argv[0]);
 
@@ -318,6 +323,7 @@ int main(int argc, char** argv)
     }
 
     bool failed = false;
+    bool menuAfterPlay = false;
     {
         // A shot comes from a render texture; a hidden window keeps a scripted run from
         // stealing focus from whoever is using the machine (#293).
@@ -393,8 +399,11 @@ int main(int argc, char** argv)
             game.StartBench(bench, benchWarm, frames == 60 ? 300 : frames, benchLook);
         game.Run();
         failed = game.EndedOnError();
+        menuAfterPlay = game.Disconnected() && shot.empty() && !perf && bench.empty();
     }  // the socket closes with Game, before winsock is unloaded
 
     Net::Shutdown();
+    if (menuAfterPlay)
+        return Entry::Run(1, argv);
     return failed ? 1 : 0;  // non-zero keeps a .bat's console open on the reason (#400)
 }

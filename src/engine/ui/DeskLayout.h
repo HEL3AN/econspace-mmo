@@ -23,7 +23,8 @@ enum class Layer
     Screen,   // something that covers the world view: the map, the sensor screen, a station
     Modal,    // above the screens: the menu bar that opens them
     Popup,    // the context menu
-    Overlay,  // F10's panel: above everything, never treated
+    Overlay,  // F10's panel and the loss report, never treated
+    Session,  // full-screen game menu, even above reports arriving while it is open
 };
 
 // The corner or edge a window keeps its distance from. A window on the right stays on the
@@ -41,9 +42,10 @@ enum class Anchor
 // What Esc does to a window when it is the top one open.
 enum class EscRule
 {
-    Close,   // closes it
-    Ignore,  // passes over it to the next one down (the menu bar)
-    Block,   // stops there and closes nothing: leaving a station is an order to the server
+    Close,     // closes it
+    Ignore,    // passes over it to the next one down (the menu bar)
+    Block,     // stops there and closes nothing: leaving a station is an order to the server
+    Fallback,  // a full-screen menu: closes as usual, opens when nothing else takes Esc
 };
 
 // The menu and the open window share their symbol. The game orders the groups.
@@ -201,7 +203,7 @@ public:
 
     // Esc: the top window whose rule is Close is closed and returned. A Block stops the
     // search, Ignore is passed over, and so is a pinned window: it was put there to stay.
-    // NONE if nothing was closed.
+    // At the end, open a registered Fallback. NONE if no window took Esc.
     int Escape();
     // A window can offer to cancel a pending edit even when pinned. Find out
     // which window would receive Esc before changing any open state.

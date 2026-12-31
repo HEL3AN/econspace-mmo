@@ -142,7 +142,21 @@ On Windows, close a running executable before rebuilding — Windows will not le
 
 ## Run what you built
 
-Two halves, both required: a server, and a client connected to it.
+Open `econspace` with no arguments. **Connect** takes an IPv4 address, port and pilot.
+The first sign-in sets the password. A server owner can also give you an invite code.
+**Continue** remembers the last successful address and pilot if you opted in. You enter
+the password each time. **Local server** runs a private `econserver` on this computer,
+saves the same world between sessions and stops it when you leave.
+
+Esc closes the active field or window first, then opens the game menu. The simulation
+continues. Dock before disconnecting to keep the ship safe.
+
+The local world, remembered addresses and Windows desktop logs live under
+`%LOCALAPPDATA%/EconSpace`, `~/Library/Application Support/EconSpace` on macOS, or
+`$XDG_DATA_HOME/EconSpace` on Linux (by default `~/.local/share/EconSpace`).
+Set `ECONSPACE_USER_DIR` to an absolute directory to isolate a test installation.
+
+You can also start the two processes directly.
 
 ```sh
 # terminal 1 — an authoritative server

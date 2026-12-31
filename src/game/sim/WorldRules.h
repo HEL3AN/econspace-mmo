@@ -306,6 +306,10 @@ struct Events
     std::vector<std::pair<double, std::string>> richness;
 };
 
+// The minimum time a ship stays in space on disconnect (#341). The session menu
+// warns about this same delay. A criminal flag can extend it (Law::flagLinger).
+inline constexpr int LINGER_SECONDS = 30;
+
 // The police's answer to a crime (#431 slice 9): always real ships, never an invincible
 // police, and stronger and quicker the higher the system's security. A system is in the high
 // band from `highFrom`, the middle from `midFrom`, the low from `lowFrom`; below that nobody

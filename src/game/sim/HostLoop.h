@@ -34,5 +34,5 @@ bool HostDrainInputs(ITransport& conn, Simulation& sim, ClientSession& s, float 
 // The layout a session is sent for a system, encoded.
 std::string LayoutFor(const Simulation& sim, const std::string& systemId, const ClientSession& s);
 
-// `econserver host`: the real loop.
-int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir);
+// With parentStdin the local client's pipe holds the host open. EOF asks it to save and stop.
+int RunHost(const Host::ServerConfig& cfg, const std::string& worldDir, bool parentStdin = false);

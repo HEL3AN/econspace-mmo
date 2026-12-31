@@ -1744,7 +1744,7 @@ void Layout::FieldBox(std::string_view id, std::string_view shown, bool dim, boo
         const std::string_view all(text);
         auto                   letter = [&](size_t n)
         {
-            while (n < all.size() - 1 && ((unsigned char)all[n] & 0xC0) == 0x80)
+            while (n < all.size() && ((unsigned char)all[n] & 0xC0) == 0x80)
                 n++;
             return n;
         };
@@ -1785,7 +1785,7 @@ EditResult Layout::TextField(std::string_view id, std::string& text, const TextF
     if (focused)
     {
         focus_->Seen(owner_, id);
-        r = EditText(text, Keys(), o.maxLength, o.accept);
+        r = EditText(text, Keys(), o.maxLength, o.accept, o.cyrillic);
         if (r.submitted)
             focus_->Release(Focus::Blur::Submit);
     }

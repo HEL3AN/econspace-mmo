@@ -402,6 +402,9 @@ TEST_CASE("a sentence-case face writes an all-capitals label as a sentence, and 
     CHECK(Ui::SetCase(TextCase::Sentence, "1280 x 720") == "1280 x 720");
     CHECK(Ui::SetCase(TextCase::Sentence, "\xC3\x89TAT") == "\xC3\x89tat");  // Latin-1 too
     CHECK(Ui::SetCase(TextCase::Upper, "Hull 40%") == "HULL 40%");
+    CHECK(Ui::SetCase(TextCase::Upper, u8"\u0451\u0436") == u8"\u0401\u0416");
+    CHECK(Ui::SetCase(TextCase::Sentence, u8"\u041F\u041E\u041B\u0401\u0422") ==
+          u8"\u041F\u043E\u043B\u0451\u0442");
     CHECK(Ui::SetCase(TextCase::AsWritten, "Hull 40%") == "Hull 40%");
 }
 

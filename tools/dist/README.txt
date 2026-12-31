@@ -9,6 +9,17 @@ This folder runs from anywhere: the programs read the game data from data/ besid
   econagent   an MCP server, so an AI agent can play (see docs/agents in the repository)
   worldeditor the world editor; `worldeditor gallery` shows every kind of object at once
 
+Start playing
+-------------
+Open econspace. Choose Connect to enter a server's IPv4 address, port and pilot
+name. If this is your first visit, enter the invite code your host gave you, if
+any. Use a unique password. Only the server address and pilot can be remembered.
+
+Choose Local server to start a world on this computer. The game saves it in
+your user data folder and stops the server when you leave. Continue returns to
+the last remembered pilot. Esc closes an active field or window before opening
+the game menu. The world keeps running while the menu is open.
+
 Host a server
 -------------
 HOSTING.md is the whole guide: a headless Linux box with systemd, the router, backups,

@@ -49,6 +49,12 @@ enum class TextCase
 // The letters of `text` as a face in this case draws them: what a test can hold of the rule.
 std::string SetCase(TextCase c, std::string_view text);
 
+// Letters available to a field that allows Cyrillic, including Ukrainian Ghe with upturn.
+constexpr bool CyrillicLetter(int cp)
+{
+    return (cp >= 0x0400 && cp <= 0x045F) || cp == 0x0490 || cp == 0x0491;
+}
+
 struct FontFiles
 {
     // One per Face, in its order: the file, and how text in it is set.
@@ -57,6 +63,7 @@ struct FontFiles
         std::string path;
         TextCase    textCase = TextCase::AsWritten;
         float       tracking = 0.0f;  // extra room between letters, in ems
+        std::string fallback;         // built-in face for a theme missing Cyrillic letters
     } faces[FACE_COUNT];
     // Above 1 thickens the coverage of every glyph's edge: pale text on a dark ground blended
     // without gamma correction reads thinner than it was drawn, and this puts the weight back.

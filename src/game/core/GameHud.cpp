@@ -535,6 +535,17 @@ void Game::SetupWindows()
     look.minSize = { 260.0f, 200.0f };
     desk_.AddWindow(look, "SCREEN TREATMENT", false,
                     [this](Ui::Frame& f) { DrawTreatmentContent(f); });
+
+    Ui::Desk::Surface session;
+    session.bounds = fullScreen;
+    session.draw = [this]() { DrawGameMenu(); };
+    session.onClose = [this]()
+    {
+        gameMenuRow_ = 0;
+        confirmExit_ = Exit::None;
+    };
+    desk_.AddSurface(surface(WIN_SESSION, "", Layer::Session, Ui::EscRule::Fallback), false,
+                     session);
 }
 
 // Changes the window size; if fullscreen mode is active — exits it first.

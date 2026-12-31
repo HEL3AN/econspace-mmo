@@ -1796,7 +1796,7 @@ public:
     // A ship whose player dropped the connection stays in space this long (#341). Leaving
     // used to take the ship out of the fight at once, so pulling the cable was the best way
     // out of a lost one. A docked ship goes at once: the station is a refuge either way.
-    static constexpr float LINGER_SECONDS = 30.0f;
+    static constexpr float LINGER_SECONDS = WorldRules::LINGER_SECONDS;
     // Starts the countdown for a session whose connection is gone. False if there is nothing
     // to leave behind -- docked, or no ship -- and the caller ends the session now.
     bool BeginLinger(ClientSession& s);

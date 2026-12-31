@@ -314,6 +314,7 @@ struct TextFieldOptions
     size_t      maxLength = 64;
     Size        width = Size::Grow();
     bool (*accept)(char) = nullptr;  // which characters it takes; null for every printable one
+    bool cyrillic = false;           // allow Cyrillic in addition to ASCII on unfiltered fields
 };
 
 // The tooltip asked for this frame, drawn over everything by DrawTooltip at the end of the

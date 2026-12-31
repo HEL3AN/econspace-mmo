@@ -221,6 +221,8 @@ bool Desk::Escape()
     const int h = layout_.Escape();
     if (h == DeskLayout::NONE)
         return false;
+    if (layout_.IsOpen(h))
+        return true;  // Esc opened the fallback menu
     focus_.ReleaseOwner(layout_.Spec(h).id, Focus::Blur::Elsewhere);
     if (items_[h].surface.onClose)
         items_[h].surface.onClose();

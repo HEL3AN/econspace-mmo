@@ -353,6 +353,7 @@ void Game::DrawChatContent(const Ui::Frame& f)
                       Ui::TextFieldOptions opt;
                       opt.placeholder = "Enter to chat";
                       opt.maxLength = Chat::MAX_CHARS;
+                      opt.cyrillic = true;
                       const auto edit = L.TextField("line", chatDraft_.input, opt);
                       if (edit.changed)
                           chatDraft_.Update(chatReplyTo_);

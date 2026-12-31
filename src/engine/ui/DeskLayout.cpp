@@ -832,25 +832,40 @@ int DeskLayout::UpdateOwner(Vector2 mouse, bool anyButtonDown)
 int DeskLayout::Escape()
 {
     const int h = EscapeTarget();
-    if (h != NONE)
-        SetOpen(h, false);
+    if (h == NONE)
+        return NONE;
+    SetOpen(h, !IsOpen(h));
+    if (IsOpen(h))
+    {
+        // The menu opens after this frame's hit test. It takes the whole screen
+        // immediately, even over a button held down in the world.
+        owner_ = h;
+        captured_ = false;
+    }
     return h;
 }
 
 int DeskLayout::EscapeTarget(int includePinned) const
 {
     const std::vector<int> order = Order();
+    int                    fallback = NONE;
     for (auto it = order.rbegin(); it != order.rend(); ++it)
     {
         const Entry& e = entries_[*it];
-        if (!e.open || e.spec.layer == Layer::World || (e.pinned && *it != includePinned))
+        if (e.spec.layer == Layer::World || (e.pinned && *it != includePinned))
             continue;
+        if (!e.open)
+        {
+            if (e.spec.esc == EscRule::Fallback && fallback == NONE && Available(*it))
+                fallback = *it;
+            continue;
+        }
         if (e.spec.esc == EscRule::Block)
             return NONE;
-        if (e.spec.esc == EscRule::Close)
+        if (e.spec.esc != EscRule::Ignore)
             return *it;
     }
-    return NONE;
+    return fallback;
 }
 
 bool DeskLayout::TakeChanged()

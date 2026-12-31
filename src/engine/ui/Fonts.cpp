@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -45,6 +46,7 @@ struct FaceData
     float                      unitsPerEm = 1.0f;
     float                      capHeight = 0.0f, xHeight = 0.0f;  // font units
     std::vector<int>           glyph;  // per slot: the font's glyph index, 0 if none
+    std::unique_ptr<FaceData>  fallback;
     std::map<int, Sized>       sizes;
     std::unordered_map<uint32_t, short> kern;  // pair of glyph indices -> font units
 };
@@ -62,10 +64,10 @@ constexpr int GLYPH_PX = 96;
 constexpr int PADDING = 2;  // around each glyph in the atlas, so neighbours never bleed in
 constexpr int PHASES = 3;   // positions of a glyph within a pixel, rasterised apart
 
-// Every character the client writes: printable ASCII, Latin-1 (names, the middle dot used
-// as a separator) and the few typographic marks the interface uses. A glyph's place in this
-// list is its slot in every atlas.
-const int EXTRA[] = { 0x2013, 0x2014, 0x2022, 0x2026, 0x2190, 0x2191, 0x2192, 0x2193, 0x2212 };
+// Printable ASCII, Latin-1, Cyrillic and the few typographic marks the interface uses.
+// A glyph's place in this list is its slot in every atlas.
+const int EXTRA[] = { 0x0490, 0x0491, 0x2013, 0x2014, 0x2022, 0x2026,
+                      0x2190, 0x2191, 0x2192, 0x2193, 0x2212 };
 
 std::vector<int>& Codepoints()
 {
@@ -75,6 +77,8 @@ std::vector<int>& Codepoints()
         for (int c = 32; c < 127; c++)
             cps.push_back(c);
         for (int c = 160; c < 256; c++)
+            cps.push_back(c);
+        for (int c = 0x0400; c <= 0x045F; c++)
             cps.push_back(c);
         for (int c : EXTRA)
             cps.push_back(c);
@@ -88,9 +92,11 @@ int SlotOf(int cp)
         return cp - 32;
     if (cp >= 160 && cp < 256)
         return 95 + cp - 160;
+    if (cp >= 0x0400 && cp <= 0x045F)
+        return 95 + 96 + cp - 0x0400;
     for (int i = 0; i < (int)(sizeof(EXTRA) / sizeof(EXTRA[0])); i++)
         if (EXTRA[i] == cp)
-            return 95 + 96 + i;
+            return 95 + 96 + 96 + i;
     return '?' - 32;
 }
 
@@ -116,14 +122,19 @@ int NextCodepoint(std::string_view s, size_t& i)
     return cp;
 }
 
-// The capital of a letter in the set the atlas holds: ASCII and Latin-1 (where the capitals
-// are 0x20 below, except the sign of division and the two letters with no capital there).
+// The capital of a letter in the set the atlas holds.
 int Upper(int cp)
 {
     if (cp >= 'a' && cp <= 'z')
         return cp - 32;
     if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7)
         return cp - 32;
+    if (cp >= 0x0430 && cp <= 0x044F)
+        return cp - 32;
+    if (cp >= 0x0450 && cp <= 0x045F)
+        return cp - 80;
+    if (cp == 0x0491)
+        return 0x0490;
     return cp;
 }
 
@@ -134,6 +145,12 @@ int Lower(int cp)
         return cp + 32;
     if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7)
         return cp + 32;
+    if (cp >= 0x0410 && cp <= 0x042F)
+        return cp + 32;
+    if (cp >= 0x0400 && cp <= 0x040F)
+        return cp + 80;
+    if (cp == 0x0490)
+        return 0x0491;
     return cp;
 }
 
@@ -156,7 +173,7 @@ int RasterPx(const FaceData& f, int px)
     return std::max(1, (int)std::lround((float)px * lineUnits / f.unitsPerEm));
 }
 
-void ReadFace(FaceData& f, const std::string& path)
+void ReadFace(FaceData& f, const std::string& path, const std::string& fallback = {})
 {
     f = FaceData();
     f.path = path;
@@ -192,7 +209,14 @@ void ReadFace(FaceData& f, const std::string& path)
     f.xHeight =
         stbtt_GetCodepointBox(&f.info, 'x', &x0, &y0, &x1, &y1) ? (float)y1 : 0.5f * f.unitsPerEm;
     for (int cp : Codepoints())
+    {
         f.glyph.push_back(stbtt_FindGlyphIndex(&f.info, cp));
+        if (f.glyph.back() == 0 && CyrillicLetter(cp) && !fallback.empty() && !f.fallback)
+        {
+            f.fallback = std::make_unique<FaceData>();
+            ReadFace(*f.fallback, fallback);
+        }
+    }
     f.ok = true;
 }
 
@@ -229,16 +253,29 @@ Sized Rasterise(FaceData& f, int px)
     // would be packed over the top of the row beneath it (#366).
     int        tallest = raster;
     GlyphInfo* glyphs = (GlyphInfo*)MemAlloc((unsigned int)(sizeof(GlyphInfo) * n * PHASES));
-    for (int p = 0; p < PHASES; p++)
-        for (int i = 0; i < n; i++)
+    s.advance.resize(cps.size());
+    for (int i = 0; i < n; i++)
+    {
+        // A Latin-only theme keeps its own baseline and texture. Borrow only missing
+        // letters, measuring their advances with the same face and scale as the ink.
+        const bool      borrow = f.glyph[(size_t)i] == 0 && f.fallback && f.fallback->ok &&
+                                 CyrillicLetter(cps[(size_t)i]);
+        const FaceData& face = borrow ? *f.fallback : f;
+        const int       glyph = face.glyph[(size_t)i];
+        const float     scale =
+            borrow ? stbtt_ScaleForMappingEmToPixels(&face.info, (float)px) : s.scale;
+        int adv = 0, lsb = 0;
+        stbtt_GetGlyphHMetrics(&face.info, glyph, &adv, &lsb);
+        s.advance[(size_t)i] = (float)adv * scale;
+        for (int p = 0; p < PHASES; p++)
         {
             GlyphInfo&     g = glyphs[p * n + i];
             int            w = 0, h = 0, xoff = 0, yoff = 0;
             unsigned char* bm =
-                f.glyph[(size_t)i] == 0
+                glyph == 0
                     ? nullptr
-                    : stbtt_GetGlyphBitmapSubpixel(&f.info, s.scale, s.scale, (float)p / PHASES,
-                                                   0.0f, f.glyph[(size_t)i], &w, &h, &xoff, &yoff);
+                    : stbtt_GetGlyphBitmapSubpixel(&face.info, scale, scale, (float)p / PHASES,
+                                                   0.0f, glyph, &w, &h, &xoff, &yoff);
             const bool ink = bm != nullptr && w > 0 && h > 0;
             if (!ink)
             {
@@ -260,6 +297,7 @@ Sized Rasterise(FaceData& f, int px)
             g.image = { data, w, h, 1, PIXELFORMAT_UNCOMPRESSED_GRAYSCALE };
             tallest = std::max(tallest, h);
         }
+    }
     Font font{};
     font.baseSize = raster;
     font.glyphCount = n * PHASES;
@@ -273,13 +311,6 @@ Sized Rasterise(FaceData& f, int px)
     SetTextureFilter(font.texture, TEXTURE_FILTER_POINT);
     s.font = font;
 
-    s.advance.resize(cps.size(), 0.0f);
-    for (size_t i = 0; i < cps.size(); i++)
-    {
-        int adv = 0, lsb = 0;
-        stbtt_GetGlyphHMetrics(&f.info, f.glyph[i], &adv, &lsb);
-        s.advance[i] = (float)adv * s.scale;
-    }
     return s;
 }
 
@@ -435,7 +466,7 @@ void LoadFonts(const FontFiles& files)
     g_gamma = files.gamma > 0.1f ? files.gamma : 1.0f;
     for (int i = 0; i < FACE_COUNT; i++)
     {
-        ReadFace(g_faces[i], files.faces[i].path);
+        ReadFace(g_faces[i], files.faces[i].path, files.faces[i].fallback);
         g_faces[i].textCase = files.faces[i].textCase;
         g_faces[i].tracking = files.faces[i].tracking;
     }
